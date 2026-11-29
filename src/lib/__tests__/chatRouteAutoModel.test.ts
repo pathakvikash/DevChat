@@ -41,13 +41,14 @@ vi.mock("@/lib/cliProviders", () => ({
   cliProviderForModel: vi.fn((id: string) => (id.startsWith("claude-code/") ? { id: "claude-code" } : undefined)),
   dropParkedRuns: vi.fn(),
 }));
-const served = vi.hoisted(() => ({ calls: [] as Promise<unknown>[] }));
+const served = vi.hoisted(() => ({ calls: [] as Promise<unknown>[], model: undefined as any, ui: undefined as any }));
 vi.mock("ai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("ai")>()),
   // Drives the wrapped model like the real stream would, so withFallback runs and reports which candidate served.
   streamText: vi.fn((opts: any) => {
+    served.model = opts.model;
     served.calls.push(opts.model.doStream({ prompt: [] }).catch(() => undefined));
-    return { toUIMessageStream: () => new ReadableStream({ start: (c) => c.close() }) };
+    return { toUIMessageStream: (o: unknown) => { served.ui = o; return new ReadableStream({ start: (c) => c.close() }); } };
   }),
   convertToModelMessages: vi.fn(async () => []),
 }));
@@ -110,5 +111,17 @@ describe("POST /api/chat: an auto-picked model that fails moves to the next cand
     vi.mocked(resolveModelCandidates).mockClear();
     await send(false, "a/x");
     expect(vi.mocked(resolveModelCandidates).mock.calls[0][0]).toMatchObject({ autoPicked: false });
+  });
+
+  it("a later tool-loop step that starts from the primary again keeps the replacement: one save, metadata names b/y", async () => {
+    const a = (getModel("a/x" as never, {} as never, false) as any).model.doStream as ReturnType<typeof vi.fn>;
+    a.mockReset().mockRejectedValueOnce(new Error("429 rate limit")).mockRejectedValueOnce(new Error("429 rate limit")).mockResolvedValue({ stream: new ReadableStream({ start: (c) => c.close() }) });
+    candidates(true);
+    await send(true);
+    await served.model.doStream({ prompt: [] }); // step 2: a/x serves
+    expect(a).toHaveBeenCalledTimes(3);
+    expect(db.conversation.updateMany).toHaveBeenCalledTimes(1);
+    expect(served.ui.messageMetadata({ part: { type: "finish" } })).toEqual({ modelReplaced: { from: null, to: "b/y" } });
+    expect(served.ui.messageMetadata({ part: { type: "text-delta" } })).toBeUndefined();
   });
 });

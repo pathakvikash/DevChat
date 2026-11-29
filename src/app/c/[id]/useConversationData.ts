@@ -126,12 +126,15 @@ export function useConversationData(
         setSelectedKbId(settings.kbId || "");
       }
       if (conversation) {
+        if (settings.model && settings.model !== conversation.model) {
+          try { sessionStorage.removeItem(`${AUTO_MODEL_KEY}${conversationId}`); } catch {} // an explicit pick is never auto
+        }
         setConversation({ ...conversation, ...settings });
       }
       // The dialog has already saved; the split view re-reads the pane's model and folder.
       window.dispatchEvent(new Event("vas:pane-info-changed"));
     },
-    [conversation, setConversation, setSelectedKbId],
+    [conversation, conversationId, setConversation, setSelectedKbId],
   );
 
   const handleModelChange = useCallback(

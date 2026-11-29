@@ -462,6 +462,9 @@ export async function POST(req: Request) {
     });
     // Which candidate actually produced the stream: trace, cost and the saved message record this one.
     let actualModel = servedModel;
+    // The first model that replaced the auto-picked one. Each step of a tool loop starts from the primary again, so
+    // actualModel can flip back; this one does not.
+    let replacedTo: string | undefined;
     // Always wrapped: a single candidate still gets the transient-error retry.
     const streamModel = withFallback(modelConfig.model, {
             primaryId: servedModel,
@@ -469,7 +472,8 @@ export async function POST(req: Request) {
             onServed: (id) => {
               actualModel = id;
               // An auto-picked model that failed: keep the one that worked, unless the user changed it meanwhile.
-              if (conversationId && resolution.autoPicked && id !== model) {
+              if (conversationId && resolution.autoPicked && id !== model && !replacedTo) {
+                replacedTo = id;
                 void prisma.conversation.updateMany({ where: { id: conversationId, model }, data: { model: id } }).catch(console.error);
               }
             },
@@ -656,7 +660,7 @@ export async function POST(req: Request) {
                       .toUIMessageStream({
                         onError: onStreamError,
                         // Tells the page which model answered, so it can note it and send that one next time.
-                        messageMetadata: ({ part }) => part.type === "finish" && resolution.autoPicked && actualModel !== model ? { modelReplaced: { from: null, to: actualModel } } : undefined,
+                        messageMetadata: ({ part }) => part.type === "finish" && replacedTo ? { modelReplaced: { from: null, to: replacedTo } } : undefined,
                       })
                       .pipeThrough(queuedMarkerTransform(pendingMarkers)),
                   ),

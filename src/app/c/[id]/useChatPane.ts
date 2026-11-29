@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { generateId, type UIMessage } from "ai";
 import { useToast } from "@/app/components/Toast";
-import { noteModelReplaced, takeModelNote } from "@/app/hooks/useConversationsApi";
+import { AUTO_MODEL_KEY, noteModelReplaced, takeModelNote } from "@/app/hooks/useConversationsApi";
 import type { QueuedItem } from "@/app/components/QueuedMessages";
 import { fetchModels } from "@/app/hooks/useModelsApi";
 import { useBridgeProbe } from "@/app/hooks/useBridge";
@@ -610,7 +610,10 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
     window.dispatchEvent(new Event("vas:todos-updated"));
     // The server answered with another model than the auto-picked one: say so, and remember it for the next turn.
     const replaced = (finish?.message?.metadata as { modelReplaced?: { from: string | null; to: string } } | undefined)?.modelReplaced;
-    if (replaced) {
+    let marked: string | null = null;
+    try { marked = sessionStorage.getItem(`${AUTO_MODEL_KEY}${conversationId}`); } catch {}
+    // A continued reply sends the old metadata again: only a change of model is news.
+    if (replaced && replaced.to !== marked) {
       noteModelReplaced(conversationId, replaced);
       const n = takeModelNote(conversationId);
       if (n) toast(n, "info");

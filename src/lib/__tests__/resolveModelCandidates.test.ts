@@ -29,8 +29,16 @@ describe("resolveModelCandidates default model", () => {
   it("an auto-picked model keeps the named defaults as fallbacks, after it and before the conversation fallback", async () => {
     models.list = [{ id: "openai/gpt-x" }, { id: "openrouter/a/b:free", supportsTools: true }, { id: HAIKU_OR }, { id: "ollama/l" }];
     const r = await run("openrouter/x/y:free", "openai/fb", true);
-    expect(r.ok && r.candidateModels).toEqual(["openrouter/x/y:free", "ollama/l", HAIKU_OR, "openrouter/a/b:free", "openai/fb"]);
+    // Named rungs only, and no local one: a cloud model never silently becomes a local model.
+    expect(r.ok && r.candidateModels).toEqual(["openrouter/x/y:free", HAIKU_OR, "openrouter/a/b:free", "openai/fb"]);
     expect(r.ok && r.autoPicked).toBe(true);
+  });
+
+  it("widening an auto-picked model never adds an unknown, local or CLI model", async () => {
+    models.list = [{ id: "openai/gpt-x" }, { id: "ollama/l" }, { id: "lmstudio/q" }, { id: "claude-code/default" }];
+    const r = await run("openrouter/x/y:free", undefined, true);
+    expect(r.ok && r.candidateModels).toEqual(["openrouter/x/y:free"]);
+    expect(r.ok && r.autoPicked).toBe(false);
   });
 
   it("a saved default is never widened, even when the page says it was auto-picked", async () => {

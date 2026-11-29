@@ -34,7 +34,9 @@ export async function resolveModelCandidates(
     // A model the user saved as default is never widened; only the server's own pick is.
     if (!model || saved !== model) {
       // The first may be any listed model; the extra candidates only a named rung, so a fallback never lands on an unknown model.
-      const ids = [rankDefaultModels(saved, models, false)[0], ...rankDefaultModels(saved, models, false, true)].filter(Boolean).map((m) => m.id);
+      // Widening a model that is already chosen adds named rungs only, and never a local or CLI one.
+      const named = rankDefaultModels(saved, models, false, true);
+      const ids = (model ? named.filter((m) => !/^(ollama|lmstudio|claude-code)\//.test(m.id)) : [rankDefaultModels(saved, models, false)[0], ...named].filter(Boolean)).map((m) => m.id);
       defaults.push(...ids.filter((id, i) => ids.indexOf(id) === i).slice(0, 3));
     }
     if (!model) {
