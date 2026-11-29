@@ -233,6 +233,30 @@ test("Talk closes when its pane loses focus", async ({ page, request }) => {
   await page.getByRole("button", { name: "Start a side chat about the selected text" }).click();
   await expect(pane(page, id)).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
+
+  // Closing Talk must not pull focus back to the old pane's Talk button: the side pane stays the focused one.
+  await expect.poll(async () => (await (await request.get(`/api/conversations/${id}/children?kind=side`)).json()).length).toBeGreaterThan(0);
+  const side = ((await (await request.get(`/api/conversations/${id}/children?kind=side`)).json()) as { id: string }[])[0].id;
+  await expect(pane(page, side)).toHaveAttribute("data-focused", "true");
+  await pane(page, side).getByRole("textbox", { name: "Message", exact: true }).click();
+  await page.waitForTimeout(300);
+  await expect(pane(page, side)).toHaveAttribute("data-focused", "true");
+  await expect(pane(page, id)).not.toHaveAttribute("data-focused", "true");
+});
+
+test("Stop from the composer during a tool turn leaves Talk listening, not working", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  await openChat(page, await createChat(request, { title: "Talk stop", model: "mock/tool" }));
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect.poll(() => recStarts(page)).toBe(1);
+  await page.evaluate(() => (window as any).__say("what is 6 times 7"));
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await expect(stop).toBeVisible();
+  // The calculator call is announced about 600 ms in and has no result yet.
+  await page.waitForTimeout(800);
+  await stop.click();
+  await expect(panel(page)).toHaveAttribute("data-phase", "listening");
+  await expect.poll(() => recStarts(page)).toBe(2);
 });
 
 test("Escape inside the slash menu closes the menu, not Talk", async ({ page, request }) => {

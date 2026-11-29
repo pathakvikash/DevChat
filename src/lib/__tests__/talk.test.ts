@@ -3,6 +3,7 @@ import {
   awaitingUser,
   CHUNK_MAX,
   hasPendingTool,
+  pendingWork,
   CUE_CODE,
   CUE_DETAILS,
   CUE_DIAGRAM,
@@ -93,6 +94,13 @@ describe("takeSpeakable", () => {
     expect(r.chunks.join(" ").replace(/\s+/g, " ")).toBe(sentence);
   });
 
+  it("prefers the last comma over a later space when it cuts", () => {
+    // A comma at about 250, then more words with spaces up to past 300.
+    const run = "a".repeat(250) + ", " + "bb ".repeat(40) + "end. ";
+    const r = takeSpeakable(run, 0, false);
+    expect(r.chunks[0]).toBe("a".repeat(250) + ",");
+  });
+
   it("releases a long run with no sentence end while the stream is still going", () => {
     const run = "alpha beta gamma ".repeat(40);
     const r = takeSpeakable(run, 0, false);
@@ -145,6 +153,28 @@ describe("awaitingUser", () => {
   it("ignores answered cards", () => {
     expect(awaitingUser(asst([{ type: "tool-presentPlan", state: "output-available", toolCallId: "p" }]))).toBeNull();
     expect(awaitingUser(asst([{ type: "tool-Bash", state: "output-denied" }]))).toBeNull();
+  });
+});
+
+describe("pendingWork", () => {
+  const tool = { type: "tool-calculator", state: "input-available" };
+  const reply = { id: "a1", role: "assistant", parts: [tool] };
+  it("reports an unresolved tool call while the reply is live", () => {
+    expect(pendingWork(reply, undefined, "ready")).toEqual({ autoContinues: false, toolPending: true });
+  });
+  it("is quiet once that reply was stopped, by id, from any Stop button", () => {
+    expect(pendingWork(reply, "a1", "ready")).toEqual({ autoContinues: false, toolPending: false });
+    const phase = talkPhase({ status: "ready", speaking: false, awaiting: null, error: false, ...pendingWork(reply, "a1", "ready") });
+    expect(phase).toBe("listening");
+  });
+  it("is quiet after an error mid tool call", () => {
+    expect(pendingWork(reply, undefined, "error")).toEqual({ autoContinues: false, toolPending: false });
+  });
+  it("a newer reply is not covered by an older stop", () => {
+    expect(pendingWork({ ...reply, id: "a2" }, "a1", "ready").toolPending).toBe(true);
+  });
+  it("is quiet when the last message is the user's", () => {
+    expect(pendingWork({ id: "u", role: "user", parts: [] }, undefined, "ready")).toEqual({ autoContinues: false, toolPending: false });
   });
 });
 

@@ -1,4 +1,4 @@
-import { approvalTitle, waitingPlanCallId, type AnyPart, type ToolPart } from "@/lib/utils/messageParts";
+import { approvalTitle, shouldAutoContinue, waitingPlanCallId, type AnyPart, type ToolPart } from "@/lib/utils/messageParts";
 
 /**
  * Pure rules for Talk mode: what part of a reply is read aloud, what the page says instead of reading
@@ -123,8 +123,10 @@ export const CHUNK_MAX = 300;
 /** Where to cut a long run: after the last comma or space before CHUNK_MAX, else at CHUNK_MAX. */
 function cutPoint(s: string): number {
   const head = s.slice(0, CHUNK_MAX);
-  const at = Math.max(head.lastIndexOf(", ") + 1, head.lastIndexOf(" "));
-  return at > CHUNK_MAX / 2 ? at : CHUNK_MAX;
+  const comma = head.lastIndexOf(", ") + 1; // cut after the comma
+  const space = head.lastIndexOf(" ");
+  const half = CHUNK_MAX / 2;
+  return comma > half ? comma : space > half ? space : CHUNK_MAX;
 }
 
 function capChunk(s: string): string[] {
@@ -180,6 +182,20 @@ export function hasPendingTool(parts: unknown): boolean {
     if (p.type === "tool-presentPlan" || p.type === "tool-askClarification") return p.state === "approval-responded";
     return p.state === "input-available" || p.state === "input-streaming" || p.state === "approval-responded";
   });
+}
+
+/**
+ * Whether the newest reply still has work coming: an auto-continue or a tool call with no result. A reply the
+ * user stopped (`stoppedId` is its id, from any Stop button) or that failed (status "error") has none, even
+ * though its unfinished tool parts remain in the transcript.
+ */
+export function pendingWork(
+  last: { id: string; role: string; parts: unknown[] } | undefined,
+  stoppedId: string | undefined,
+  status: string,
+): { autoContinues: boolean; toolPending: boolean } {
+  if (!last || last.role !== "assistant" || last.id === stoppedId || status === "error") return { autoContinues: false, toolPending: false };
+  return { autoContinues: shouldAutoContinue(last.parts as never), toolPending: hasPendingTool(last.parts) };
 }
 
 /**

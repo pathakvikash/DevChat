@@ -209,7 +209,8 @@ export default function ChatInput({
   useEffect(() => {
     if (!dictateQuoteId || !quotes.some((q) => q.id === dictateQuoteId)) return;
     onDictateStarted?.();
-    if (voiceSupported) dictateTo(dictateQuoteId);
+    // Talk mode owns the recognizer while it is open: the card is added, but nothing is dictated into it.
+    if (voiceSupported && !talkOpen) dictateTo(dictateQuoteId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dictateQuoteId, quotes]);
 
@@ -464,7 +465,7 @@ export default function ChatInput({
               focusTextarea={focusTextarea}
               busy={isLoading}
               listeningId={isListening ? voiceTarget : null}
-              onDictate={voiceSupported ? dictateTo : undefined}
+              onDictate={voiceSupported && !talkOpen ? dictateTo : undefined}
               onSideChat={onQuoteSide}
             />
             {(files.length > 0 || mentions.length > 0) && (

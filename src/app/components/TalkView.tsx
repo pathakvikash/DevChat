@@ -7,14 +7,15 @@ import { useToast } from "./Toast";
 import { useVoiceDictation } from "@/lib/useVoiceDictation";
 import { RATE_MAX, RATE_MIN, useSpeechOutput } from "@/lib/useSpeechOutput";
 import { isIOS, useMicLevel } from "@/lib/useMicLevel";
-import { awaitingUser, CUE_ERROR, hasPendingTool, takeSpeakable, talkPhase, turnCue, type TalkPhase } from "@/lib/talk";
-import { shouldAutoContinue } from "@/lib/utils/messageParts";
+import { awaitingUser, CUE_ERROR, pendingWork, takeSpeakable, talkPhase, turnCue, type TalkPhase } from "@/lib/talk";
 
 interface Props {
   messages: Array<{ id: string; role: string; parts: unknown[] }>;
   /** useChat status: submitted | streaming | ready | error. */
   status: string;
   isLoading: boolean;
+  /** Id of the message whose reply was stopped (from any Stop button in the pane). */
+  stoppedId?: string;
   /** Sends what was said as a normal message. Talk never touches the composer's draft, files or quote cards. */
   onSend: (text: string) => void;
   /** The pane's stop: ends the reply. */
@@ -48,7 +49,7 @@ const replyText = (parts: unknown[]) =>
     .join("\n\n");
 
 /** Voice panel above the composer: your speech is sent as a normal message and the reply is read aloud. */
-export default function TalkView({ messages, status, isLoading, onSend, onStop, onClose }: Props) {
+export default function TalkView({ messages, status, isLoading, stoppedId, onSend, onStop, onClose }: Props) {
   const { toast } = useToast();
   const reduceMotion = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -59,8 +60,6 @@ export default function TalkView({ messages, status, isLoading, onSend, onStop, 
   // The message count at which a chat error was acknowledged: a new failed send adds a message, so it shows again.
   // An error already there when Talk opens counts as acknowledged, so the old error is not announced.
   const [ackAt, setAckAt] = useState(() => (status === "error" ? messages.length : -1));
-  // The reply is stopped: its unfinished tool calls and auto-continue no longer mean "working".
-  const [stoppedKey, setStoppedKey] = useState("");
   const [notice] = useState(() => {
     try {
       return !localStorage.getItem(NOTICE_KEY);
@@ -93,20 +92,23 @@ export default function TalkView({ messages, status, isLoading, onSend, onStop, 
     try {
       localStorage.setItem(NOTICE_KEY, "1");
     } catch {}
-    // Focus goes back to this pane's own Talk button.
+    // Focus goes back to this pane's own Talk button, but only while this pane is still the focused one:
+    // a pane that lost focus must not pull it back (the old pane's button would undo the switch).
     const scope = panelRef.current?.closest("main") ?? document;
+    const pane = panelRef.current?.closest("[data-pane-id]");
     panelRef.current?.focus();
     return () => {
       activeSession = null;
+      if (pane && pane.getAttribute("data-focused") !== "true") return;
       scope.querySelector<HTMLElement>('[aria-label="Talk mode"]')?.focus();
     };
   }, [refused]);
 
   const last = messages[messages.length - 1];
   const lastAssistant = last?.role === "assistant" ? last : null;
-  const stopped = !!last && stoppedKey === `${last.id}:${last.parts.length}`;
-  const autoContinues = !!lastAssistant && !stopped && shouldAutoContinue(lastAssistant.parts as never);
-  const toolPending = !!lastAssistant && !stopped && hasPendingTool(lastAssistant.parts);
+  // A stopped or failed reply keeps its unfinished tool calls; they no longer mean "working". Stop may come from
+  // the composer, so the pane tells us which message it stopped.
+  const { autoContinues, toolPending } = pendingWork(last, stoppedId, status);
   const idle = !isLoading;
   const awaiting = idle ? awaitingUser(messages) : null;
   const chatError = status === "error" && ackAt !== messages.length;
@@ -172,6 +174,8 @@ export default function TalkView({ messages, status, isLoading, onSend, onStop, 
     if (refused) return;
     if (phase !== "listening") {
       if (isListening) stop();
+      // A turn is under way (not an idle pause): the next listening round starts fresh.
+      if (phase === "working" || phase === "speaking") emptyRounds.current = 0;
       return;
     }
     if (isListening) return;
@@ -252,7 +256,8 @@ export default function TalkView({ messages, status, isLoading, onSend, onStop, 
   const label = phase === "paused" && idlePause ? "Mic paused. Tap to talk." : PHASE[phase].label;
   const btn =
     "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--foreground)] glass-button focus-ring";
-  const voice = speech.voiceName || speech.voices[0]?.name || "";
+  // A saved voice that is no longer installed falls back to the best one, so the select always shows a real option.
+  const voice = speech.voices.some((v) => v.name === speech.voiceName) ? speech.voiceName : (speech.voices[0]?.name ?? "");
 
   return (
     <div
@@ -301,7 +306,6 @@ export default function TalkView({ messages, status, isLoading, onSend, onStop, 
               type="button"
               onClick={() => {
                 silence();
-                if (last) setStoppedKey(`${last.id}:${last.parts.length}`);
                 onStop();
               }}
               className={btn}
