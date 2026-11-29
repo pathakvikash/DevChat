@@ -72,7 +72,9 @@ export function useVoiceDictation(
   options: VoiceOptions = {},
 ) {
   const opts = useRef(options);
-  opts.current = options;
+  useEffect(() => {
+    opts.current = options;
+  });
   const [isListening, setIsListening] = useState(false);
   const [isSupported] = useState(() => !!SpeechRecognition);
   const recognitionRef = useRef<SpeechRecognition | null>(null);

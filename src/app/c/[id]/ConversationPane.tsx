@@ -15,6 +15,8 @@ import { isPaneBusy } from "@/lib/splitPanes";
 import ChatMessages from "@/app/components/ChatMessages";
 import MinimapNavigator from "@/app/components/MinimapNavigator";
 import ChatInput from "@/app/components/chatInput";
+import TalkView from "@/app/components/TalkView";
+import { primeSpeech } from "@/lib/useSpeechOutput";
 import BridgeNotice from "@/app/components/BridgeNotice";
 import Scratchpad from "@/app/components/Scratchpad";
 import ArtifactPanel from "@/app/components/ArtifactPanel";
@@ -95,6 +97,7 @@ export default function ConversationPane({ conversationId, focused, initialPromp
     if (p.conversation) setPaneKind?.(conversationId, isSub ? "subagent" : isSide ? "side" : "chat");
   }, [conversationId, p.conversation, isSub, isSide, setPaneKind]);
   const talk = split?.talk[conversationId];
+  const [talkOpen, setTalkOpen] = useState(false);
   // Tool-less models have no sendToChat: their replies get a "Send to…" menu over the other open chats.
   // A sub-agent transcript is read only, so it sends nowhere.
   const sendTargets = useMemo(
@@ -514,8 +517,24 @@ export default function ConversationPane({ conversationId, focused, initialPromp
         {!isSub && !isSide && (
           <BridgeNotice conversationId={conversationId} model={p.conversation.model} saveFailed={p.bridgeSaveFailed} saveDropped={p.bridgeSaveDropped} onRetry={() => void p.retryBridgeSave()} />
         )}
+        {!isSub && !isSide && talkOpen && (
+          <TalkView
+            messages={p.messages as never}
+            status={p.status}
+            isLoading={p.isLoading}
+            input={p.input}
+            setInput={p.setInput}
+            onSubmit={() => p.handleSubmit()}
+            onStop={p.stop}
+            onClose={() => setTalkOpen(false)}
+          />
+        )}
         {!isSub && !isSide && (
         <ChatInput
+          onTalk={() => {
+            primeSpeech();
+            setTalkOpen(true);
+          }}
           input={p.input}
           setInput={p.setInput}
           files={p.files}
