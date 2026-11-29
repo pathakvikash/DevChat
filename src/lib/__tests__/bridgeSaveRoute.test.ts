@@ -12,7 +12,7 @@ vi.mock("@/lib/auth", () => ({
   UnauthorizedError: class UnauthorizedError extends Error {},
 }));
 vi.mock("@/lib/observability", () => ({ recordTrace: vi.fn(async () => "trace-1") }));
-vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn(async () => {}) }));
+vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn(async () => true), afterResponse: vi.fn(), labelMessageEval: vi.fn() }));
 // An in-memory message table: ids are unique, like the real primary key.
 vi.mock("@/lib/db", () => ({
   prisma: {

@@ -35,7 +35,7 @@ vi.mock("@/lib/chat/saveUserMessage", () => ({ saveUserMessage: vi.fn() }));
 vi.mock("@/lib/chat/persistAssistantMessage", () => ({ safePersistAssistantMessage: vi.fn() }));
 vi.mock("@/lib/chat/autoCompress", () => ({ autoCompress: vi.fn(), canAutoCompress: vi.fn(() => false) }));
 vi.mock("@/lib/observability", () => ({ recordTrace: vi.fn().mockResolvedValue("t1") }));
-vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn() }));
+vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn(), afterResponse: vi.fn(), labelMessageEval: vi.fn() }));
 vi.mock("@/lib/folders", () => ({ isAllowedFolder: vi.fn(async () => false), folderGoneMessage: () => "" }));
 vi.mock("@/lib/cliProviders", () => ({ cliProviderForModel: vi.fn(() => undefined), dropParkedRuns: vi.fn() }));
 vi.mock("ai", async (importOriginal) => ({
