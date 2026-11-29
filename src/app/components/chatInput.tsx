@@ -89,6 +89,8 @@ interface ChatInputProps {
   toolsAvailable?: boolean;
   /** Opens Talk mode. Left out where it cannot (side chats, sub-agents). */
   onTalk?: () => void;
+  /** Talk mode is open: the Talk button shows it, and the dictation mic is off. */
+  talkOpen?: boolean;
 }
 
 export default function ChatInput({
@@ -135,6 +137,7 @@ export default function ChatInput({
   onQueueRetry = () => {},
   toolsAvailable = true,
   onTalk,
+  talkOpen = false,
 }: ChatInputProps) {
   const modeCtx = useChatModeOptional();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -866,8 +869,8 @@ export default function ChatInput({
               <button
                 type="button"
                 onClick={() => dictateTo(null)}
-                disabled={isLoading}
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                disabled={isLoading || talkOpen}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all ${
                   isListening && voiceTarget === null
                     ? "glass-button-primary text-white"
                     : "text-zinc-400 hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
@@ -894,9 +897,12 @@ export default function ChatInput({
                   stopVoice();
                   onTalk();
                 }}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition-all hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all ${
+                  talkOpen ? "glass-button-primary text-white" : "text-zinc-400 hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
+                }`}
                 title="Talk mode"
                 aria-label="Talk mode"
+                aria-expanded={talkOpen}
               >
                 <AudioLines size={16} />
               </button>

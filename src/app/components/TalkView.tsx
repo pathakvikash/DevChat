@@ -5,9 +5,9 @@ import { AlertCircle, Hand, Loader2, Mic, MicOff, Square, Volume2, X, Zap } from
 import { useReducedMotion } from "framer-motion";
 import { useToast } from "./Toast";
 import { useVoiceDictation } from "@/lib/useVoiceDictation";
-import { useSpeechOutput } from "@/lib/useSpeechOutput";
+import { RATE_MAX, RATE_MIN, useSpeechOutput } from "@/lib/useSpeechOutput";
 import { isIOS, useMicLevel } from "@/lib/useMicLevel";
-import { awaitingUser, CUE_ERROR, takeSpeakable, talkPhase, turnCue, type TalkPhase } from "@/lib/talk";
+import { awaitingUser, CUE_ERROR, hasPendingTool, takeSpeakable, talkPhase, turnCue, type TalkPhase } from "@/lib/talk";
 import { shouldAutoContinue } from "@/lib/utils/messageParts";
 
 interface Props {
@@ -15,9 +15,8 @@ interface Props {
   /** useChat status: submitted | streaming | ready | error. */
   status: string;
   isLoading: boolean;
-  input: string;
-  setInput: (value: string) => void;
-  onSubmit: () => void | Promise<void>;
+  /** Sends what was said as a normal message. Talk never touches the composer's draft, files or quote cards. */
+  onSend: (text: string) => void;
   /** The pane's stop: ends the reply. */
   onStop: () => void;
   onClose: () => void;
@@ -34,9 +33,13 @@ const PHASE: Record<TalkPhase, { label: string; Icon: typeof Mic }> = {
 
 const NOTICE_KEY = "orrery:talk-notice-seen";
 const NOTICE = "Your browser's speech service turns your voice into text; Orrery stores only the text.";
+/** After a round with nothing heard, wait this long before listening again; the third empty round pauses the mic. */
+const BACKOFF = [300, 1000, 3000];
+const NO_SPACE = "input, textarea, select, button, a, [role=button], [role=menuitem], [role=option], [contenteditable]:not([contenteditable=false])";
 
 // One talk session at a time across panes.
 let activeSession: symbol | null = null;
+export const talkSessionActive = () => activeSession !== null;
 
 const replyText = (parts: unknown[]) =>
   parts
@@ -45,25 +48,29 @@ const replyText = (parts: unknown[]) =>
     .join("\n\n");
 
 /** Voice panel above the composer: your speech is sent as a normal message and the reply is read aloud. */
-export default function TalkView({ messages, status, isLoading, input, setInput, onSubmit, onStop, onClose }: Props) {
+export default function TalkView({ messages, status, isLoading, onSend, onStop, onClose }: Props) {
   const { toast } = useToast();
   const reduceMotion = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
+  const [idlePause, setIdlePause] = useState(false);
   const [interim, setInterim] = useState("");
   const [micError, setMicError] = useState<string | null>(null);
   // The message count at which a chat error was acknowledged: a new failed send adds a message, so it shows again.
-  const [ackAt, setAckAt] = useState(-1);
+  // An error already there when Talk opens counts as acknowledged, so the old error is not announced.
+  const [ackAt, setAckAt] = useState(() => (status === "error" ? messages.length : -1));
+  // The reply is stopped: its unfinished tool calls and auto-continue no longer mean "working".
+  const [stoppedKey, setStoppedKey] = useState("");
   const [notice] = useState(() => {
     try {
-      if (localStorage.getItem(NOTICE_KEY)) return false;
-      localStorage.setItem(NOTICE_KEY, "1");
-    } catch {}
-    return true;
+      return !localStorage.getItem(NOTICE_KEY);
+    } catch {
+      return true;
+    }
   });
   const speech = useSpeechOutput();
   const recLevel = useRef(0);
-  const pending = useRef(false);
+  const emptyRounds = useRef(0);
   const me = useRef(Symbol("talk"));
   const [refused] = useState(() => activeSession !== null);
 
@@ -75,78 +82,83 @@ export default function TalkView({ messages, status, isLoading, input, setInput,
     return { offsets, cues: new Set<string>() };
   });
 
+  const live = useRef({ onSend, onClose, isLoading, interrupt: () => {} });
+
   useEffect(() => {
     if (refused) {
-      onClose();
+      live.current.onClose();
       return;
     }
     activeSession = me.current;
-    const opener = document.activeElement as HTMLElement | null;
+    try {
+      localStorage.setItem(NOTICE_KEY, "1");
+    } catch {}
+    // Focus goes back to this pane's own Talk button.
+    const scope = panelRef.current?.closest("main") ?? document;
     panelRef.current?.focus();
     return () => {
       activeSession = null;
-      const talkButton = document.querySelector<HTMLElement>('[aria-label="Talk mode"]');
-      (opener?.isConnected && opener !== document.body ? opener : talkButton)?.focus();
+      scope.querySelector<HTMLElement>('[aria-label="Talk mode"]')?.focus();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [refused]);
 
   const last = messages[messages.length - 1];
-  const autoContinues = last?.role === "assistant" && shouldAutoContinue(last.parts as never);
+  const lastAssistant = last?.role === "assistant" ? last : null;
+  const stopped = !!last && stoppedKey === `${last.id}:${last.parts.length}`;
+  const autoContinues = !!lastAssistant && !stopped && shouldAutoContinue(lastAssistant.parts as never);
+  const toolPending = !!lastAssistant && !stopped && hasPendingTool(lastAssistant.parts);
   const idle = !isLoading;
   const awaiting = idle ? awaitingUser(messages) : null;
   const chatError = status === "error" && ackAt !== messages.length;
   const error = chatError || micError !== null;
-  const phase = talkPhase({ status: isLoading ? "streaming" : status, speaking: speech.speaking, awaiting, autoContinues, error, paused });
+  const phase = talkPhase({ status: isLoading ? "streaming" : status, speaking: speech.speaking, awaiting, autoContinues, toolPending, error, paused });
 
   const { speak, cancel } = speech;
 
   // Read the reply as it grows, and say one cue per turn once it is complete.
   useEffect(() => {
-    if (refused || !last || last.role !== "assistant") return;
-    const r = takeSpeakable(replyText(last.parts), spoken.offsets.get(last.id) ?? 0, idle);
-    spoken.offsets.set(last.id, r.offset);
+    if (refused || !lastAssistant) return;
+    const r = takeSpeakable(replyText(lastAssistant.parts), spoken.offsets.get(lastAssistant.id) ?? 0, idle);
+    spoken.offsets.set(lastAssistant.id, r.offset);
     r.chunks.forEach(speak);
     if (idle) {
-      const cue = turnCue(last.parts);
-      const key = `${last.id}:${cue}`;
+      const cue = turnCue(lastAssistant.parts);
+      const key = `${lastAssistant.id}:${cue}`;
       if (cue && !spoken.cues.has(key)) {
         spoken.cues.add(key);
         speak(cue);
       }
     }
-  }, [refused, last, idle, spoken, speak]);
+  }, [refused, lastAssistant, idle, spoken, speak]);
 
   // An error is announced once, then the mic stays off until the user resumes.
   useEffect(() => {
     if (!refused && error) speak(CUE_ERROR);
   }, [refused, error, speak]);
 
-  // Your words go in as a normal message: setInput now, and the next render, which holds the new input, submits it.
-  useEffect(() => {
-    if (!pending.current || !input.trim()) return;
-    pending.current = false;
-    void onSubmit();
-  }, [input, onSubmit]);
-
   const { isListening, start, stop } = useVoiceDictation(
-    useCallback(
-      (text: string) => {
-        const t = text.trim();
-        if (!t) return;
-        setInterim("");
-        pending.current = true;
-        setInput(t);
-      },
-      [setInput],
-    ),
+    useCallback((text: string) => {
+      const t = text.trim();
+      setInterim("");
+      if (!t) return;
+      emptyRounds.current = 0;
+      if (!live.current.isLoading) live.current.onSend(t);
+    }, []),
     {
       continuous: false,
       onInterim: (t) => {
         recLevel.current = 0.8;
         setInterim(t);
       },
-      onEnd: () => setInterim(""),
+      onEnd: (gotResult) => {
+        setInterim("");
+        if (gotResult) return;
+        // Nothing heard: back off, and after three empty rounds stop and wait for a tap.
+        if (++emptyRounds.current >= BACKOFF.length) {
+          setIdlePause(true);
+          setPaused(true);
+        }
+      },
       onError: (code) => {
         setInterim("");
         if (code === "not-allowed" || code === "service-not-allowed") toast("Microphone blocked. Allow it in site settings", "error");
@@ -155,7 +167,7 @@ export default function TalkView({ messages, status, isLoading, input, setInput,
     },
   );
 
-  // Half-duplex: the mic is on only while listening, 300 ms after the phase settles.
+  // Half-duplex: the mic is on only while listening, 300 ms after the phase settles (longer after empty rounds).
   useEffect(() => {
     if (refused) return;
     if (phase !== "listening") {
@@ -163,45 +175,51 @@ export default function TalkView({ messages, status, isLoading, input, setInput,
       return;
     }
     if (isListening) return;
-    const t = setTimeout(() => {
-      if (!pending.current) start();
-    }, 300);
+    const t = setTimeout(start, BACKOFF[emptyRounds.current] ?? BACKOFF[0]);
     return () => clearTimeout(t);
   }, [refused, phase, isListening, start, stop]);
 
   // The blue level: the real mic (not on iOS, where recognition keeps it) or recognition events.
   const mic = useMicLevel(phase === "listening" && !isIOS() && !refused);
+  const talking = phase === "listening" || phase === "speaking";
   useEffect(() => {
     const el = panelRef.current;
-    if (!el || reduceMotion) return;
+    if (!el) return;
+    if (!talking || reduceMotion) {
+      el.style.setProperty("--level", "0");
+      return;
+    }
     let raf = 0;
     const tick = (now: number) => {
       recLevel.current *= 0.92;
       const idlePulse = 0.12 + 0.05 * Math.sin(now / 400);
-      const lvl = phase === "listening" ? Math.max(mic.current, recLevel.current, idlePulse) : phase === "speaking" ? speech.level.current : 0;
+      const lvl = phase === "listening" ? Math.max(mic.current, recLevel.current, idlePulse) : speech.level.current;
       el.style.setProperty("--level", lvl.toFixed(3));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [phase, reduceMotion, mic, speech.level]);
+  }, [phase, talking, reduceMotion, mic, speech.level]);
 
   /** Silence this reply for good, so what has not been read yet is not read later. */
   function silence() {
     cancel();
-    if (last?.role === "assistant") spoken.offsets.set(last.id, Infinity);
+    if (lastAssistant) spoken.offsets.set(lastAssistant.id, Infinity);
   }
-  function interrupt() {
-    silence();
+  function resume() {
     setPaused(false);
+    setIdlePause(false);
+    emptyRounds.current = 0;
     setMicError(null);
     setAckAt(messages.length);
   }
+  function interrupt() {
+    silence();
+    resume();
+  }
   function togglePause() {
     if (paused || error) {
-      setPaused(false);
-      setMicError(null);
-      setAckAt(messages.length);
+      resume();
     } else {
       setPaused(true);
       stop();
@@ -209,24 +227,32 @@ export default function TalkView({ messages, status, isLoading, input, setInput,
   }
 
   useEffect(() => {
+    live.current = { onSend, onClose, isLoading, interrupt };
+  });
+
+  // One listener for the panel's life; it reads the latest handlers through `live`.
+  useEffect(() => {
     if (refused) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const t = e.target as HTMLElement | null;
       if (e.key === "Escape") {
-        onClose();
-      } else if (e.key === " " && !t?.closest("input, textarea, select, button, a, [contenteditable='true']")) {
+        live.current.onClose();
+      } else if (e.key === " " && !t?.closest(NO_SPACE)) {
         e.preventDefault();
-        interrupt();
+        live.current.interrupt();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [refused]);
 
   if (refused) return null;
-  const { label, Icon } = PHASE[phase];
+  const { Icon } = PHASE[phase];
+  const label = phase === "paused" && idlePause ? "Mic paused. Tap to talk." : PHASE[phase].label;
   const btn =
     "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--foreground)] glass-button focus-ring";
+  const voice = speech.voiceName || speech.voices[0]?.name || "";
 
   return (
     <div
@@ -275,6 +301,7 @@ export default function TalkView({ messages, status, isLoading, input, setInput,
               type="button"
               onClick={() => {
                 silence();
+                if (last) setStoppedKey(`${last.id}:${last.parts.length}`);
                 onStop();
               }}
               className={btn}
@@ -282,6 +309,34 @@ export default function TalkView({ messages, status, isLoading, input, setInput,
               <Square size={14} aria-hidden /> Stop reply
             </button>
           )}
+          {speech.voices.length > 0 && (
+            <select
+              aria-label="Voice"
+              value={voice}
+              onChange={(e) => speech.setVoiceName(e.target.value)}
+              className="h-8 max-w-[10rem] rounded-full bg-[var(--glass-bg-input)] px-2 text-xs text-[var(--foreground)] focus-ring"
+            >
+              {speech.voices.map((v) => (
+                <option key={v.name} value={v.name}>
+                  {v.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+            Speed
+            <input
+              type="range"
+              aria-label="Speech speed"
+              min={RATE_MIN}
+              max={RATE_MAX}
+              step={0.05}
+              value={speech.rate}
+              onChange={(e) => speech.setRate(Number(e.target.value))}
+              className="w-20"
+            />
+            <span className="w-8 tabular-nums">{speech.rate.toFixed(2)}x</span>
+          </label>
         </div>
       </div>
     </div>

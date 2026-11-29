@@ -15,7 +15,7 @@ import { isPaneBusy } from "@/lib/splitPanes";
 import ChatMessages from "@/app/components/ChatMessages";
 import MinimapNavigator from "@/app/components/MinimapNavigator";
 import ChatInput from "@/app/components/chatInput";
-import TalkView from "@/app/components/TalkView";
+import TalkView, { talkSessionActive } from "@/app/components/TalkView";
 import { primeSpeech } from "@/lib/useSpeechOutput";
 import BridgeNotice from "@/app/components/BridgeNotice";
 import Scratchpad from "@/app/components/Scratchpad";
@@ -98,6 +98,10 @@ export default function ConversationPane({ conversationId, focused, initialPromp
   }, [conversationId, p.conversation, isSub, isSide, setPaneKind]);
   const talk = split?.talk[conversationId];
   const [talkOpen, setTalkOpen] = useState(false);
+  // A pane that loses focus (hidden panes stay mounted in narrow layouts) stops listening and speaking.
+  useEffect(() => {
+    if (!focused) setTalkOpen(false);
+  }, [focused]);
   // Tool-less models have no sendToChat: their replies get a "Send to…" menu over the other open chats.
   // A sub-agent transcript is read only, so it sends nowhere.
   const sendTargets = useMemo(
@@ -522,18 +526,23 @@ export default function ConversationPane({ conversationId, focused, initialPromp
             messages={p.messages as never}
             status={p.status}
             isLoading={p.isLoading}
-            input={p.input}
-            setInput={p.setInput}
-            onSubmit={() => p.handleSubmit()}
+            onSend={(text) => void p.sendMessage({ parts: [{ type: "text", text }] }, { body: { attachments: [] } }).catch(() => {})}
             onStop={p.stop}
             onClose={() => setTalkOpen(false)}
           />
         )}
         {!isSub && !isSide && (
         <ChatInput
+          talkOpen={talkOpen}
           onTalk={() => {
-            primeSpeech();
-            setTalkOpen(true);
+            if (talkOpen) {
+              setTalkOpen(false);
+            } else if (talkSessionActive()) {
+              p.toast("Talk mode is already open in another chat", "info");
+            } else {
+              primeSpeech();
+              setTalkOpen(true);
+            }
           }}
           input={p.input}
           setInput={p.setInput}
