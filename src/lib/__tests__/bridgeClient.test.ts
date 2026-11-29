@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
 import { BRIDGE_PROTOCOL, BRIDGE_ORIGIN, VERCEL_FOLDERS_REFUSED, HOST_TOOLS_REFUSED, isBridgeLocalModel } from "@/lib/bridge/constants";
-import { bridgeDisabledReason, blockedText, routeLocalTurn, bridgeProblemText, bridgeStatus, buildBridgeBody, buildSavePayload, routeTurn, serverHostToolsMissing } from "@/lib/bridge/client";
+import { bridgeDisabledReason, bridgeMetrics, blockedText, routeLocalTurn, bridgeProblemText, bridgeStatus, buildBridgeBody, buildSavePayload, routeTurn, serverHostToolsMissing } from "@/lib/bridge/client";
 import { bridgeTurnSchema } from "@/lib/chat/saveBridgeTurn";
 import { BRIDGE_PORT } from "@/lib/bridge/protocol";
 
@@ -199,5 +199,29 @@ describe("bridgeDisabledReason", () => {
       expect(bridgeDisabledReason(id, "ready")).toBeNull();
       expect(bridgeDisabledReason(id, "offline")).toBe("Start the bridge on this computer: npm run bridge");
     }
+  });
+});
+
+describe("bridgeMetrics", () => {
+  const turn = { startedAt: 1000, firstTokenAt: 1300 };
+  const usage = { inputTokens: 12, outputTokens: 5 };
+
+  it("maps timings, usage and a clean finish to success", () => {
+    expect(bridgeMetrics(turn, { message: { metadata: { usage } } }, 2000)).toEqual({ latencyMs: 1000, firstTokenMs: 300, promptTokens: 12, completionTokens: 5, status: "success" });
+  });
+  it("maps abort and error, and leaves out what it does not have", () => {
+    expect(bridgeMetrics({ startedAt: 1000 }, { isAbort: true }, 1500)).toEqual({ latencyMs: 500, status: "aborted" });
+    expect(bridgeMetrics({ startedAt: 1000 }, { isError: true }, 1500).status).toBe("error");
+  });
+  it("keeps integers only, and stays inside what the server accepts", () => {
+    const m = bridgeMetrics(turn, { message: { metadata: { usage: { inputTokens: 1.5, outputTokens: -1 } } } }, 1000 + 5_000_000);
+    expect(m).toEqual({ latencyMs: 3_600_000, firstTokenMs: 300, status: "success" });
+  });
+  it("a payload with metrics passes the save schema", () => {
+    const messages = [{ id: "u", role: "user", parts: [{ type: "text", text: "hi" }] }, { id: "a", role: "assistant", parts: [{ type: "text", text: "ok" }] }];
+    const metrics = bridgeMetrics(turn, { message: { metadata: { usage } } }, 2000);
+    const p = buildSavePayload({ messages, model: "claude-code/sonnet", continuing: false, savedUserIds: new Set(), metrics });
+    expect(p?.metrics).toEqual(metrics);
+    expect(bridgeTurnSchema.safeParse(p).success).toBe(true);
   });
 });

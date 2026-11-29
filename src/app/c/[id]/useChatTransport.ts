@@ -9,7 +9,7 @@ import { parseDataArtifact } from "@/lib/generativeUi/data";
 import { shouldAutoContinue, waitsForApproval, type AnyPart } from "@/lib/utils/messageParts";
 import type { ChatMode } from "@/lib/chat/modes";
 import type { AgentPane } from "@/lib/chat/agentMessages";
-import { buildSavePayload } from "@/lib/bridge/client";
+import { bridgeMetrics, buildSavePayload } from "@/lib/bridge/client";
 import { createSaveQueue, SaveHttpError } from "@/lib/bridge/saveQueue";
 import { createRoutingTransport, type BridgeTurn } from "@/app/hooks/bridgeTransport";
 
@@ -196,7 +196,7 @@ export function useChatTransport(opts: ChatTransportOptions) {
       const turn = bridgeTurnRef.current;
       if (!turn) return false;
       bridgeTurnRef.current = null;
-      const payload = buildSavePayload({ messages: finish.messages ?? [], model: turn.model, continuing: turn.continuing, savedUserIds });
+      const payload = buildSavePayload({ messages: finish.messages ?? [], model: turn.model, continuing: turn.continuing, savedUserIds, metrics: bridgeMetrics(turn, finish, Date.now()) });
       if (payload) {
         setBridgeSaveDropped(false);
         void saveQueue.push({ conversationId, payload });

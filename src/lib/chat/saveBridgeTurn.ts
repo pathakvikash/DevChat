@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { saveUserMessage } from "@/lib/chat/saveUserMessage";
 import { safePersistAssistantMessage } from "@/lib/chat/persistAssistantMessage";
 import { denyOpenApprovals } from "@/lib/utils/messageParts";
+import { recordTrace } from "@/lib/observability";
+import { recordMessageEval } from "@/lib/messageEval";
 import { BRIDGE_LOCAL_PREFIXES, BRIDGE_MODEL_PREFIX, isBridgeLocalModel } from "@/lib/bridge/constants";
 
 /**
@@ -52,6 +54,14 @@ const assistantPart = z.discriminatedUnion("type", [
   dynamicToolPart,
 ]);
 
+// Timings and token counts measured by the page. No cost, provider or error text: those are not the client's to say.
+const ms = z.number().int().min(0).max(3_600_000);
+const tok = z.number().int().min(0).max(10_000_000);
+const metrics = z
+  .object({ latencyMs: ms, firstTokenMs: ms.optional(), promptTokens: tok.optional(), completionTokens: tok.optional(), status: z.enum(["success", "error", "aborted"]) })
+  .strict()
+  .refine((m) => m.firstTokenMs === undefined || m.firstTokenMs <= m.latencyMs, "firstTokenMs is past latencyMs");
+
 export const bridgeTurnSchema = z
   .object({
     user: z.object({ id, text, parts: z.array(textPart).max(50) }).strict().optional(),
@@ -63,6 +73,7 @@ export const bridgeTurnSchema = z
       })
       .strict(),
     continuing: z.boolean().optional(),
+    metrics: metrics.optional(),
   })
   .strict()
   // A local model (Ollama, LM Studio) has no tools: a tool card in its turn is not a real one.
@@ -75,13 +86,13 @@ export type BridgeSaveResult =
   | { status: 200; body: { ok: true; alreadySaved: boolean } }
   | { status: 400 | 409 | 500; body: { error: string } };
 
-export async function saveBridgeTurn(conversationId: string, raw: unknown): Promise<BridgeSaveResult> {
+export async function saveBridgeTurn(conversationId: string, raw: unknown, userId: string): Promise<BridgeSaveResult> {
   const parsed = bridgeTurnSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     return { status: 400, body: { error: `Invalid bridge turn: ${issue.path.join(".") || "body"}: ${issue.message}` } };
   }
-  const { user, assistant, continuing } = parsed.data;
+  const { user, assistant, continuing, metrics: m } = parsed.data;
 
   // Message ids are global keys: a clash with another chat's row is refused, never overwritten.
   const ids = [assistant.id, ...(user ? [user.id] : [])];
@@ -120,5 +131,25 @@ export async function saveBridgeTurn(conversationId: string, raw: unknown): Prom
     },
   );
   if (!saved) return { status: 500, body: { error: "Failed to save message" } };
+  if (m) {
+    const calls = parts.flatMap((p) => (p.type === "dynamic-tool" ? [p] : []));
+    const traceId = await recordTrace({
+      conversationId,
+      userId,
+      model: assistant.model,
+      provider: "bridge",
+      promptTokens: m.promptTokens ?? 0,
+      completionTokens: m.completionTokens ?? 0,
+      latencyMs: m.latencyMs,
+      firstTokenMs: m.firstTokenMs ?? null,
+      steps: parts.filter((p) => p.type === "step-start").length,
+      finishReason: m.status === "success" ? "stop" : m.status === "aborted" ? "abort" : "error",
+      status: m.status,
+      inputChars: user?.text.length,
+      outputChars: parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0),
+      toolCalls: calls.map((c) => ({ toolName: c.toolName, input: c.input, output: c.output ?? c.errorText, ok: c.state !== "output-error" })),
+    });
+    await recordMessageEval({ messageId: assistant.id, conversationId, traceId, parts, status: m.status });
+  }
   return { status: 200, body: { ok: true, alreadySaved: false } };
 }
