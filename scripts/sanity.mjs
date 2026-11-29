@@ -1,9 +1,11 @@
 // `npm run sanity`: did the latest change break anything? Runs each step in order, stops on the first failure.
 // Flags: --quick (skip the build)  --live (also run @live specs)  --update (update visual baselines)  --e2e (DB reset + Playwright only)
 // --update-lint-baseline rewrites scripts/eslint-baseline.json from src/ and e2e/, then runs only the lint step.
+// --brief sends every step's output to .next-sanity.log and prints one line per step plus the failed tests
+// (what an agent or CI needs). --changed runs only the specs that differ from main.
 // Anything else is passed to Playwright, e.g. `npm run sanity -- --e2e -g "Stop"`.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +15,7 @@ const PORT = Number(process.env.SANITY_PORT ?? 3210); // must match playwright.c
 const SANITY_DB = path.join(root, "prisma", "sanity.db");
 const LINT_BASELINE = path.join(root, "scripts", "eslint-baseline.json");
 
-const flags = new Set(["--quick", "--live", "--update", "--e2e", "--update-lint-baseline"]);
+const flags = new Set(["--quick", "--live", "--update", "--e2e", "--update-lint-baseline", "--brief", "--changed"]);
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
 const lintOnly = has("--update-lint-baseline");
@@ -27,8 +29,10 @@ if (!/^\.next-sanity[\w-]*$/.test(DIST)) {
   process.exit(1);
 }
 
+const LOG = path.join(root, `${DIST}.log`);
+const logFd = has("--brief") ? openSync(LOG, "w") : null;
 const run = (cmd, args, env = process.env) =>
-  spawnSync(cmd, args, { cwd: root, stdio: "inherit", env }).status === 0;
+  spawnSync(cmd, args, { cwd: root, stdio: logFd ? ["ignore", logFd, logFd] : "inherit", env }).status === 0;
 
 const capture = (args) => {
   const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -85,9 +89,10 @@ function lint() {
 function resetTestDb() {
   const env = { ...process.env, DATABASE_URL: `file:${SANITY_DB}` };
   for (const suffix of ["", "-journal", "-wal", "-shm"]) rmSync(SANITY_DB + suffix, { force: true });
-  if (!existsSync(path.join(root, "node_modules/.prisma/client/index.js"))) {
-    if (!run("npx", ["prisma", "generate"], env)) return false;
-  }
+  // Worktrees can share one node_modules: a client generated from another branch's schema fails every chat load.
+  const generated = path.join(root, "node_modules/.prisma/client/schema.prisma");
+  const stale = !existsSync(generated) || readFileSync(generated, "utf8") !== readFileSync(path.join(root, "prisma/schema.prisma"), "utf8");
+  if (stale && !run("npx", ["prisma", "generate"], env)) return false;
   return run("npx", ["prisma", "migrate", "deploy"], env);
 }
 
@@ -102,6 +107,9 @@ function portInUse() {
 function playwright() {
   const args = ["playwright", "test", ...passthrough];
   if (has("--update")) args.push("--update-snapshots=changed");
+  if (has("--changed")) args.push("--only-changed=main");
+  // A broken setup fails everything: stop after 10 instead of running the whole suite for an hour.
+  if (!passthrough.some((a) => a.startsWith("--max-failures") || a === "-x")) args.push("--max-failures=10");
   return run("npx", args, { ...process.env, SANITY_LIVE: has("--live") ? "1" : "" });
 }
 
@@ -149,6 +157,12 @@ for (const s of steps.slice(results.length)) console.log(`${s.name.padEnd(width)
 const total = results.reduce((n, r) => n + r.secs, 0);
 console.log(`total ${total.toFixed(1)}s`);
 if (failed) {
+  if (logFd) {
+    const log = readFileSync(LOG, "utf8").split("\n");
+    const tests = [...new Set(log.filter((l) => /^\s+\d+\) \[/.test(l)).map((l) => l.trim().replace(/ ─+$/, "")))];
+    console.log(tests.length ? `\n${tests.join("\n")}` : `\n${log.slice(-30).join("\n")}`);
+    console.log(`\nFull output: ${LOG}`);
+  }
   console.log(`\nFAILED at "${failed.name}". For Playwright failures: npm run sanity:ui (report + traces).`);
   process.exit(1);
 }
