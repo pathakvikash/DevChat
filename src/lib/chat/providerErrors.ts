@@ -2,7 +2,7 @@ import { isCliModelId, providerForModel } from "@/lib/providers";
 
 const AUTH_ERROR_PATTERN = /401|403|unauthorized|api.key|incorrect|invalid|no api key|auth/i;
 const TRANSIENT_ERROR_PATTERN =
-  /rate.?limit|429|too many requests|timeout|timed? out|etimedout|econnreset|econnrefused|503|502|500 |temporarily unavailable|overloaded|fetch failed|network|socket|upstream/i;
+  /rate.?limit|429|too many requests|timeout|timed? out|etimedout|econnreset|econnrefused|503|502|500 |temporarily unavailable|overloaded|fetch failed|network|socket|upstream|provider returned error/i;
 
 // A model the provider no longer serves (a free tier ended, an id was retired): another model fixes it, a retry does not.
 // Only real provider signals: an error code, OpenRouter's messages, OpenAI's "The model `x` does not exist", or a 404 about the model.

@@ -9,10 +9,12 @@ export interface ResolveModelCandidatesOptions {
   requestedModel: string | undefined;
   fallbackModel: string | undefined;
   userId: string;
+  /** The requested model is the one the server auto-picked for this chat: add the named defaults as fallbacks. */
+  autoPicked?: boolean;
 }
 
 export type ResolveModelCandidatesResult =
-  | { ok: true; model: string; candidateModels: string[]; creds: ProviderCreds }
+  | { ok: true; model: string; candidateModels: string[]; creds: ProviderCreds; autoPicked: boolean }
   | { ok: false; missingKeyProvider: string };
 
 /** Resolves this user's creds, defaults the model when unrequested, and builds the fallback
@@ -24,16 +26,23 @@ export async function resolveModelCandidates(
 
   let model = opts.requestedModel;
   const defaults: string[] = [];
-  if (!model) {
+  // Also for an auto-picked model (the server chose it, not the user): its failure may move to the next named rung.
+  if (!model || opts.autoPicked) {
     const { models } = await listModels(creds, await canUseHostTools(opts.userId));
     // The server's own list only: a saved bridge model is the browser's, not ours to call.
     const saved = await getSettingsKey(opts.userId, "defaultModel");
-    // The first may be any listed model; the extra candidates only a named rung, so a fallback never lands on an unknown model.
-    const ids = [rankDefaultModels(saved, models, false)[0], ...rankDefaultModels(saved, models, false, true)].filter(Boolean).map((m) => m.id);
-    defaults.push(...ids.filter((id, i) => ids.indexOf(id) === i).slice(0, 3));
-    if (!defaults[0]) throw new Error("No models available");
-    model = defaults[0];
-  } else {
+    // A model the user saved as default is never widened; only the server's own pick is.
+    if (!model || saved !== model) {
+      // The first may be any listed model; the extra candidates only a named rung, so a fallback never lands on an unknown model.
+      const ids = [rankDefaultModels(saved, models, false)[0], ...rankDefaultModels(saved, models, false, true)].filter(Boolean).map((m) => m.id);
+      defaults.push(...ids.filter((id, i) => ids.indexOf(id) === i).slice(0, 3));
+    }
+    if (!model) {
+      if (!defaults[0]) throw new Error("No models available");
+      model = defaults[0];
+    }
+  }
+  if (opts.requestedModel) {
     // getModel() for an Ollama id needs the tag cache warm.
     await initializeOllamaModels();
   }
@@ -56,5 +65,5 @@ export async function resolveModelCandidates(
   pushCandidate(opts.fallbackModel);
   pushCandidate(process.env.VAS_FALLBACK_MODEL);
 
-  return { ok: true, model, candidateModels, creds };
+  return { ok: true, model, candidateModels, creds, autoPicked: !!opts.requestedModel && !!opts.autoPicked && defaults.length > 0 };
 }

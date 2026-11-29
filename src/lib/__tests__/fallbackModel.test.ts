@@ -48,6 +48,15 @@ describe("withFallback", () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
+  it("treats OpenRouter's 400 Provider returned error as the provider's fault and tries the next candidate", async () => {
+    const first = vi.fn().mockRejectedValue(Object.assign(new Error("Provider returned error"), { statusCode: 400 }));
+    const second = vi.fn().mockResolvedValue(ok("hi"));
+    const model = withFallback(mock(first), { primaryId: "openrouter/a", fallbacks: [{ id: "groq/b", model: mock(second) }], baseDelayMs: 0 });
+    const res = await call(model);
+    expect(await read(res.stream)).toEqual([{ type: "text-delta", id: "1", delta: "hi" }]);
+    expect(second).toHaveBeenCalledTimes(1);
+  });
+
   it("retries a transient error on the same model before falling back", async () => {
     const first = vi.fn().mockRejectedValueOnce(new Error("503 overloaded")).mockResolvedValueOnce(ok("again"));
     const second = vi.fn();

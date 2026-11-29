@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { AUTO_MODEL_KEY } from "@/app/hooks/useConversationsApi";
 import { buildMessagesFromConversation } from "@/lib/utils/conversation";
 import type { Conversation } from "@/app/components/conversation/types";
 
@@ -137,6 +138,7 @@ export function useConversationData(
     async (modelId: string) => {
       if (!conversation) return;
       setConversation({ ...conversation, model: modelId });
+      try { sessionStorage.removeItem(`${AUTO_MODEL_KEY}${conversationId}`); } catch {} // an explicit pick is never auto
       try {
         const res = await fetch(`/api/conversations/${conversationId}`, {
           method: "PATCH",

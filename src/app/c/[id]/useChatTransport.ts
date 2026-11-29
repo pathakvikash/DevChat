@@ -11,6 +11,7 @@ import type { ChatMode } from "@/lib/chat/modes";
 import type { AgentPane } from "@/lib/chat/agentMessages";
 import { buildSavePayload } from "@/lib/bridge/client";
 import { createSaveQueue, SaveHttpError } from "@/lib/bridge/saveQueue";
+import { isAutoModel } from "@/app/hooks/useConversationsApi";
 import { createRoutingTransport, type BridgeTurn } from "@/app/hooks/bridgeTransport";
 
 /** Python tracebacks and our sandbox's own failures both start this way. */
@@ -149,6 +150,7 @@ export function useChatTransport(opts: ChatTransportOptions) {
             messages,
             trigger,
             messageId,
+            modelAuto: isAutoModel(id, body?.model),
           },
         }),
       }),
