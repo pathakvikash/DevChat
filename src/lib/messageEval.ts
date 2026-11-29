@@ -186,3 +186,80 @@ export async function scorePreviousReply(conversationId: string, text: string, c
     console.error("[messageEval] scoring failed:", errMsg(e));
   }
 }
+
+export type EvalRow = {
+  useCase: string | null;
+  difficulty: number | null;
+  completed: boolean;
+  issueType: string | null;
+  correctnessScore: number | null;
+  labelModel: string | null;
+  trace: { model: string; latencyMs: number; status: string } | null;
+  message: { feedback: { rating: number } | null };
+};
+
+export type Stats = {
+  replies: number;
+  labeled: number;
+  completionRate: number | null;
+  avgLatencyMs: number | null;
+  difficulty: [number, number, number, number, number];
+  codeQuality: number | null;
+  codeRated: number;
+  issues: { type: string; count: number }[];
+  useCases: Record<string, number>;
+  feedbackShare: number | null;
+  thumbsUp: number;
+  thumbsDown: number;
+};
+
+export const EVAL_SAMPLE = 5000;
+
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+function statsOf(rows: EvalRow[]): Stats {
+  const difficulty: Stats["difficulty"] = [0, 0, 0, 0, 0];
+  const useCases: Record<string, number> = {};
+  const issues = new Map<string, number>();
+  let thumbsUp = 0;
+  let thumbsDown = 0;
+  for (const r of rows) {
+    if (r.difficulty && r.difficulty >= 1 && r.difficulty <= 5) difficulty[r.difficulty - 1]++;
+    if (r.useCase) useCases[r.useCase] = (useCases[r.useCase] ?? 0) + 1;
+    if (r.issueType && r.issueType !== "none") issues.set(r.issueType, (issues.get(r.issueType) ?? 0) + 1);
+    const rating = r.message.feedback?.rating;
+    if (rating === 1) thumbsUp++;
+    else if (rating === -1) thumbsDown++;
+  }
+  const code = rows.flatMap((r) => ((r.useCase === "coding" || r.useCase === "debugging") && r.correctnessScore !== null ? [r.correctnessScore] : []));
+  return {
+    replies: rows.length,
+    labeled: rows.filter((r) => r.useCase).length,
+    completionRate: rows.length ? rows.filter((r) => r.completed).length / rows.length : null,
+    avgLatencyMs: avg(rows.flatMap((r) => (r.trace?.status === "success" ? [r.trace.latencyMs] : []))),
+    difficulty,
+    codeQuality: avg(code),
+    codeRated: code.length,
+    issues: [...issues].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count).slice(0, 3),
+    useCases,
+    feedbackShare: rows.length ? (thumbsUp + thumbsDown) / rows.length : null,
+    thumbsUp,
+    thumbsDown,
+  };
+}
+
+/** The numbers behind the observability page's "Agent performance" section, over the newest EVAL_SAMPLE eval rows. */
+export function summarizeEvals(rows: EvalRow[]) {
+  const groups = new Map<string, EvalRow[]>();
+  for (const r of rows) {
+    const model = r.trace?.model ?? "unknown";
+    groups.set(model, [...(groups.get(model) ?? []), r]);
+  }
+  return {
+    sampled: rows.length,
+    capped: rows.length >= EVAL_SAMPLE,
+    labelModels: [...new Set(rows.flatMap((r) => (r.labelModel ? [r.labelModel] : [])))],
+    overall: statsOf(rows),
+    byModel: [...groups].map(([model, g]) => ({ model, ...statsOf(g) })).sort((a, b) => b.replies - a.replies),
+  };
+}

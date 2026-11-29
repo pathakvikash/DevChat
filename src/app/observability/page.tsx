@@ -3,7 +3,8 @@
 import { useEffect, useState, Fragment } from "react";
 import { useSearchParams } from "next/navigation";
 import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
-import { Activity, RefreshCw, AlertTriangle, XCircle, CheckCircle2, Clock, DollarSign, Coins, Timer } from "lucide-react";
+import { Activity, RefreshCw, AlertTriangle, XCircle, CheckCircle2, Clock, DollarSign, Coins, Timer, Bot } from "lucide-react";
+import type { Stats, summarizeEvals } from "@/lib/messageEval";
 
 interface ToolCall {
   id: string;
@@ -61,6 +62,7 @@ interface ObservabilityData {
     avgCost: number | null;
   }[];
   traces: Trace[];
+  agent?: ReturnType<typeof summarizeEvals>;
 }
 
 function fmtMs(ms: number | null | undefined): string {
@@ -80,6 +82,41 @@ function fmtCost(c: number | null | undefined): string {
   if (c === 0) return "$0";
   if (c < 0.01) return `$${c.toFixed(4)}`;
   return `$${c.toFixed(2)}`;
+}
+
+const pct = (x: number | null | undefined) => (x == null ? "\u2014" : `${Math.round(x * 100)}%`);
+const top = (u: Record<string, number>) => Object.entries(u).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "\u2014";
+
+function Bars({ rows }: { rows: [string, number][] }) {
+  const max = Math.max(1, ...rows.map((r) => r[1]));
+  return (
+    <div className="space-y-1.5">
+      {rows.map(([label, n]) => (
+        <div key={label} className="flex items-center gap-2 text-xs">
+          <span className="w-20 shrink-0 text-zinc-400 truncate">{label}</span>
+          <div className="flex-1 h-2 rounded bg-[var(--glass-bg)]">
+            <div className="h-2 rounded bg-blue-400/70" style={{ width: `${(n / max) * 100}%` }} />
+          </div>
+          <span className="w-8 shrink-0 text-right text-zinc-500">{n}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AgentRow({ m }: { m: Stats & { model: string } }) {
+  return (
+    <tr className="border-t border-[var(--glass-border)]">
+      <td className="px-2 py-1.5 text-zinc-200 font-mono text-xs truncate max-w-[200px]">{m.model}</td>
+      <td className="px-2 py-1.5 text-right text-zinc-400">{m.replies}</td>
+      <td className="px-2 py-1.5 text-right text-zinc-400">{pct(m.completionRate)}</td>
+      <td className="px-2 py-1.5 text-right text-zinc-400">{fmtMs(m.avgLatencyMs)}</td>
+      <td className="px-2 py-1.5 text-right text-zinc-400">{pct(m.codeQuality)}</td>
+      <td className="px-2 py-1.5 text-right text-zinc-400">{pct(m.feedbackShare)}</td>
+      <td className="px-2 py-1.5 text-zinc-400">{m.issues[0]?.type ?? "\u2014"}</td>
+      <td className="px-2 py-1.5 text-zinc-400">{top(m.useCases)}</td>
+    </tr>
+  );
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -182,6 +219,83 @@ export default function ObservabilityPage() {
                 <Card icon={<Clock size={14} />} label="Avg Latency" value={fmtMs(s.avgLatencyMs)} />
                 <Card icon={<Timer size={14} />} label="Avg TTFT" value={fmtMs(s.avgFirstTokenMs)} />
                 <Card icon={<AlertTriangle size={14} />} label="Errors" value={String((s.statusCounts.error || 0) + (s.statusCounts.aborted || 0))} sub={`${s.statusCounts.error || 0} err \u00b7 ${s.statusCounts.aborted || 0} abort`} />
+              </div>
+            )}
+
+            {data && (
+              <div className="glass-card rounded-[var(--glass-radius-lg)] p-4 mb-6">
+                <div className="flex items-baseline justify-between gap-2 flex-wrap mb-3">
+                  <h2 className="text-sm font-semibold text-zinc-300">Agent performance</h2>
+                  {data.agent && data.agent.overall.replies > 0 && (
+                    <span className="text-xs text-zinc-500">
+                      {data.agent.overall.labeled} of {data.agent.overall.replies} replies labelled
+                      {data.agent.labelModels.length > 0 && ` \u00b7 labels by ${data.agent.labelModels.join(", ")}`}
+                      {data.agent.capped && " \u00b7 last 5000"}
+                    </span>
+                  )}
+                </div>
+                {!data.agent || data.agent.overall.replies === 0 ? (
+                  <div className="text-sm text-zinc-500 py-6 text-center">No evaluated replies yet.</div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+                      <Card icon={<CheckCircle2 size={14} />} label="Completion" value={pct(data.agent.overall.completionRate)} />
+                      <Card icon={<Clock size={14} />} label="Avg response" value={fmtMs(data.agent.overall.avgLatencyMs)} />
+                      <Card icon={<Bot size={14} />} label="Code quality" value={pct(data.agent.overall.codeQuality)} sub={`${data.agent.overall.codeRated} rated`} />
+                      <Card icon={<Activity size={14} />} label="Feedback share" value={pct(data.agent.overall.feedbackShare)} sub={`\u2191${data.agent.overall.thumbsUp} \u2193${data.agent.overall.thumbsDown}`} />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                      <div>
+                        <h3 className="text-xs text-zinc-500 mb-2">Use cases</h3>
+                        {Object.keys(data.agent.overall.useCases).length ? (
+                          <Bars rows={Object.entries(data.agent.overall.useCases).sort((a, b) => b[1] - a[1])} />
+                        ) : (
+                          <div className="text-xs text-zinc-500">{"\u2014"}</div>
+                        )}
+                      </div>
+                      <div>
+                        <h3 className="text-xs text-zinc-500 mb-2">Difficulty</h3>
+                        <Bars rows={data.agent.overall.difficulty.map((n, i) => [String(i + 1), n])} />
+                      </div>
+                      <div>
+                        <h3 className="text-xs text-zinc-500 mb-2">Top issues</h3>
+                        {data.agent.overall.issues.length ? (
+                          <ul className="space-y-1 text-xs text-zinc-400">
+                            {data.agent.overall.issues.map((i) => (
+                              <li key={i.type} className="flex justify-between gap-2">
+                                <span className="truncate">{i.type}</span>
+                                <span className="text-zinc-500">{i.count}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="text-xs text-zinc-500">None</div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="text-xs text-zinc-500 text-left">
+                            <th className="px-2 py-1 font-medium">Model</th>
+                            <th className="px-2 py-1 font-medium text-right">Replies</th>
+                            <th className="px-2 py-1 font-medium text-right">Done %</th>
+                            <th className="px-2 py-1 font-medium text-right">Avg resp</th>
+                            <th className="px-2 py-1 font-medium text-right">Code q.</th>
+                            <th className="px-2 py-1 font-medium text-right">Feedback %</th>
+                            <th className="px-2 py-1 font-medium">Top issue</th>
+                            <th className="px-2 py-1 font-medium">Main use</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.agent.byModel.map((m) => (
+                            <AgentRow key={m.model} m={m} />
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 

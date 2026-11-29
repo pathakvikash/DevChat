@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { deriveEval, labelMessageEval, labelPrompt, pickLabelModel, recordMessageEval, scoreNextTurn, scorePreviousReply } from "@/lib/messageEval";
+import { deriveEval, labelMessageEval, labelPrompt, pickLabelModel, recordMessageEval, scoreNextTurn, scorePreviousReply, summarizeEvals, type EvalRow } from "@/lib/messageEval";
 import { generateText } from "ai";
 import { listModels } from "@/lib/models";
 
@@ -198,5 +198,54 @@ describe("labelMessageEval", () => {
     await expect(run()).resolves.toBeUndefined();
     expect(db.messageEval.updateMany).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalledWith("[messageEval] labelling failed:", "No object generated");
+  });
+});
+
+describe("summarizeEvals", () => {
+  const row = (o: Partial<EvalRow> & { model?: string; rating?: number; ms?: number; status?: string } = {}): EvalRow => ({
+    useCase: null, difficulty: null, completed: true, issueType: "none", correctnessScore: null, labelModel: null,
+    trace: { model: o.model ?? "m/a", latencyMs: o.ms ?? 100, status: o.status ?? "success" },
+    message: { feedback: o.rating ? { rating: o.rating } : null },
+    ...o,
+  });
+
+  it("is zeros and nulls for no rows", () => {
+    const a = summarizeEvals([]);
+    expect(a).toMatchObject({ sampled: 0, capped: false, labelModels: [], byModel: [] });
+    expect(a.overall).toMatchObject({ replies: 0, labeled: 0, completionRate: null, avgLatencyMs: null, codeQuality: null, codeRated: 0, feedbackShare: null, difficulty: [0, 0, 0, 0, 0], issues: [] });
+  });
+
+  it("splits by model, busiest first, and averages latency over successes only", () => {
+    const a = summarizeEvals([row({ model: "b", ms: 100 }), row({ model: "a", ms: 200 }), row({ model: "a", ms: 400 }), row({ model: "a", ms: 9000, status: "error", completed: false })]);
+    expect(a.byModel.map((m) => [m.model, m.replies])).toEqual([["a", 3], ["b", 1]]);
+    expect(a.byModel[0].avgLatencyMs).toBe(300);
+    expect(a.byModel[0].completionRate).toBeCloseTo(2 / 3);
+    expect(a.overall.replies).toBe(4);
+  });
+
+  it("rates code quality from coding and debugging only", () => {
+    const a = summarizeEvals([
+      row({ useCase: "coding", correctnessScore: 1 }),
+      row({ useCase: "debugging", correctnessScore: 0 }),
+      row({ useCase: "coding", correctnessScore: null }),
+      row({ useCase: "writing", correctnessScore: 0.2 }),
+    ]);
+    expect(a.overall).toMatchObject({ codeQuality: 0.5, codeRated: 2, labeled: 4, useCases: { coding: 2, debugging: 1, writing: 1 } });
+  });
+
+  it("counts issues without none, top three", () => {
+    const issues = ["none", "timeout", "timeout", "refusal", "tool_error", "truncated", "truncated", "truncated"];
+    const a = summarizeEvals(issues.map((issueType) => row({ issueType })));
+    expect(a.overall.issues).toEqual([{ type: "truncated", count: 3 }, { type: "timeout", count: 2 }, { type: expect.any(String), count: 1 }]);
+  });
+
+  it("counts thumbs and the share of replies rated, histograms difficulty, lists label models", () => {
+    const a = summarizeEvals([row({ rating: 1, difficulty: 2, labelModel: "x" }), row({ rating: -1, difficulty: 2, labelModel: "x" }), row({ difficulty: 5 }), row()]);
+    expect(a.overall).toMatchObject({ thumbsUp: 1, thumbsDown: 1, feedbackShare: 0.5, difficulty: [0, 2, 0, 0, 1] });
+    expect(a.labelModels).toEqual(["x"]);
+  });
+
+  it("is capped at the sample size", () => {
+    expect(summarizeEvals(Array.from({ length: 5000 }, () => row())).capped).toBe(true);
   });
 });
