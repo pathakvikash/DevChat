@@ -59,10 +59,9 @@ export const isVoiceSupported = () => !!SpeechRecognition;
 export interface VoiceOptions {
   /** Keep listening across pauses (dictation). Talk mode takes one phrase per turn. */
   continuous?: boolean;
-  lang?: string;
   onInterim?: (text: string) => void;
-  /** A non-continuous session ended by itself (not by stop() or an error). */
-  onEnd?: () => void;
+  /** A non-continuous session ended by itself (not by stop() or an error); `gotResult` is false when nothing was heard. */
+  onEnd?: (gotResult: boolean) => void;
   /** The recognition error code, e.g. "not-allowed". "no-speech" and "aborted" are not reported. */
   onError?: (code: string) => void;
 }
@@ -100,10 +99,11 @@ export function useVoiceDictation(
     setIsListening(true);
 
     const recognition = new SpeechRecognition();
-    const { continuous = true, lang = navigator.language || "en-US" } = opts.current;
+    const { continuous = true } = opts.current;
+    let gotResult = false;
     recognition.continuous = continuous;
     recognition.interimResults = true;
-    recognition.lang = lang;
+    recognition.lang = navigator.language || "en-US";
 
     recognition.onresult = (event) => {
       let finalTranscript = "";
@@ -118,6 +118,7 @@ export function useVoiceDictation(
       }
       if (interim) opts.current.onInterim?.(interim);
       if (finalTranscript) {
+        gotResult = true;
         onTranscript(finalTranscript);
       }
     };
@@ -137,7 +138,7 @@ export function useVoiceDictation(
         return;
       }
       stop();
-      opts.current.onEnd?.();
+      opts.current.onEnd?.(gotResult);
     };
 
     recognitionRef.current = recognition;

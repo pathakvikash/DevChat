@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   awaitingUser,
+  CHUNK_MAX,
+  hasPendingTool,
   CUE_CODE,
   CUE_DETAILS,
   CUE_DIAGRAM,
@@ -83,6 +85,22 @@ describe("takeSpeakable", () => {
     expect(takeSpeakable("One. Two. Three. Four. ", b.offset, true).chunks).toEqual([]);
   });
 
+  it("caps one chunk at about 300 characters, cutting on a comma or space", () => {
+    const sentence = Array.from({ length: 120 }, (_, i) => `word${i},`).join(" ") + " end.";
+    const r = takeSpeakable(sentence + " ", 0, false);
+    expect(r.chunks.length).toBeGreaterThan(2);
+    for (const c of r.chunks) expect(c.length).toBeLessThanOrEqual(CHUNK_MAX);
+    expect(r.chunks.join(" ").replace(/\s+/g, " ")).toBe(sentence);
+  });
+
+  it("releases a long run with no sentence end while the stream is still going", () => {
+    const run = "alpha beta gamma ".repeat(40);
+    const r = takeSpeakable(run, 0, false);
+    expect(r.chunks.length).toBeGreaterThan(0);
+    expect(r.chunks[0].length).toBeLessThanOrEqual(CHUNK_MAX);
+    expect(r.offset).toBeGreaterThan(0);
+  });
+
   it("stops after about 1200 characters with a cue, once", () => {
     const text = "This is a sentence. ".repeat(100);
     const r = takeSpeakable(text, 0, true);
@@ -145,8 +163,19 @@ describe("talkPhase", () => {
     expect(talkPhase({ ...base, awaiting: "approval" })).toBe("waiting");
     expect(talkPhase({ ...base, awaiting: "clarification" })).toBe("waiting");
   });
-  it("keeps listening with a plan card waiting", () => {
-    expect(talkPhase({ ...base, awaiting: "plan" })).toBe("listening");
+  it("waits with a plan card waiting: it is revised on screen", () => {
+    expect(talkPhase({ ...base, awaiting: "plan" })).toBe("waiting");
+  });
+  it("is working, not listening, while a tool call has no result", () => {
+    expect(talkPhase({ ...base, toolPending: true })).toBe("working");
+  });
+  it("hasPendingTool: unresolved calls count, finished calls and waiting cards do not", () => {
+    expect(hasPendingTool([{ type: "tool-calculator", state: "input-available" }])).toBe(true);
+    expect(hasPendingTool([{ type: "tool-Bash", state: "approval-responded" }])).toBe(true);
+    expect(hasPendingTool([{ type: "tool-calculator", state: "output-available" }, { type: "text", text: "x" }])).toBe(false);
+    expect(hasPendingTool([{ type: "tool-presentPlan", state: "input-available" }])).toBe(false);
+    expect(hasPendingTool([{ type: "tool-askClarification", state: "input-available" }])).toBe(false);
+    expect(hasPendingTool(undefined)).toBe(false);
   });
   it("is not listening when ready but the reply auto-continues", () => {
     expect(talkPhase({ ...base, autoContinues: true })).toBe("working");

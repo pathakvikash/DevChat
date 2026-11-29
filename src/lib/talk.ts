@@ -12,7 +12,7 @@ export const CUE_DIAGRAM = "diagram shown on screen";
 export const CUE_TABLE = "table shown on screen";
 export const CUE_REST = "the rest is on screen";
 export const CUE_DETAILS = "details are on screen";
-export const CUE_PLAN = "The plan is on screen; approve there or say what to change.";
+export const CUE_PLAN = "The plan is on screen; approve or revise it there.";
 export const CUE_CLARIFY = "A question is waiting. Answer on screen.";
 export const CUE_ERROR = "Something went wrong, see the screen.";
 
@@ -104,12 +104,38 @@ export function takeSpeakable(text: string, offset: number, done: boolean): { ch
     } else if (done) {
       sentence = rest;
       at = text.length;
+    } else if (rest.length >= CHUNK_MAX) {
+      // A long run with no sentence end: release it in pieces rather than hold it back.
+      const cut = cutPoint(rest);
+      sentence = rest.slice(0, cut);
+      at += cut;
     } else {
       return out();
     }
     const clean = speakable(stripMarkdown(sentence));
-    if (clean) chunks.push(clean);
+    if (clean) chunks.push(...capChunk(clean));
   }
+}
+
+/** One spoken chunk stays about this long: a very long utterance can stall speechSynthesis. */
+export const CHUNK_MAX = 300;
+
+/** Where to cut a long run: after the last comma or space before CHUNK_MAX, else at CHUNK_MAX. */
+function cutPoint(s: string): number {
+  const head = s.slice(0, CHUNK_MAX);
+  const at = Math.max(head.lastIndexOf(", ") + 1, head.lastIndexOf(" "));
+  return at > CHUNK_MAX / 2 ? at : CHUNK_MAX;
+}
+
+function capChunk(s: string): string[] {
+  const out: string[] = [];
+  while (s.length > CHUNK_MAX) {
+    const cut = cutPoint(s);
+    out.push(s.slice(0, cut).trim());
+    s = s.slice(cut).trim();
+  }
+  if (s) out.push(s);
+  return out.filter(Boolean);
 }
 
 type Part = AnyPart & ToolPart;
@@ -147,23 +173,34 @@ export function awaitingUser(messages: Msg[]): Awaiting {
 
 export type TalkPhase = "listening" | "working" | "speaking" | "waiting" | "paused" | "error";
 
+/** A tool call with no result yet (and not a card waiting for the user): the reply is still working. */
+export function hasPendingTool(parts: unknown): boolean {
+  return (Array.isArray(parts) ? (parts as Part[]) : []).some((p) => {
+    if (typeof p?.type !== "string" || !p.type.startsWith("tool-")) return false;
+    if (p.type === "tool-presentPlan" || p.type === "tool-askClarification") return p.state === "approval-responded";
+    return p.state === "input-available" || p.state === "input-streaming" || p.state === "approval-responded";
+  });
+}
+
 /**
- * The panel's phase. A plan card does not block listening (what is said becomes the revise feedback);
- * an approval or question card does, because a new message would settle an approval as denied.
+ * The panel's phase. Any card that waits for the user (approval, plan, question) blocks listening: a new
+ * message would settle an approval as denied, and a plan is revised on screen, not by a new message.
  */
 export function talkPhase(s: {
   status: string;
   speaking: boolean;
   awaiting: Awaiting;
   autoContinues: boolean;
+  /** An unresolved tool call in the newest reply. */
+  toolPending?: boolean;
   error: boolean;
   paused?: boolean;
 }): TalkPhase {
   if (s.error) return "error";
   if (s.speaking) return "speaking";
   if (s.status === "submitted" || s.status === "streaming") return "working";
-  if (s.awaiting === "approval" || s.awaiting === "clarification") return "waiting";
-  if (s.autoContinues) return "working";
+  if (s.awaiting) return "waiting";
+  if (s.autoContinues || s.toolPending) return "working";
   if (s.paused) return "paused";
   return "listening";
 }
