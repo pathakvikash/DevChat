@@ -55,6 +55,7 @@ export interface ChatFinish {
   message?: UIMessage;
   messages?: UIMessage[];
   isAbort?: boolean;
+  isDisconnect?: boolean;
   isError?: boolean;
   /** The turn ran on the local bridge (the page saved it itself): server-only follow-ups like suggestions are skipped. */
   viaBridge?: boolean;

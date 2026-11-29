@@ -76,7 +76,8 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   const requestStartedAt = Date.now();
   let traceRecorded = false;
-  // The recorded trace, for the fallback trace and the eval row.
+  // The trace recorded for the streamed reply (finish, abort or the outer fallback), which the eval row follows.
+  // A failure before the response exists (the catch below) has no saved reply, so it needs neither.
   let traceObs: TraceObservation | null = null;
   let traceId: Promise<string | null> = Promise.resolve(null);
   const userId = await requireUserId();
@@ -708,12 +709,13 @@ export async function POST(req: Request) {
                     // A stopped reply saves its open approval cards as denied, so they can't be answered later.
                     overrideParts: isAborted ? denyOpenApprovals(last?.parts ?? []) : (last?.parts ?? []),
                   }));
-                if (saved && traceObs) await recordMessageEval({ messageId: assistantMessageId, conversationId, traceId: (await traceId) ?? null, parts: last?.parts ?? [], status: traceObs.status, errorMsg: traceObs.errorMsg });
                 // A claimed message counts as delivered only if the saved reply holds its marker;
                 // a failed save releases every claim.
                 await releaseUnshown(claimedIds, saved ? (last?.parts ?? []) : []).catch((e) =>
                   console.error("[queue] releasing unshown messages failed:", e),
                 );
+                // After the queue release so it never delays it; still awaited, or serverless could cut it off.
+                if (saved && traceObs) await recordMessageEval({ messageId: assistantMessageId, conversationId, traceId: (await traceId) ?? null, parts: last?.parts ?? [], status: traceObs.status, errorMsg: traceObs.errorMsg });
                 if (saved && canAutoCompress(event, isAborted)) {
                   const window = modelConfig ? contextWindowFor(servedModel, modelConfig, contextLength) : null;
                   await autoCompress(
@@ -790,7 +792,7 @@ export async function POST(req: Request) {
     const msg = error instanceof Error ? error.message : "Failed to process chat request";
     if (!traceRecorded) {
       traceRecorded = true;
-      const obs: TraceObservation = {
+      recordTrace({
         conversationId,
         userId,
         model: model || bodyModel || "unknown",
@@ -800,9 +802,7 @@ export async function POST(req: Request) {
         status: "error",
         errorMsg: msg,
         inputChars: inputChars(),
-      };
-      traceObs = obs;
-      traceId = recordTrace(obs);
+      });
     }
     return new Response(
       JSON.stringify({ error: msg }),

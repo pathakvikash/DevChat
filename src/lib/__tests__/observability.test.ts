@@ -47,7 +47,8 @@ describe("recordTrace", () => {
   });
 
   it("has no cost for a bridge trace, and keeps the given provider", async () => {
-    await recordTrace({ ...obs, model: "claude-code/sonnet", provider: "bridge" });
+    // gpt-4o has a price, so null can only come from the bridge branch.
+    await recordTrace({ ...obs, model: "gpt-4o", provider: "bridge" });
     expect(db.trace.create.mock.calls[0][0].data).toMatchObject({ cost: null, provider: "bridge" });
   });
 

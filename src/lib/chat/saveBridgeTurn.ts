@@ -57,7 +57,7 @@ const assistantPart = z.discriminatedUnion("type", [
 // Timings and token counts measured by the page. No cost, provider or error text: those are not the client's to say.
 const ms = z.number().int().min(0).max(3_600_000);
 const tok = z.number().int().min(0).max(10_000_000);
-const metrics = z
+const metricsSchema = z
   .object({ latencyMs: ms, firstTokenMs: ms.optional(), promptTokens: tok.optional(), completionTokens: tok.optional(), status: z.enum(["success", "error", "aborted"]) })
   .strict()
   .refine((m) => m.firstTokenMs === undefined || m.firstTokenMs <= m.latencyMs, "firstTokenMs is past latencyMs");
@@ -73,7 +73,8 @@ export const bridgeTurnSchema = z
       })
       .strict(),
     continuing: z.boolean().optional(),
-    metrics: metrics.optional(),
+    // Checked on its own below: bad numbers cost the turn its trace, never its save.
+    metrics: z.unknown().optional(),
   })
   .strict()
   // A local model (Ollama, LM Studio) has no tools: a tool card in its turn is not a real one.
@@ -92,7 +93,9 @@ export async function saveBridgeTurn(conversationId: string, raw: unknown, userI
     const issue = parsed.error.issues[0];
     return { status: 400, body: { error: `Invalid bridge turn: ${issue.path.join(".") || "body"}: ${issue.message}` } };
   }
-  const { user, assistant, continuing, metrics: m } = parsed.data;
+  const { user, assistant, continuing } = parsed.data;
+  const metrics = metricsSchema.safeParse(parsed.data.metrics);
+  const m = metrics.success ? metrics.data : undefined;
 
   // Message ids are global keys: a clash with another chat's row is refused, never overwritten.
   const ids = [assistant.id, ...(user ? [user.id] : [])];
@@ -131,7 +134,12 @@ export async function saveBridgeTurn(conversationId: string, raw: unknown, userI
     },
   );
   if (!saved) return { status: 500, body: { error: "Failed to save message" } };
-  if (m) {
+  // A network retry of a `continuing` save resends the same metrics: the trace is already there.
+  const repeat =
+    m && continuing && byId.has(assistant.id)
+      ? (await prisma.messageEval.findUnique({ where: { messageId: assistant.id }, select: { trace: { select: { latencyMs: true, firstTokenMs: true } } } }))?.trace
+      : null;
+  if (m && !(repeat && repeat.latencyMs === m.latencyMs && repeat.firstTokenMs === (m.firstTokenMs ?? null))) {
     const calls = parts.flatMap((p) => (p.type === "dynamic-tool" ? [p] : []));
     const traceId = await recordTrace({
       conversationId,

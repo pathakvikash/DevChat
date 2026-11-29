@@ -217,6 +217,12 @@ describe("bridgeMetrics", () => {
     const m = bridgeMetrics(turn, { message: { metadata: { usage: { inputTokens: 1.5, outputTokens: -1 } } } }, 1000 + 5_000_000);
     expect(m).toEqual({ latencyMs: 3_600_000, firstTokenMs: 300, status: "success" });
   });
+  it("a disconnect counts as an error, and only a clean finish reports usage", () => {
+    const message = { metadata: { usage } };
+    expect(bridgeMetrics(turn, { message, isDisconnect: true }, 2000)).toEqual({ latencyMs: 1000, firstTokenMs: 300, status: "error" });
+    expect(bridgeMetrics(turn, { message, isAbort: true }, 2000)).not.toHaveProperty("promptTokens");
+    expect(bridgeMetrics(turn, { message, isError: true }, 2000)).not.toHaveProperty("completionTokens");
+  });
   it("a payload with metrics passes the save schema", () => {
     const messages = [{ id: "u", role: "user", parts: [{ type: "text", text: "hi" }] }, { id: "a", role: "assistant", parts: [{ type: "text", text: "ok" }] }];
     const metrics = bridgeMetrics(turn, { message: { metadata: { usage } } }, 2000);

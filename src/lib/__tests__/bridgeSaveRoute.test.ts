@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   requireUserId: vi.fn(),
   rows: new Map<string, any>(),
   conversation: { findUnique: vi.fn(), update: vi.fn() },
+  messageEval: { findUnique: vi.fn(async (): Promise<unknown> => null) },
 }));
 vi.mock("@/lib/auth", () => ({
   requireUserId: h.requireUserId,
@@ -16,6 +17,7 @@ vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn(async () => {}) }
 vi.mock("@/lib/db", () => ({
   prisma: {
     conversation: h.conversation,
+    messageEval: h.messageEval,
     message: {
       findMany: vi.fn(async ({ where }: any) => where.id.in.map((i: string) => h.rows.get(i)).filter(Boolean)),
       findFirst: vi.fn(async ({ where }: any) => {
@@ -222,10 +224,22 @@ describe("POST /api/conversations/[id]/messages (bridge turn metrics)", () => {
     ["an extra key", { ...metrics, errorMsg: "client text" }],
     ["a cost", { ...metrics, cost: 0.5 }],
     ["a provider", { ...metrics, provider: "openai" }],
-  ])("is 400 with %s", async (_n, m) => {
-    expect((await post(turn({ metrics: m }))).status).toBe(400);
-    expect(h.rows.size).toBe(0);
+  ])("saves the turn but records no trace with %s", async (_n, m) => {
+    expect((await post(turn({ metrics: m }))).status).toBe(200);
+    expect(h.rows.has("a-1")).toBe(true);
     expect(recordTrace).not.toHaveBeenCalled();
+    expect(recordMessageEval).not.toHaveBeenCalled();
+  });
+
+  it("a continuing retry with the same timings adds no second trace; new timings do", async () => {
+    await post(turn({ metrics }));
+    expect(recordTrace).toHaveBeenCalledTimes(1);
+    const resume = (m: object) => post({ assistant: { id: "a-1", model: "claude-code/sonnet", parts: [text("hello"), text(" more")] }, continuing: true, metrics: m });
+    h.messageEval.findUnique.mockResolvedValue({ trace: { latencyMs: 900, firstTokenMs: 200 } });
+    expect((await resume(metrics)).status).toBe(200);
+    expect(recordTrace).toHaveBeenCalledTimes(1);
+    expect((await resume({ ...metrics, latencyMs: 1200 })).status).toBe(200);
+    expect(recordTrace).toHaveBeenCalledTimes(2);
   });
 
   it("a retry of the same turn adds no second trace", async () => {

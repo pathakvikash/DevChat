@@ -290,7 +290,6 @@ const MessageBubbleMemo = memo(MessageBubble, (prev, next) => {
   if (prev.compact !== next.compact || prev.pinActions !== next.pinActions) return false;
   if (prev.sendToMain?.title !== next.sendToMain?.title || prev.sendToMain?.text !== next.sendToMain?.text) return false;
   if ((prev.feedback?.rating ?? null) !== (next.feedback?.rating ?? null)) return false;
-  if ((prev.feedback?.comment ?? null) !== (next.feedback?.comment ?? null)) return false;
   const prevParts = prev.allParts ?? [];
   const nextParts = next.allParts ?? [];
   if (prevParts.length !== nextParts.length) return false;

@@ -10,7 +10,9 @@ export async function GET(req: Request) {
     const url = new URL(req.url);
     const limit = Math.min(parseInt(url.searchParams.get("limit") || "50", 10) || 50, 200);
 
-    const [total, recent, byModel, byStatus] = await Promise.all([
+    // Averages are over successful requests only: an error row has no tokens, a bridge row may have no usage.
+    const successAvg = { latencyMs: true, firstTokenMs: true, totalTokens: true, cost: true } as const;
+    const [total, recent, byModel, byStatus, okByModel] = await Promise.all([
       prisma.trace.count({ where: { userId } }),
       prisma.trace.findMany({
         where: { userId },
@@ -23,14 +25,15 @@ export async function GET(req: Request) {
         by: ["model"],
         _count: { _all: true },
         _sum: { promptTokens: true, completionTokens: true, totalTokens: true, cost: true, latencyMs: true },
-        _avg: { latencyMs: true, firstTokenMs: true, totalTokens: true, cost: true },
       }),
       prisma.trace.groupBy({
         where: { userId },
         by: ["status"],
         _count: { _all: true },
       }),
+      prisma.trace.groupBy({ where: { userId, status: "success" }, by: ["model"], _avg: successAvg }),
     ]);
+    const okAvg = new Map((okByModel as { model: string; _avg: { latencyMs: number | null; totalTokens: number | null; cost: number | null } }[]).map((m) => [m.model, m._avg]));
 
     // Roll totals across all traces (not just the page) for the header cards.
     const agg = await prisma.trace.aggregate({
@@ -42,14 +45,9 @@ export async function GET(req: Request) {
         cost: true,
         latencyMs: true,
       },
-      _avg: {
-        latencyMs: true,
-        firstTokenMs: true,
-        totalTokens: true,
-        cost: true,
-      },
       _count: { _all: true },
     });
+    const okAgg = await prisma.trace.aggregate({ where: { userId, status: "success" }, _avg: successAvg });
 
     const statusCounts = Object.fromEntries(
       (byStatus as { status: string; _count: { _all: number } }[]).map((s) => [s.status, s._count._all]),
@@ -63,10 +61,10 @@ export async function GET(req: Request) {
         completionTokens: agg._sum.completionTokens ?? 0,
         totalTokens: agg._sum.totalTokens ?? 0,
         cost: agg._sum.cost ?? null,
-        avgLatencyMs: agg._avg.latencyMs ?? null,
-        avgFirstTokenMs: agg._avg.firstTokenMs ?? null,
-        avgTotalTokens: agg._avg.totalTokens ?? null,
-        avgCost: agg._avg.cost ?? null,
+        avgLatencyMs: okAgg._avg.latencyMs ?? null,
+        avgFirstTokenMs: okAgg._avg.firstTokenMs ?? null,
+        avgTotalTokens: okAgg._avg.totalTokens ?? null,
+        avgCost: okAgg._avg.cost ?? null,
         statusCounts,
       },
       byModel: (byModel as any[]).map((m) => ({
@@ -76,9 +74,9 @@ export async function GET(req: Request) {
         completionTokens: m._sum.completionTokens ?? 0,
         totalTokens: m._sum.totalTokens ?? 0,
         cost: m._sum.cost ?? null,
-        avgLatencyMs: m._avg.latencyMs ?? null,
-        avgTotalTokens: m._avg.totalTokens ?? null,
-        avgCost: m._avg.cost ?? null,
+        avgLatencyMs: okAvg.get(m.model)?.latencyMs ?? null,
+        avgTotalTokens: okAvg.get(m.model)?.totalTokens ?? null,
+        avgCost: okAvg.get(m.model)?.cost ?? null,
       })),
       traces: recent.map((t) => ({
         id: t.id,

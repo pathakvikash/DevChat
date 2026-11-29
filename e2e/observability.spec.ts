@@ -20,4 +20,8 @@ test("a provider that fails before streaming still leaves an error trace", async
   // The By Model table also lists mock/fail; only a request row has the status badge.
   const badge = page.locator("span", { hasText: /^error$/i });
   await expect(page.getByRole("row").filter({ hasText: "mock/fail" }).filter({ has: badge }).first()).toBeVisible();
+
+  // Averages count successful requests only: a model whose requests all failed has none.
+  const { byModel } = await (await request.get("/api/observability")).json();
+  expect(byModel.find((m: any) => m.model === "mock/fail")).toMatchObject({ avgLatencyMs: null, avgTotalTokens: null });
 });

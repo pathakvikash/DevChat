@@ -10,9 +10,11 @@ test("a thumbs-up with a comment is saved and still there after a reload", async
   const reply = messages(page).nth(1);
   await reply.hover();
   await reply.getByRole("button", { name: "Rate response" }).click();
-  await page.getByRole("menuitem", { name: "Good response" }).click();
+  await page.getByRole("menuitemradio", { name: "Good response" }).click();
   await page.getByRole("textbox", { name: "Feedback comment" }).fill("Clear and short.");
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/feedback") && r.request().method() === "PUT" && !!r.request().postData()?.includes("Clear and short."));
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await saved).ok()).toBe(true);
 
   await page.reload();
   const again = messages(page).nth(1);

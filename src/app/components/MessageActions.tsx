@@ -56,6 +56,7 @@ export default function MessageActions({
   const [feedback, setFeedback] = useState<number | null>(initialFeedback ?? null);
   const [comment, setComment] = useState(initialComment ?? "");
   const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackError, setFeedbackError] = useState(false);
   const [forking, setForking] = useState(false);
   const [feedbackMenuOpen, setFeedbackMenuOpen] = useState(false);
   const feedbackMenuRef = useRef<HTMLDivElement>(null);
@@ -77,15 +78,19 @@ export default function MessageActions({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [feedbackMenuOpen, sendMenuOpen]);
 
-  const handleFeedback = useCallback(async (rating: number, note?: string) => {
-    if (!messageId || feedbackLoading) return;
+  /** True when the server stored it. */
+  const handleFeedback = useCallback(async (rating: number, note?: string): Promise<boolean> => {
+    if (!messageId || feedbackLoading) return false;
     setFeedbackLoading(true);
+    setFeedbackError(false);
+    let ok = false;
     try {
       const res = await fetch("/api/feedback", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messageId, rating, ...(note !== undefined ? { comment: note } : {}) }),
       });
+      ok = res.ok;
       if (res.ok) {
         const data = await res.json();
         setFeedback(data.removed ? null : rating);
@@ -95,6 +100,8 @@ export default function MessageActions({
     } finally {
       setFeedbackLoading(false);
     }
+    if (!ok) setFeedbackError(true);
+    return ok;
   }, [messageId, feedbackLoading]);
 
   const handleCopy = () => {
@@ -174,7 +181,7 @@ export default function MessageActions({
             disabled={feedbackLoading}
             title="Rate response"
             aria-label="Rate response"
-            aria-haspopup="menu"
+            aria-haspopup="dialog"
             aria-expanded={feedbackMenuOpen}
             className="inline-flex items-center gap-1 px-2 py-1 text-xs glass-button rounded-[var(--glass-radius-sm)] transition text-zinc-400 hover:text-zinc-100"
           >
@@ -183,11 +190,12 @@ export default function MessageActions({
           </button>
 
           {feedbackMenuOpen && (
-            <div className="absolute bottom-full left-0 mb-2 w-64 glass-panel-strong rounded-[var(--glass-radius-md)] shadow-lg border border-[var(--glass-border-strong)] z-[9999] overflow-hidden">
+            <div role="dialog" aria-label="Rate response" className="absolute bottom-full left-0 mb-2 w-64 glass-panel-strong rounded-[var(--glass-radius-md)] shadow-lg border border-[var(--glass-border-strong)] z-[9999] overflow-hidden">
             <div role="menu">
               <button
                 type="button"
-                role="menuitem"
+                role="menuitemradio"
+                aria-checked={feedback === 1}
                 onClick={() => handleFeedback(1)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-sm text-[var(--foreground)] hover:bg-[var(--glass-bg-hover)] transition"
               >
@@ -196,7 +204,8 @@ export default function MessageActions({
               </button>
               <button
                 type="button"
-                role="menuitem"
+                role="menuitemradio"
+                aria-checked={feedback === -1}
                 onClick={() => handleFeedback(-1)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-sm text-[var(--foreground)] hover:bg-[var(--glass-bg-hover)] transition"
               >
@@ -208,8 +217,8 @@ export default function MessageActions({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void handleFeedback(feedback, comment);
-                setFeedbackMenuOpen(false);
+                // Closes only once saved: a failed save keeps the text and says so.
+                void handleFeedback(feedback, comment).then((ok) => ok && setFeedbackMenuOpen(false));
               }}
               className="border-t border-[var(--glass-border-strong)] p-3 flex flex-col gap-2"
             >
@@ -222,7 +231,8 @@ export default function MessageActions({
                 placeholder="Add a note (optional)"
                 className="w-full resize-none rounded-[var(--glass-radius-sm)] bg-transparent border border-[var(--glass-border)] px-2 py-1.5 text-xs text-[var(--foreground)] placeholder:text-zinc-500"
               />
-              <button type="submit" className="self-end glass-button rounded-[var(--glass-radius-sm)] px-3 py-1 text-xs text-zinc-300 hover:text-zinc-100">
+              {feedbackError && <p role="alert" className="text-xs text-red-400">Could not save. Try again.</p>}
+              <button type="submit" disabled={feedbackLoading} className="self-end glass-button rounded-[var(--glass-radius-sm)] px-3 py-1 text-xs text-zinc-300 hover:text-zinc-100">
                 Save
               </button>
             </form>

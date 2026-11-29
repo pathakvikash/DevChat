@@ -188,11 +188,13 @@ const within = (v: unknown, max: number): number | undefined => (Number.isIntege
 /** Timings and token counts of a finished bridge turn, kept inside the limits saveBridgeTurn accepts (a bad one is left out, not sent). */
 export function bridgeMetrics(
   turn: { startedAt: number; firstTokenAt?: number },
-  finish: { message?: { metadata?: unknown }; isAbort?: boolean; isError?: boolean },
+  finish: { message?: { metadata?: unknown }; isAbort?: boolean; isError?: boolean; isDisconnect?: boolean },
   now: number,
 ): BridgeMetrics {
   const latencyMs = Math.min(Math.max(0, now - turn.startedAt), MAX_MS);
-  const usage = (finish.message?.metadata as { usage?: { inputTokens?: unknown; outputTokens?: unknown } } | undefined)?.usage;
+  const clean = !finish.isAbort && !finish.isError && !finish.isDisconnect;
+  // Usage counts only for a turn that finished cleanly: a cut one reports a partial total.
+  const usage = (clean ? (finish.message?.metadata as { usage?: { inputTokens?: unknown; outputTokens?: unknown } } | undefined) : undefined)?.usage;
   const first = turn.firstTokenAt === undefined ? undefined : Math.min(Math.max(0, turn.firstTokenAt - turn.startedAt), latencyMs);
   const promptTokens = within(usage?.inputTokens, MAX_TOKENS);
   const completionTokens = within(usage?.outputTokens, MAX_TOKENS);
@@ -201,7 +203,7 @@ export function bridgeMetrics(
     ...(first !== undefined ? { firstTokenMs: first } : {}),
     ...(promptTokens !== undefined ? { promptTokens } : {}),
     ...(completionTokens !== undefined ? { completionTokens } : {}),
-    status: finish.isAbort ? "aborted" : finish.isError ? "error" : "success",
+    status: finish.isAbort ? "aborted" : finish.isError || finish.isDisconnect ? "error" : "success",
   };
 }
 
