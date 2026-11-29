@@ -1,8 +1,19 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/db";
 import type { TraceStatus } from "@/lib/observability";
 
-// One MessageEval row per assistant reply. This file fills what needs no model; the classifier columns
-// (useCase, difficulty, needsCodeExecution, correctnessScore, labelModel) are written elsewhere, later.
+// One MessageEval row per assistant reply. deriveEval fills what needs no model; the classifier labels
+// (useCase, difficulty, needsCodeExecution) come from labelMessageEval after the response, and
+// correctnessScore from the next user turn or a thumb (scoreNextTurn, scorePreviousReply, the feedback route).
+
+/** Runs `task` once the response is sent. after() throws outside a request (unit tests, scripts): then the work is skipped. */
+export function afterResponse(task: () => unknown): void {
+  try {
+    after(task);
+  } catch {
+    // no request scope
+  }
+}
 
 type Part = { type?: string; text?: string; toolName?: string; state?: string };
 
@@ -49,8 +60,8 @@ export async function recordMessageEval(a: {
   parts: Part[];
   status: TraceStatus;
   errorMsg?: string | null;
-}): Promise<void> {
-  if (!a.traceId) return; // no trace was written (temporary chat, failure): no eval either
+}): Promise<boolean> {
+  if (!a.traceId) return false; // no trace was written (temporary chat, failure): no eval either
   try {
     const prompt = await prisma.message.findFirst({
       where: { conversationId: a.conversationId, role: "user" },
@@ -63,7 +74,42 @@ export async function recordMessageEval(a: {
       create: { messageId: a.messageId, ...data },
       update: data,
     });
+    return true;
   } catch (e) {
     console.error("[messageEval] failed to record:", e);
+    return false;
+  }
+}
+
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// ponytail: English-only naive heuristic over the next user message; upgrade path is the classifier.
+export function scoreNextTurn(prevPrompt: string, nextText: string): number {
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  if (norm(nextText) === norm(prevPrompt)) return 0.2;
+  if (/\b(wrong|incorrect|misunderstood|try again|fix it)\b|not what i (asked|meant)|(doesn['’]?t|didn['’]?t) work|not working|still (fails?|broken|error)|that['’]?s not|error:|traceback|^\s*no\b/i.test(nextText)) return 0.3;
+  if (/\b(thanks|thank you|thx|perfect|great|awesome|works|that worked|exactly|got it)\b/i.test(nextText)) return 0.8;
+  return 0.6;
+}
+
+/** Scores the newest earlier reply from what the user said next. A thumb or an existing score wins. Never throws. */
+// ponytail: the newest reply without an eval row (a failed one) is skipped, so an older unscored reply can get the score.
+export async function scorePreviousReply(conversationId: string, text: string, createdAt: Date): Promise<void> {
+  try {
+    const prev = await prisma.messageEval.findFirst({
+      where: { message: { conversationId, role: "assistant", createdAt: { lt: createdAt } } },
+      orderBy: { message: { createdAt: "desc" } },
+      select: { messageId: true, promptMessageId: true, correctnessScore: true, message: { select: { feedback: { select: { id: true } } } } },
+    });
+    if (!prev || prev.correctnessScore !== null || prev.message.feedback) return;
+    const prompt = prev.promptMessageId
+      ? ((await prisma.message.findUnique({ where: { id: prev.promptMessageId }, select: { content: true } }))?.content ?? "")
+      : "";
+    await prisma.messageEval.updateMany({
+      where: { messageId: prev.messageId, correctnessScore: null, message: { feedback: { is: null } } },
+      data: { correctnessScore: scoreNextTurn(prompt, text) },
+    });
+  } catch (e) {
+    console.error("[messageEval] scoring failed:", errMsg(e));
   }
 }

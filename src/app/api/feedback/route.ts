@@ -2,6 +2,12 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserId } from "@/lib/auth";
 
+// A thumb is the strongest correctness signal and always wins over the heuristic; a failure here never fails the request.
+const setFeedbackScore = (messageId: string, score: number | null) =>
+  prisma.messageEval
+    .updateMany({ where: { messageId }, data: { correctnessScore: score } })
+    .catch((e) => console.error("[feedback] score not saved:", e instanceof Error ? e.message : e));
+
 export async function PUT(req: NextRequest) {
   try {
     const userId = await requireUserId();
@@ -49,6 +55,7 @@ export async function PUT(req: NextRequest) {
         feedback = await prisma.feedback.delete({
           where: { id: existing.id },
         });
+        await setFeedbackScore(messageId, null);
         return new Response(
           JSON.stringify({ feedback: null, removed: true }),
           { status: 200, headers: { "Content-Type": "application/json" } },
@@ -63,6 +70,8 @@ export async function PUT(req: NextRequest) {
         data: { messageId, rating, comment: comment ?? null },
       });
     }
+
+    await setFeedbackScore(messageId, rating === 1 ? 1 : 0);
 
     return new Response(JSON.stringify({ feedback }), {
       status: 200,

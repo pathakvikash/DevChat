@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { afterResponse, scorePreviousReply } from "@/lib/messageEval";
 
 /** Saves the user message a chat request is answering, once.
  *  With a client id, an existing row with that id (regenerate, a fallback-model retry) means
@@ -20,8 +21,9 @@ export async function saveUserMessage(opts: {
       }))?.content === text;
   if (alreadySaved) return;
 
+  let created;
   try {
-    await prisma.message.create({
+    created = await prisma.message.create({
       data: {
         ...(id ? { id } : {}),
         conversationId,
@@ -39,4 +41,6 @@ export async function saveUserMessage(opts: {
     console.error("Failed to save user message:", e);
     throw new Error("Couldn't save your message. Try again.");
   }
+  // What the user says next is the first signal on how the previous reply did.
+  afterResponse(() => scorePreviousReply(conversationId, text, created.createdAt));
 }
