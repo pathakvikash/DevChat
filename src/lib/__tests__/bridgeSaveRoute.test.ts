@@ -42,7 +42,7 @@ vi.mock("@/lib/db", () => ({
 
 import { prisma } from "@/lib/db";
 import { recordTrace } from "@/lib/observability";
-import { recordMessageEval } from "@/lib/messageEval";
+import { afterResponse, labelMessageEval, recordMessageEval } from "@/lib/messageEval";
 import { UnauthorizedError } from "@/lib/auth";
 import { POST } from "@/app/api/conversations/[id]/messages/route";
 
@@ -215,6 +215,9 @@ describe("POST /api/conversations/[id]/messages (bridge turn metrics)", () => {
       inputChars: 2, outputChars: 5, toolCalls: [{ toolName: "Bash", ok: false }],
     });
     expect(recordMessageEval).toHaveBeenCalledWith(expect.objectContaining({ messageId: "a-1", traceId: "trace-1", status: "success" }));
+    expect(afterResponse).toHaveBeenCalled(); // the user-message save also schedules its scoring; the label is the last
+    await vi.mocked(afterResponse).mock.calls.at(-1)![0]();
+    expect(labelMessageEval).toHaveBeenCalledWith("a-1", "user-1");
   });
 
   it.each([

@@ -8,7 +8,7 @@ import { rankDefaultModels } from "@/lib/defaultModel";
 import { resolveProviderCreds } from "@/lib/apiKeys";
 import { temperatureFor } from "@/lib/reasoning";
 import { isSanityMode } from "@/lib/sanityMode";
-import { isBridgeLocalModel } from "@/lib/bridge/constants";
+import { BRIDGE_MODEL_PREFIX, isBridgeLocalModel } from "@/lib/bridge/constants";
 
 // One MessageEval row per assistant reply. deriveEval fills what needs no model; the classifier labels
 // (useCase, difficulty, needsCodeExecution) come from labelMessageEval after the response, and
@@ -77,10 +77,13 @@ export async function recordMessageEval(a: {
       select: { id: true },
     });
     const data = { promptMessageId: prompt?.id ?? null, traceId: a.traceId, ...deriveEval(a.parts, a.status, a.errorMsg) };
+    // A continued turn re-records its row: keep a refusal the classifier already set (undefined leaves a column alone).
+    const stored = await prisma.messageEval.findUnique({ where: { messageId: a.messageId }, select: { issueType: true } });
+    const keepRefusal = stored?.issueType === "refusal" && data.issueType === "none";
     await prisma.messageEval.upsert({
       where: { messageId: a.messageId },
       create: { messageId: a.messageId, ...data },
-      update: data,
+      update: keepRefusal ? { ...data, choice: undefined, issueType: undefined } : data,
     });
     return true;
   } catch (e) {
@@ -110,10 +113,17 @@ export const labelPrompt = (p: string, r: string) => `<prompt>\n${clean(p, 2000)
 
 const LABELS_PER_DAY = 300;
 
-/** The cheap named model to label with, or null. A reply made by a local model is only ever sent to a local one. */
+/**
+ * The model to label a reply with, or null (no labelling). Text only goes to the reply's own provider, so it never
+ * reaches a vendor or key the user did not pick: a local reply is labelled by itself (if this server serves it, so a
+ * bridge-local reply it does not serve is skipped), a Claude Code reply never, a hosted reply by the best named
+ * model of the same provider.
+ */
 export function pickLabelModel(replyModel: string | null | undefined, models: { id: string; disabledReason?: string }[]): string | null {
-  const ranked = rankDefaultModels(null, models, false, true);
-  return (isBridgeLocalModel(replyModel) ? ranked.find((m) => isBridgeLocalModel(m.id)) : ranked[0])?.id ?? null;
+  if (!replyModel || replyModel.startsWith(BRIDGE_MODEL_PREFIX)) return null;
+  if (isBridgeLocalModel(replyModel)) return models.some((m) => m.id === replyModel && !m.disabledReason) ? replyModel : null;
+  const provider = replyModel.split("/")[0];
+  return rankDefaultModels(null, models, false, true).find((m) => m.id.split("/")[0] === provider)?.id ?? null;
 }
 
 /** Writes the classifier labels onto a reply's eval row. Never throws; any failure leaves the row unlabelled. */
@@ -159,27 +169,28 @@ export async function labelMessageEval(messageId: string, userId: string): Promi
 // ponytail: English-only naive heuristic over the next user message; upgrade path is the classifier.
 export function scoreNextTurn(prevPrompt: string, nextText: string): number {
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
-  if (norm(nextText) === norm(prevPrompt)) return 0.2;
-  if (/\b(wrong|incorrect|misunderstood|try again|fix it)\b|not what i (asked|meant)|(doesn['’]?t|didn['’]?t) work|not working|still (fails?|broken|error)|that['’]?s not|error:|traceback|^\s*no\b/i.test(nextText)) return 0.3;
+  const next = norm(nextText);
+  if (next.length >= 20 && next === norm(prevPrompt)) return 0.2;
+  if (/\b(wrong|incorrect|misunderstood|try again|fix it)\b|not what i (asked|meant)|(doesn['’]?t|didn['’]?t) work|not working|still (fails?|broken|error)|that['’]?s not|error:|traceback/i.test(nextText)) return 0.3;
   if (/\b(thanks|thank you|thx|perfect|great|awesome|works|that worked|exactly|got it)\b/i.test(nextText)) return 0.8;
-  return 0.6;
+  return /^\s*no\b/i.test(nextText) ? 0.3 : 0.6;
 }
 
 /** Scores the newest earlier reply from what the user said next. A thumb or an existing score wins. Never throws. */
-// ponytail: the newest reply without an eval row (a failed one) is skipped, so an older unscored reply can get the score.
 export async function scorePreviousReply(conversationId: string, text: string, createdAt: Date): Promise<void> {
   try {
-    const prev = await prisma.messageEval.findFirst({
-      where: { message: { conversationId, role: "assistant", createdAt: { lt: createdAt } } },
-      orderBy: { message: { createdAt: "desc" } },
-      select: { messageId: true, promptMessageId: true, correctnessScore: true, message: { select: { feedback: { select: { id: true } } } } },
+    // The newest earlier reply, whether or not it has an eval row (a failed one has none: then nothing is scored).
+    const prev = await prisma.message.findFirst({
+      where: { conversationId, role: "assistant", createdAt: { lt: createdAt } },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, feedback: { select: { id: true } }, eval: { select: { promptMessageId: true, correctnessScore: true } } },
     });
-    if (!prev || prev.correctnessScore !== null || prev.message.feedback) return;
-    const prompt = prev.promptMessageId
-      ? ((await prisma.message.findUnique({ where: { id: prev.promptMessageId }, select: { content: true } }))?.content ?? "")
+    if (!prev?.eval || prev.eval.correctnessScore !== null || prev.feedback) return;
+    const prompt = prev.eval.promptMessageId
+      ? ((await prisma.message.findUnique({ where: { id: prev.eval.promptMessageId }, select: { content: true } }))?.content ?? "")
       : "";
     await prisma.messageEval.updateMany({
-      where: { messageId: prev.messageId, correctnessScore: null, message: { feedback: { is: null } } },
+      where: { messageId: prev.id, correctnessScore: null, message: { feedback: { is: null } } },
       data: { correctnessScore: scoreNextTurn(prompt, text) },
     });
   } catch (e) {
@@ -231,11 +242,13 @@ function statsOf(rows: EvalRow[]): Stats {
     if (rating === 1) thumbsUp++;
     else if (rating === -1) thumbsDown++;
   }
+  const ended = rows.filter((r) => r.trace?.status !== "aborted");
   const code = rows.flatMap((r) => ((r.useCase === "coding" || r.useCase === "debugging") && r.correctnessScore !== null ? [r.correctnessScore] : []));
   return {
     replies: rows.length,
     labeled: rows.filter((r) => r.useCase).length,
-    completionRate: rows.length ? rows.filter((r) => r.completed).length / rows.length : null,
+    // A stopped turn is the user's choice, not a failure: it stays out of the denominator.
+    completionRate: ended.length ? ended.filter((r) => r.completed).length / ended.length : null,
     avgLatencyMs: avg(rows.flatMap((r) => (r.trace?.status === "success" ? [r.trace.latencyMs] : []))),
     difficulty,
     codeQuality: avg(code),
@@ -253,7 +266,9 @@ export function summarizeEvals(rows: EvalRow[]) {
   const groups = new Map<string, EvalRow[]>();
   for (const r of rows) {
     const model = r.trace?.model ?? "unknown";
-    groups.set(model, [...(groups.get(model) ?? []), r]);
+    const g = groups.get(model);
+    if (g) g.push(r);
+    else groups.set(model, [r]);
   }
   return {
     sampled: rows.length,

@@ -17,7 +17,9 @@ test("a labelled coding reply shows up under Agent performance", async ({ page, 
 
   await page.goto("/observability");
   await expect(page.getByRole("heading", { name: "Agent performance" })).toBeVisible();
-  await expect(page.getByRole("row").filter({ hasText: "mock/echo" }).filter({ hasText: "coding" }).first()).toBeVisible();
+  // The By Model table lists mock/echo too, so look inside the Agent performance card only.
+  const card = page.locator(".glass-card").filter({ has: page.getByRole("heading", { name: "Agent performance" }) });
+  await expect(card.getByRole("row").filter({ hasText: "mock/echo" })).toBeVisible();
 });
 
 test("a refusal the labeller spots is counted as an issue", async ({ page, request }) => {

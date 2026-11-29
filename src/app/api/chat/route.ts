@@ -788,6 +788,7 @@ export async function POST(req: Request) {
     }
 
     // Labels the reply with a cheap model once the stream has finished; evalWritten is read then, not now.
+    // An aborted turn is never labelled: the response closes before onFinish sets evalWritten.
     afterResponse(async () => {
       if (await evalWritten) await labelMessageEval(assistantMessageId, userId);
     });

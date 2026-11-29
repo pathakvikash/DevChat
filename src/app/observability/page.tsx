@@ -230,7 +230,7 @@ export default function ObservabilityPage() {
                     <span className="text-xs text-zinc-500">
                       {data.agent.overall.labeled} of {data.agent.overall.replies} replies labelled
                       {data.agent.labelModels.length > 0 && ` \u00b7 labels by ${data.agent.labelModels.join(", ")}`}
-                      {data.agent.capped && " \u00b7 last 5000"}
+                      {data.agent.capped && ` \u00b7 last ${data.agent.sampled}`}
                     </span>
                   )}
                 </div>
