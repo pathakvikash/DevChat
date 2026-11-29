@@ -11,4 +11,11 @@ describe("Content-Security-Policy", () => {
     expect(connect).toBe("connect-src 'self' https: https://cdn.jsdelivr.net http://127.0.0.1:47321");
     expect(connect).not.toMatch(/localhost|http:\/\/\*|127\.0\.0\.1:\*|http:(?!\/\/127)/);
   });
+
+  it("allows the microphone for this page only and no other sensor", async () => {
+    const rules = await nextConfig.headers!();
+    const policy = rules.find((r) => r.source === "/(.*)")!.headers.find((h) => h.key === "Permissions-Policy")!.value;
+    expect(policy).toContain("microphone=(self)");
+    expect(policy).toContain("camera=()");
+  });
 });

@@ -563,3 +563,60 @@ html:has(#tour) {
 @keyframes md-in { from { opacity: 0; } to { opacity: 1; } }
 .md-stream > * { animation: md-in 150ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .md-stream > * { animation: none !important; } }
+
+/* ─── Talk mode: soft blurred shapes rise from the bottom ─ */
+
+/* Blue while you speak, green while the reply is read, grey while it works. Light values keep the glow readable on white. */
+:root {
+  --talk-blue: #3b82f6;
+  --talk-green: #22c55e;
+  --talk-idle: #a1a1aa;
+}
+[data-theme="light"] {
+  --talk-blue: #2563eb;
+  --talk-green: #16a34a;
+  --talk-idle: #71717a;
+}
+.talk-panel { --talk-color: var(--talk-idle); --level: 0; }
+.talk-panel[data-phase="listening"] { --talk-color: var(--talk-blue); }
+.talk-panel[data-phase="speaking"] { --talk-color: var(--talk-green); }
+.talk-orbs {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.talk-orb {
+  position: absolute;
+  bottom: -45%;
+  left: calc(8% + var(--i) * 24%);
+  width: 38%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, var(--talk-color), transparent 70%);
+  filter: blur(22px);
+  opacity: 0.55;
+  scale: calc(0.75 + var(--level) * 0.9);
+  transition: background 0.4s ease;
+  animation: talk-rise calc(5s + var(--i) * 1.3s) ease-in-out calc(var(--i) * -1.1s) infinite;
+}
+.talk-panel[data-phase="working"] .talk-orb,
+.talk-panel[data-phase="waiting"] .talk-orb,
+.talk-panel[data-phase="paused"] .talk-orb,
+.talk-panel[data-phase="error"] .talk-orb {
+  scale: 0.85;
+  animation-duration: calc(9s + var(--i) * 2s);
+  opacity: 0.35;
+}
+@keyframes talk-rise {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -28%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No motion and no level scaling: one static gradient, and the text label says the phase. */
+  .talk-orb {
+    animation: none !important;
+    scale: 1 !important;
+    translate: 0 -20% !important;
+  }
+}

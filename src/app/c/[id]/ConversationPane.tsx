@@ -15,6 +15,8 @@ import { isPaneBusy } from "@/lib/splitPanes";
 import ChatMessages from "@/app/components/ChatMessages";
 import MinimapNavigator from "@/app/components/MinimapNavigator";
 import ChatInput from "@/app/components/chatInput";
+import TalkView, { talkSessionActive } from "@/app/components/TalkView";
+import { primeSpeech } from "@/lib/useSpeechOutput";
 import BridgeNotice from "@/app/components/BridgeNotice";
 import Scratchpad from "@/app/components/Scratchpad";
 import ArtifactPanel from "@/app/components/ArtifactPanel";
@@ -95,6 +97,15 @@ export default function ConversationPane({ conversationId, focused, initialPromp
     if (p.conversation) setPaneKind?.(conversationId, isSub ? "subagent" : isSide ? "side" : "chat");
   }, [conversationId, p.conversation, isSub, isSide, setPaneKind]);
   const talk = split?.talk[conversationId];
+  const [talkOpen, setTalkOpen] = useState(false);
+  // A pane that loses focus (hidden panes stay mounted in narrow layouts) stops listening and speaking.
+  if (!focused && talkOpen) setTalkOpen(false);
+  // Any Stop in this pane marks the reply it stopped, so Talk does not wait on its unfinished tool calls.
+  const [stoppedId, setStoppedId] = useState<string>();
+  const stopReply = () => {
+    setStoppedId(p.messages.at(-1)?.id);
+    p.stop();
+  };
   // Tool-less models have no sendToChat: their replies get a "Send to…" menu over the other open chats.
   // A sub-agent transcript is read only, so it sends nowhere.
   const sendTargets = useMemo(
@@ -333,7 +344,7 @@ export default function ConversationPane({ conversationId, focused, initialPromp
             messages={p.messages}
             isLoading={p.isLoading}
             item={panelItem}
-            onStopReply={p.stop}
+            onStopReply={stopReply}
             onRemoveQueued={(id) => void p.removeQueued(id)}
             onStopAgents={() => split?.stopAgents()}
           />
@@ -419,7 +430,7 @@ export default function ConversationPane({ conversationId, focused, initialPromp
                   onOpenView={(view, item) => openView(view, item)}
                   onFocusModel={() => focusModel()}
                   onFocusFolder={focusFolder}
-                  onStopReply={p.stop}
+                  onStopReply={stopReply}
                   onRemoveQueued={(id) => void p.removeQueued(id)}
                   onStopAgents={() => split?.stopAgents()}
                   onClose={() => setActivityOpen(false)}
@@ -500,7 +511,7 @@ export default function ConversationPane({ conversationId, focused, initialPromp
             parentTitle={parentTitle}
             isLoading={p.isLoading}
             onSubmit={() => p.handleSubmit()}
-            onStop={p.stop}
+            onStop={stopReply}
             onQueue={p.queueMessage}
             queued={p.queued}
             toolsAvailable={p.toolsAvailable}
@@ -514,8 +525,35 @@ export default function ConversationPane({ conversationId, focused, initialPromp
         {!isSub && !isSide && (
           <BridgeNotice conversationId={conversationId} model={p.conversation.model} saveFailed={p.bridgeSaveFailed} saveDropped={p.bridgeSaveDropped} onRetry={() => void p.retryBridgeSave()} />
         )}
+        {!isSub && !isSide && talkOpen && (
+          <TalkView
+            messages={p.messages as never}
+            status={p.status}
+            isLoading={p.isLoading}
+            stoppedId={stoppedId}
+            onSend={(text) =>
+              void p.sendMessage({ parts: [{ type: "text", text }] }, { body: { attachments: [] } }).catch((err: unknown) => {
+                console.error("[talk] sendMessage failed:", err);
+                p.toast("Failed to send message", "error");
+              })
+            }
+            onStop={stopReply}
+            onClose={() => setTalkOpen(false)}
+          />
+        )}
         {!isSub && !isSide && (
         <ChatInput
+          talkOpen={talkOpen}
+          onTalk={() => {
+            if (talkOpen) {
+              setTalkOpen(false);
+            } else if (talkSessionActive()) {
+              p.toast("Talk mode is already open in another chat", "info");
+            } else {
+              primeSpeech();
+              setTalkOpen(true);
+            }
+          }}
           input={p.input}
           setInput={p.setInput}
           files={p.files}
@@ -527,7 +565,7 @@ export default function ConversationPane({ conversationId, focused, initialPromp
           isLoading={p.isLoading}
           mode={p.mode}
           onSubmit={p.handleSubmit}
-          onStop={p.stop}
+          onStop={stopReply}
           kbId={p.selectedKbId}
           contextUsage={p.contextData}
           onContextClick={() => p.setContextPanelOpen(true)}

@@ -56,9 +56,24 @@ const SpeechRecognition =
 /** False in browsers without the Web Speech API. */
 export const isVoiceSupported = () => !!SpeechRecognition;
 
+export interface VoiceOptions {
+  /** Keep listening across pauses (dictation). Talk mode takes one phrase per turn. */
+  continuous?: boolean;
+  onInterim?: (text: string) => void;
+  /** A non-continuous session ended by itself (not by stop() or an error); `gotResult` is false when nothing was heard. */
+  onEnd?: (gotResult: boolean) => void;
+  /** The recognition error code, e.g. "not-allowed". "no-speech" and "aborted" are not reported. */
+  onError?: (code: string) => void;
+}
+
 export function useVoiceDictation(
   onTranscript: (text: string) => void,
+  options: VoiceOptions = {},
 ) {
+  const opts = useRef(options);
+  useEffect(() => {
+    opts.current = options;
+  });
   const [isListening, setIsListening] = useState(false);
   const [isSupported] = useState(() => !!SpeechRecognition);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
@@ -84,19 +99,26 @@ export function useVoiceDictation(
     setIsListening(true);
 
     const recognition = new SpeechRecognition();
-    recognition.continuous = true;
+    const { continuous = true } = opts.current;
+    let gotResult = false;
+    recognition.continuous = continuous;
     recognition.interimResults = true;
-    recognition.lang = "en-US";
+    recognition.lang = navigator.language || "en-US";
 
     recognition.onresult = (event) => {
       let finalTranscript = "";
+      let interim = "";
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         if (result.isFinal) {
           finalTranscript += result[0].transcript;
+        } else {
+          interim += result[0].transcript;
         }
       }
+      if (interim) opts.current.onInterim?.(interim);
       if (finalTranscript) {
+        gotResult = true;
         onTranscript(finalTranscript);
       }
     };
@@ -104,14 +126,19 @@ export function useVoiceDictation(
     recognition.onerror = (event) => {
       if (event.error === "no-speech" || event.error === "aborted") return;
       stop();
+      opts.current.onError?.(event.error);
     };
 
     recognition.onend = () => {
-      if (isListeningRef.current) {
+      if (!isListeningRef.current) return;
+      if (continuous) {
         try {
           recognition.start();
         } catch { }
+        return;
       }
+      stop();
+      opts.current.onEnd?.(gotResult);
     };
 
     recognitionRef.current = recognition;
