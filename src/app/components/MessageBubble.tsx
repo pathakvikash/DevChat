@@ -43,7 +43,7 @@ interface MessageBubbleProps {
   onApprovePlan?: () => void;
   /** Explains the button for a model without tools. */
   planCaption?: string;
-  feedback?: { id: string; rating: number } | null;
+  feedback?: { id: string; rating: number; comment?: string | null } | null;
   /** Side chat: no bubble for replies, a subtle one for the user, and an actions row that folds tools. */
   compact?: boolean;
   /** Compact: the actions row stays visible (the last reply). Otherwise it shows on hover. */
@@ -264,6 +264,7 @@ function MessageBubble({
           content={content}
           createdAt={createdAt}
           initialFeedback={feedback?.rating ?? null}
+          initialComment={feedback?.comment ?? null}
           onEdit={onEdit}
           onDelete={onDelete}
           onCopy={onCopy}
@@ -289,6 +290,7 @@ const MessageBubbleMemo = memo(MessageBubble, (prev, next) => {
   if (prev.compact !== next.compact || prev.pinActions !== next.pinActions) return false;
   if (prev.sendToMain?.title !== next.sendToMain?.title || prev.sendToMain?.text !== next.sendToMain?.text) return false;
   if ((prev.feedback?.rating ?? null) !== (next.feedback?.rating ?? null)) return false;
+  if ((prev.feedback?.comment ?? null) !== (next.feedback?.comment ?? null)) return false;
   const prevParts = prev.allParts ?? [];
   const nextParts = next.allParts ?? [];
   if (prevParts.length !== nextParts.length) return false;

@@ -21,6 +21,7 @@ interface MessageActionsProps {
   content: string;
   createdAt?: Date | string;
   initialFeedback?: number | null;
+  initialComment?: string | null;
   onEdit?: (messageId: string, content: string) => Promise<void>;
   onDelete?: (messageId: string) => Promise<void>;
   onCopy?: (content: string) => void;
@@ -41,6 +42,7 @@ export default function MessageActions({
   content,
   createdAt,
   initialFeedback,
+  initialComment,
   onEdit,
   onDelete,
   onCopy,
@@ -52,6 +54,7 @@ export default function MessageActions({
   sendToMain,
 }: MessageActionsProps) {
   const [feedback, setFeedback] = useState<number | null>(initialFeedback ?? null);
+  const [comment, setComment] = useState(initialComment ?? "");
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [forking, setForking] = useState(false);
   const [feedbackMenuOpen, setFeedbackMenuOpen] = useState(false);
@@ -74,18 +77,19 @@ export default function MessageActions({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [feedbackMenuOpen, sendMenuOpen]);
 
-  const handleFeedback = useCallback(async (rating: number) => {
+  const handleFeedback = useCallback(async (rating: number, note?: string) => {
     if (!messageId || feedbackLoading) return;
     setFeedbackLoading(true);
     try {
       const res = await fetch("/api/feedback", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messageId, rating }),
+        body: JSON.stringify({ messageId, rating, ...(note !== undefined ? { comment: note } : {}) }),
       });
       if (res.ok) {
         const data = await res.json();
         setFeedback(data.removed ? null : rating);
+        if (data.removed) setComment("");
       }
     } catch {
     } finally {
@@ -179,17 +183,12 @@ export default function MessageActions({
           </button>
 
           {feedbackMenuOpen && (
-            <div
-              role="menu"
-              className="absolute bottom-full left-0 mb-2 w-48 glass-panel-strong rounded-[var(--glass-radius-md)] shadow-lg border border-[var(--glass-border-strong)] z-[9999] overflow-hidden"
-            >
+            <div className="absolute bottom-full left-0 mb-2 w-64 glass-panel-strong rounded-[var(--glass-radius-md)] shadow-lg border border-[var(--glass-border-strong)] z-[9999] overflow-hidden">
+            <div role="menu">
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => {
-                  setFeedbackMenuOpen(false);
-                  handleFeedback(1);
-                }}
+                onClick={() => handleFeedback(1)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-sm text-[var(--foreground)] hover:bg-[var(--glass-bg-hover)] transition"
               >
                 <ThumbsUp size={16} className={feedback === 1 ? "text-emerald-400" : ""} />
@@ -198,15 +197,36 @@ export default function MessageActions({
               <button
                 type="button"
                 role="menuitem"
-                onClick={() => {
-                  setFeedbackMenuOpen(false);
-                  handleFeedback(-1);
-                }}
+                onClick={() => handleFeedback(-1)}
                 className="flex w-full items-center gap-3 px-4 py-3 text-sm text-[var(--foreground)] hover:bg-[var(--glass-bg-hover)] transition"
               >
                 <ThumbsDown size={16} className={feedback === -1 ? "text-red-400" : ""} />
                 <span>Bad response</span>
               </button>
+            </div>
+            {feedback !== null && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleFeedback(feedback, comment);
+                setFeedbackMenuOpen(false);
+              }}
+              className="border-t border-[var(--glass-border-strong)] p-3 flex flex-col gap-2"
+            >
+              <textarea
+                aria-label="Feedback comment"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                maxLength={1000}
+                rows={2}
+                placeholder="Add a note (optional)"
+                className="w-full resize-none rounded-[var(--glass-radius-sm)] bg-transparent border border-[var(--glass-border)] px-2 py-1.5 text-xs text-[var(--foreground)] placeholder:text-zinc-500"
+              />
+              <button type="submit" className="self-end glass-button rounded-[var(--glass-radius-sm)] px-3 py-1 text-xs text-zinc-300 hover:text-zinc-100">
+                Save
+              </button>
+            </form>
+            )}
             </div>
           )}
         </div>

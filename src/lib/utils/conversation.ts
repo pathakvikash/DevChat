@@ -20,7 +20,7 @@ export interface RawMessage {
   content: string;
   parts: string | null;
   createdAt: string | Date;
-  feedback?: { id: string; rating: number } | null;
+  feedback?: { id: string; rating: number; comment?: string | null } | null;
 }
 
 export interface RawConversation {
@@ -37,7 +37,7 @@ export interface AppMessage {
   role: string;
   parts: RawPart[];
   createdAt: string;
-  feedback?: { id: string; rating: number } | null;
+  feedback?: { id: string; rating: number; comment?: string | null } | null;
 }
 
 /**

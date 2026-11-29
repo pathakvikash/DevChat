@@ -83,6 +83,7 @@ describe("mock model provider", () => {
     stubOn();
     expect(mockModelCatalog().map((m) => m.id)).toEqual([
       "mock/echo",
+      "mock/fail",
       "mock/slow",
       "mock/tool",
       "mock/write",
