@@ -55,7 +55,7 @@ import { detectionAvailable } from "@/lib/providerDetect";
 import { folderGoneMessage, isAllowedFolder } from "@/lib/folders";
 import { reasoningPlan, type ProviderOptions } from "@/lib/reasoning";
 import { recordTrace, type TraceObservation } from "@/lib/observability";
-import { recordMessageEval } from "@/lib/messageEval";
+import { afterResponse, labelMessageEval, recordMessageEval } from "@/lib/messageEval";
 import { withFallback } from "@/lib/chat/fallbackModel";
 import { providerOptionsFor } from "@/lib/chat/providerOptions";
 import {
@@ -80,6 +80,8 @@ export async function POST(req: Request) {
   // A failure before the response exists (the catch below) has no saved reply, so it needs neither.
   let traceObs: TraceObservation | null = null;
   let traceId: Promise<string | null> = Promise.resolve(null);
+  // Set by onFinish when the eval row is written; the after() callback reads it once the response has finished.
+  let evalWritten: Promise<boolean> = Promise.resolve(false);
   const userId = await requireUserId();
   const {
     messages: bodyMessages,
@@ -730,7 +732,10 @@ export async function POST(req: Request) {
                   console.error("[queue] releasing unshown messages failed:", e),
                 );
                 // After the queue release so it never delays it; still awaited, or serverless could cut it off.
-                if (saved && traceObs) await recordMessageEval({ messageId: assistantMessageId, conversationId, traceId: (await traceId) ?? null, parts: last?.parts ?? [], status: traceObs.status, errorMsg: traceObs.errorMsg });
+                if (saved && traceObs) {
+                  evalWritten = recordMessageEval({ messageId: assistantMessageId, conversationId, traceId: (await traceId) ?? null, parts: last?.parts ?? [], status: traceObs.status, errorMsg: traceObs.errorMsg });
+                  await evalWritten;
+                }
                 if (saved && canAutoCompress(event, isAborted)) {
                   const window = modelConfig ? contextWindowFor(servedModel, modelConfig, contextLength) : null;
                   await autoCompress(
@@ -781,6 +786,12 @@ export async function POST(req: Request) {
         { once: true },
       );
     }
+
+    // Labels the reply with a cheap model once the stream has finished; evalWritten is read then, not now.
+    // An aborted turn is never labelled: the response closes before onFinish sets evalWritten.
+    afterResponse(async () => {
+      if (await evalWritten) await labelMessageEval(assistantMessageId, userId);
+    });
 
     // Add debug headers visible in the browser network tab so you can
     // see what settings the server is actually using for this request.

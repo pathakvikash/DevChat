@@ -5,9 +5,10 @@ const h = vi.hoisted(() => ({
   requireUserId: vi.fn(),
   message: { findUnique: vi.fn() },
   feedback: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  messageEval: { updateMany: vi.fn() },
 }));
 vi.mock("@/lib/auth", () => ({ requireUserId: h.requireUserId }));
-vi.mock("@/lib/db", () => ({ prisma: { message: h.message, feedback: h.feedback } }));
+vi.mock("@/lib/db", () => ({ prisma: { message: h.message, feedback: h.feedback, messageEval: h.messageEval } }));
 
 import { PUT } from "@/app/api/feedback/route";
 
@@ -21,6 +22,30 @@ beforeEach(() => {
   h.feedback.create.mockImplementation(async ({ data }: any) => ({ id: "f1", ...data }));
   h.feedback.update.mockImplementation(async ({ data }: any) => ({ id: "f1", ...data }));
   h.feedback.delete.mockResolvedValue({ id: "f1" });
+  h.messageEval.updateMany.mockResolvedValue({ count: 1 });
+});
+
+describe("PUT /api/feedback correctness score", () => {
+  const score = () => h.messageEval.updateMany.mock.calls.at(-1)?.[0];
+
+  it("thumbs up scores 1, thumbs down scores 0", async () => {
+    await put({ messageId: "m1", rating: 1 });
+    expect(score()).toEqual({ where: { messageId: "m1" }, data: { correctnessScore: 1 } });
+    await put({ messageId: "m1", rating: -1 });
+    expect(score()).toEqual({ where: { messageId: "m1" }, data: { correctnessScore: 0 } });
+  });
+
+  it("toggling a thumb off clears the score", async () => {
+    h.feedback.findUnique.mockResolvedValue({ id: "f1", rating: 1, comment: null });
+    await put({ messageId: "m1", rating: 1 });
+    expect(score()).toEqual({ where: { messageId: "m1" }, data: { correctnessScore: null } });
+  });
+
+  it("a failed score write still returns 200", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.messageEval.updateMany.mockRejectedValue(new Error("db down"));
+    expect((await put({ messageId: "m1", rating: 1 })).status).toBe(200);
+  });
 });
 
 describe("PUT /api/feedback comment", () => {

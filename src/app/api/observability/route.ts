@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { requireUserId } from "@/lib/auth";
+import { EVAL_SAMPLE, summarizeEvals } from "@/lib/messageEval";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export async function GET(req: Request) {
 
     // Averages are over successful requests only: an error row has no tokens, a bridge row may have no usage.
     const successAvg = { latencyMs: true, firstTokenMs: true, totalTokens: true, cost: true } as const;
-    const [total, recent, byModel, byStatus, okByModel] = await Promise.all([
+    const [total, recent, byModel, byStatus, okByModel, evalRows] = await Promise.all([
       prisma.trace.count({ where: { userId } }),
       prisma.trace.findMany({
         where: { userId },
@@ -32,6 +33,21 @@ export async function GET(req: Request) {
         _count: { _all: true },
       }),
       prisma.trace.groupBy({ where: { userId, status: "success" }, by: ["model"], _avg: successAvg }),
+      prisma.messageEval.findMany({
+        where: { trace: { userId } },
+        orderBy: { createdAt: "desc" },
+        take: EVAL_SAMPLE,
+        select: {
+          useCase: true,
+          difficulty: true,
+          completed: true,
+          issueType: true,
+          correctnessScore: true,
+          labelModel: true,
+          trace: { select: { model: true, latencyMs: true, status: true } },
+          message: { select: { feedback: { select: { rating: true } } } },
+        },
+      }),
     ]);
     const okAvg = new Map((okByModel as { model: string; _avg: { latencyMs: number | null; totalTokens: number | null; cost: number | null } }[]).map((m) => [m.model, m._avg]));
 
@@ -67,6 +83,7 @@ export async function GET(req: Request) {
         avgCost: okAgg._avg.cost ?? null,
         statusCounts,
       },
+      agent: summarizeEvals(evalRows),
       byModel: (byModel as any[]).map((m) => ({
         model: m.model,
         requests: m._count._all,
