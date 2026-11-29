@@ -99,9 +99,7 @@ export default function ConversationPane({ conversationId, focused, initialPromp
   const talk = split?.talk[conversationId];
   const [talkOpen, setTalkOpen] = useState(false);
   // A pane that loses focus (hidden panes stay mounted in narrow layouts) stops listening and speaking.
-  useEffect(() => {
-    if (!focused) setTalkOpen(false);
-  }, [focused]);
+  if (!focused && talkOpen) setTalkOpen(false);
   // Tool-less models have no sendToChat: their replies get a "Send to…" menu over the other open chats.
   // A sub-agent transcript is read only, so it sends nowhere.
   const sendTargets = useMemo(
