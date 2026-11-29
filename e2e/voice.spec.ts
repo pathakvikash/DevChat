@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { createChat, messages, openChat, regenerateButtons, send, storedMessages } from "./helpers";
+import { composer, createChat, messages, openChat, regenerateButtons, send, storedMessages } from "./helpers";
 
 /** Fakes the three browser speech APIs. Nothing here touches a real microphone or speaker. */
 function installFakes() {
@@ -57,7 +57,7 @@ function installFakes() {
         if (u.text.trim()) w.__spoken.push(u.text);
         const now = Date.now();
         const start = Math.max(now, free);
-        free = start + 400;
+        free = start + (w.__utterMs ?? 400);
         timers.push(window.setTimeout(() => u.onstart?.(), start - now + 5), window.setTimeout(() => u.onend?.(), free - now + 5));
       },
       cancel() {
@@ -169,4 +169,80 @@ test("Talk mode in Agent: an approval card pauses the mic, Allow carries on", as
   await expect.poll(() => spoken(page)).toContain("Mock write reply");
   await expect(panel(page)).toHaveAttribute("data-phase", "listening");
   await expect.poll(() => recStarts(page)).toBe(2);
+});
+
+const pane = (page: Page, id: string) => page.locator(`[data-pane-id="${id}"]`);
+
+/** Selects `phrase` inside message `index` of a pane and fires the mouseup the quote pill waits for. */
+async function selectText(page: Page, paneId: string, index: number, phrase: string) {
+  await page.evaluate(
+    ([id, i, text]) => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      const message = document.querySelectorAll(`[data-pane-id="${id}"] [data-message-id]`)[Number(i)];
+      const walker = document.createTreeWalker(message, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = n.textContent?.indexOf(text) ?? -1;
+        if (at < 0) continue;
+        const range = document.createRange();
+        range.setStart(n, at);
+        range.setEnd(n, at + text.length);
+        getSelection()?.removeAllRanges();
+        getSelection()?.addRange(range);
+        document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        return;
+      }
+      throw new Error(`"${text}" not found`);
+    },
+    [paneId, String(index), phrase],
+  );
+}
+
+async function chatWithOneReply(page: Page, request: Parameters<typeof createChat>[0], title: string) {
+  const id = await createChat(request, { title });
+  await openChat(page, id);
+  await send(page, "first topic");
+  await expect(regenerateButtons(page)).toHaveCount(1);
+  return id;
+}
+
+test("Talk leaves the typed draft and quote cards alone and sends only what was said", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  const id = await chatWithOneReply(page, request, "Talk draft");
+  await selectText(page, id, 1, "You said: first topic");
+  await page.getByRole("button", { name: "Reply to selected text", exact: true }).click();
+  await expect(page.getByRole("list", { name: "Quotes" })).toBeVisible();
+  await composer(page).fill("my unsent draft");
+
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect.poll(() => recStarts(page)).toBe(1);
+  await page.evaluate(() => (window as any).__say("only these words"));
+  await expect(regenerateButtons(page)).toHaveCount(2);
+
+  const users = (await storedMessages(request, id)).filter((m) => m.role === "user");
+  expect(users[1].content).toBe("only these words");
+  await expect(composer(page)).toHaveValue("my unsent draft");
+  await expect(page.getByRole("list", { name: "Quotes" }).locator("blockquote")).toHaveCount(1);
+});
+
+test("Talk closes when its pane loses focus", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  const id = await chatWithOneReply(page, request, "Talk focus");
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect(panel(page)).toBeVisible();
+  await selectText(page, id, 1, "You said: first topic");
+  await page.getByRole("button", { name: "Start a side chat about the selected text" }).click();
+  await expect(pane(page, id)).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+});
+
+test("Escape inside the slash menu closes the menu, not Talk", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  await openChat(page, await createChat(request, { title: "Talk escape" }));
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect(panel(page)).toBeVisible();
+  await composer(page).fill("/");
+  await composer(page).press("Escape");
+  await expect(panel(page)).toBeVisible();
+  await composer(page).press("Escape");
+  await expect(panel(page)).toHaveCount(0);
 });
