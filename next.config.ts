@@ -17,6 +17,8 @@ const nextConfig: NextConfig = {
           },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // The mic is the page's own (dictation, Talk mode); no other sensor is allowed.
+          { key: "Permissions-Policy", value: "microphone=(self), camera=(), geolocation=(), browsing-topics=()" },
         ],
       },
       // The signed-in app and the API are never indexed, whatever a page's own metadata says.

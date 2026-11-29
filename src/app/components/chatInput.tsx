@@ -2,7 +2,8 @@
 
 import type { ChatMode } from "@/app/components/conversation/types";
 import { useEffect, useRef, useState, useCallback } from "react";
-import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText } from "lucide-react";
+import { useToast } from "./Toast";
+import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
 import QuoteCards from "./QuoteCards";
@@ -86,6 +87,8 @@ interface ChatInputProps {
   onQueueRetry?: (id: string) => void;
   /** Queued messages join a running reply only when the model has tools. */
   toolsAvailable?: boolean;
+  /** Opens Talk mode. Left out where it cannot (side chats, sub-agents). */
+  onTalk?: () => void;
 }
 
 export default function ChatInput({
@@ -131,6 +134,7 @@ export default function ChatInput({
   onQueueRemove = () => {},
   onQueueRetry = () => {},
   toolsAvailable = true,
+  onTalk,
 }: ChatInputProps) {
   const modeCtx = useChatModeOptional();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -159,6 +163,7 @@ export default function ChatInput({
     live.current = { quotes, onQuoteChange, setInput };
   });
   const targetRef = useRef<string | null>(null);
+  const { toast } = useToast();
   const { isListening, start: startVoice, stop: stopVoice, isSupported: voiceSupported } =
     useVoiceDictation(
       useCallback((text: string) => {
@@ -168,6 +173,11 @@ export default function ChatInput({
         if (card) onQuoteChange(card.id, add(card.instruction));
         else if (targetRef.current === null) setInput(add(inputRef.current));
       }, []),
+      {
+        onError: (code) => {
+          if (code === "not-allowed" || code === "service-not-allowed") toast("Microphone blocked. Allow it in site settings", "error");
+        },
+      },
     );
 
   /** Mic of the main box (null) or of one card: starts, moves the target, or stops when it is already the target. */
@@ -864,6 +874,8 @@ export default function ChatInput({
                 } disabled:opacity-50`}
                 style={isListening && voiceTarget === null ? { animation: "mic-pulse 2s ease-in-out infinite" } : undefined}
                 title={isListening && voiceTarget === null ? "Stop dictation" : "Voice dictation"}
+                aria-label="Voice dictation"
+                aria-pressed={isListening && voiceTarget === null}
               >
                 {isListening && voiceTarget === null ? (
                   <Mic size={16} className="animate-pulse" />
@@ -872,6 +884,21 @@ export default function ChatInput({
                 ) : (
                   <Mic size={16} />
                 )}
+              </button>
+            )}
+
+            {voiceSupported && onTalk && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopVoice();
+                  onTalk();
+                }}
+                className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition-all hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
+                title="Talk mode"
+                aria-label="Talk mode"
+              >
+                <AudioLines size={16} />
               </button>
             )}
 
