@@ -137,7 +137,7 @@ export async function saveBridgeTurn(conversationId: string, raw: unknown, userI
   // A network retry of a `continuing` save resends the same metrics: the trace is already there.
   const repeat =
     m && continuing && byId.has(assistant.id)
-      ? (await prisma.messageEval.findUnique({ where: { messageId: assistant.id }, select: { trace: { select: { latencyMs: true, firstTokenMs: true } } } }))?.trace
+      ? (await prisma.messageEval.findUnique({ where: { messageId: assistant.id }, select: { trace: { select: { latencyMs: true, firstTokenMs: true } } } }).catch(() => null))?.trace
       : null;
   if (m && !(repeat && repeat.latencyMs === m.latencyMs && repeat.firstTokenMs === (m.firstTokenMs ?? null))) {
     const calls = parts.flatMap((p) => (p.type === "dynamic-tool" ? [p] : []));
