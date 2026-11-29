@@ -35,6 +35,7 @@ vi.mock("@/lib/chat/saveUserMessage", () => ({ saveUserMessage: vi.fn() }));
 vi.mock("@/lib/chat/persistAssistantMessage", () => ({ safePersistAssistantMessage: vi.fn() }));
 vi.mock("@/lib/chat/autoCompress", () => ({ autoCompress: vi.fn(), canAutoCompress: vi.fn(() => false) }));
 vi.mock("@/lib/observability", () => ({ recordTrace: vi.fn().mockResolvedValue("t1") }));
+vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn() }));
 vi.mock("@/lib/folders", () => ({ isAllowedFolder: vi.fn(async () => false), folderGoneMessage: () => "" }));
 vi.mock("@/lib/cliProviders", () => ({ cliProviderForModel: vi.fn(() => undefined), dropParkedRuns: vi.fn() }));
 vi.mock("ai", async (importOriginal) => ({
@@ -45,6 +46,9 @@ vi.mock("ai", async (importOriginal) => ({
 import { prisma } from "@/lib/db";
 import { getModel } from "@/lib/models";
 import { recordTrace } from "@/lib/observability";
+import { recordMessageEval } from "@/lib/messageEval";
+import { safePersistAssistantMessage } from "@/lib/chat/persistAssistantMessage";
+import { simulateReadableStream } from "ai";
 const db = prisma as any;
 
 const row = {
@@ -85,5 +89,21 @@ describe("POST /api/chat: a provider that fails before streaming", () => {
       finishReason: "error",
       errorMsg: expect.stringContaining("Provider returned error"),
     });
+  });
+
+  it("a successful reply records its eval row against the trace id", async () => {
+    vi.mocked(safePersistAssistantMessage).mockResolvedValue(true as any);
+    const parts: any[] = [
+      { type: "stream-start", warnings: [] },
+      { type: "text-start", id: "t1" },
+      { type: "text-delta", id: "t1", delta: "A perfectly fine answer to your question." },
+      { type: "text-end", id: "t1" },
+      { type: "finish", usage: { inputTokens: { total: 3 }, outputTokens: { total: 5 } }, finishReason: { unified: "stop", raw: undefined } },
+    ];
+    await send(new MockLanguageModelV3({ doStream: async () => ({ stream: simulateReadableStream({ chunks: parts }) }) }));
+    expect(recordTrace).toHaveBeenCalledTimes(1);
+    expect(recordMessageEval).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: "c1", traceId: "t1", status: "success" }),
+    );
   });
 });

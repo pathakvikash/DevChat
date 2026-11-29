@@ -55,6 +55,7 @@ import { detectionAvailable } from "@/lib/providerDetect";
 import { folderGoneMessage, isAllowedFolder } from "@/lib/folders";
 import { reasoningPlan, type ProviderOptions } from "@/lib/reasoning";
 import { recordTrace, type TraceObservation } from "@/lib/observability";
+import { recordMessageEval } from "@/lib/messageEval";
 import { withFallback } from "@/lib/chat/fallbackModel";
 import { providerOptionsFor } from "@/lib/chat/providerOptions";
 import {
@@ -707,6 +708,7 @@ export async function POST(req: Request) {
                     // A stopped reply saves its open approval cards as denied, so they can't be answered later.
                     overrideParts: isAborted ? denyOpenApprovals(last?.parts ?? []) : (last?.parts ?? []),
                   }));
+                if (saved && traceObs) await recordMessageEval({ messageId: assistantMessageId, conversationId, traceId: (await traceId) ?? null, parts: last?.parts ?? [], status: traceObs.status, errorMsg: traceObs.errorMsg });
                 // A claimed message counts as delivered only if the saved reply holds its marker;
                 // a failed save releases every claim.
                 await releaseUnshown(claimedIds, saved ? (last?.parts ?? []) : []).catch((e) =>
