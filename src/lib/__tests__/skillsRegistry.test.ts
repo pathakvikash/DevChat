@@ -37,11 +37,26 @@ describe("skills registry", () => {
 
   it("gtm keeps the numbers from the source code", () => {
     const p = getSkill("gtm")!.systemPrompt;
-    expect(p).toContain("Touch 2 is due 3 days after touch 1 and touch 3 is due 7 days after touch 2");
+    expect(p).toContain("Touch 2 is due 3 days after touch 1, touch 3 is due 7 days after touch 2");
     expect(p).toContain("LinkedIn 8, email 40, WhatsApp 5, X 10, Instagram 5, web form 10");
     expect(p).toContain("fewer than 10 sent is \"too early\"");
     expect(p).toContain("25 or more sent and no replies is \"dead\"");
     expect(p).toContain("strong 0.7 or more, possible 0.4 or more");
+  });
+
+  it("gtm never builds contacts, names the channel order and role addresses, and says win rate", () => {
+    const p = getSkill("gtm")!.systemPrompt;
+    expect(p).toContain("never build one from a name");
+    expect(p).toContain("LinkedIn, email, WhatsApp, X, Instagram, web form");
+    expect(p).toContain("info@, hello@, contact@, sales@, team@, support@, enquiries@, admin@");
+    expect(p).toContain("win rate");
+    expect(p).not.toContain("pattern guess");
+  });
+
+  it("wiki-compiler asks for Agent mode and for sources to be pasted or attached", () => {
+    const p = getSkill("wiki-compiler")!.systemPrompt;
+    expect(p).toContain("switch to Agent mode");
+    expect(p).toContain("pasted or attached");
   });
 
   it("wiki-compiler reads sources with read-only tools and writes pages as artifacts", () => {

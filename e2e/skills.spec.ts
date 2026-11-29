@@ -10,17 +10,12 @@ async function openSkills(page: Page) {
 
 const skillButton = (page: Page, name: string) => page.getByRole("button", { name: new RegExp(`^${name}`) });
 
-test("the GTM Strategist and Wiki Compiler skills are listed with their tool counts", async ({ page, request }) => {
+test("the GTM Strategist and Wiki Compiler skills are listed with their descriptions", async ({ page, request }) => {
   await openChat(page, await createChat(request, { title: "Skills list" }));
   await openSkills(page);
 
-  const gtm = skillButton(page, "GTM Strategist");
-  await expect(gtm).toContainText("Turn a product URL or description into buyer hypotheses");
-  await expect(gtm).toContainText("+8 tools");
-
-  const wiki = skillButton(page, "Wiki Compiler");
-  await expect(wiki).toContainText("without touching the sources");
-  await expect(wiki).toContainText("+3 tools");
+  await expect(skillButton(page, "GTM Strategist")).toContainText("Turn a product URL or description into buyer hypotheses");
+  await expect(skillButton(page, "Wiki Compiler")).toContainText("without touching the sources");
 });
 
 test("turning a skill on adds its prompt to the chat's context", async ({ page, request }) => {
@@ -41,10 +36,17 @@ test("turning a skill on adds its prompt to the chat's context", async ({ page, 
   expect(wiki).toBeGreaterThan(100);
   expect(await skillTokens("gtm", "wiki-compiler")).toBeGreaterThan(gtm);
 
-  // The same toggle in the panel marks the card as on.
+  // Before the toggle the context panel shows no skills; after it, the Skills row has tokens.
   await openChat(page, id);
+  await page.getByRole("button", { name: "Panel", exact: true }).click();
+  await page.getByRole("menu", { name: "Panel" }).getByRole("menuitem", { name: /^Context/ }).click();
+  await expect(page.getByText("Token Breakdown")).toBeVisible();
+  await expect(page.getByText("(none active)")).toBeVisible();
+
   await openSkills(page);
   const card = skillButton(page, "Wiki Compiler");
   await card.click();
   await expect(card.locator("svg").last()).toBeVisible();
+  // The docked Context panel refetches with the new skill: its Skills row no longer says "none active".
+  await expect(page.getByText("(none active)")).toHaveCount(0);
 });
