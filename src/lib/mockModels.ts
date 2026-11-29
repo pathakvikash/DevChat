@@ -284,6 +284,18 @@ const MODELS: Record<string, { name: string; tools: boolean; turn: (o: CallOptio
       chunks: ["### Goal\nMock summary of the conversation.\n\n### Key facts\n- Deterministic summary from mock/summary.\n"],
     }),
   },
+  // The reply labeller (see labelMessageEval): answers the label JSON from the <prompt> text alone.
+  "mock/label": {
+    name: "Mock Label",
+    tools: false,
+    turn: (o) => {
+      const p = /<prompt>([\s\S]*?)<\/prompt>/.exec(lastUserText(o))?.[1] ?? "";
+      const label = p.includes("refuse-me")
+        ? { useCase: "chat", difficulty: 1, needsCodeExecution: false, refused: true }
+        : { useCase: /function|code/.test(p) ? "coding" : "chat", difficulty: /function|code/.test(p) ? 2 : 1, needsCodeExecution: false, refused: false };
+      return { chunks: [JSON.stringify(label)] };
+    },
+  },
 };
 
 function build(id: string): MockLanguageModelV3 {

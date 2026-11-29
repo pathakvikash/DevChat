@@ -4,7 +4,7 @@ import { saveUserMessage } from "@/lib/chat/saveUserMessage";
 import { safePersistAssistantMessage } from "@/lib/chat/persistAssistantMessage";
 import { denyOpenApprovals } from "@/lib/utils/messageParts";
 import { recordTrace } from "@/lib/observability";
-import { recordMessageEval } from "@/lib/messageEval";
+import { afterResponse, labelMessageEval, recordMessageEval } from "@/lib/messageEval";
 import { BRIDGE_LOCAL_PREFIXES, BRIDGE_MODEL_PREFIX, isBridgeLocalModel } from "@/lib/bridge/constants";
 
 /**
@@ -157,7 +157,9 @@ export async function saveBridgeTurn(conversationId: string, raw: unknown, userI
       outputChars: parts.reduce((n, p) => n + (p.type === "text" ? p.text.length : 0), 0),
       toolCalls: calls.map((c) => ({ toolName: c.toolName, input: c.input, output: c.output ?? c.errorText, ok: c.state !== "output-error" })),
     });
-    await recordMessageEval({ messageId: assistant.id, conversationId, traceId, parts, status: m.status });
+    if (await recordMessageEval({ messageId: assistant.id, conversationId, traceId, parts, status: m.status })) {
+      afterResponse(() => labelMessageEval(assistant.id, userId));
+    }
   }
   return { status: 200, body: { ok: true, alreadySaved: false } };
 }

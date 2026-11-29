@@ -35,7 +35,7 @@ vi.mock("@/lib/chat/saveUserMessage", () => ({ saveUserMessage: vi.fn() }));
 vi.mock("@/lib/chat/persistAssistantMessage", () => ({ safePersistAssistantMessage: vi.fn() }));
 vi.mock("@/lib/chat/autoCompress", () => ({ autoCompress: vi.fn(), canAutoCompress: vi.fn(() => false) }));
 vi.mock("@/lib/observability", () => ({ recordTrace: vi.fn().mockResolvedValue("t1") }));
-vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn() }));
+vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn(), afterResponse: vi.fn(), labelMessageEval: vi.fn() }));
 vi.mock("@/lib/folders", () => ({ isAllowedFolder: vi.fn(async () => false), folderGoneMessage: () => "" }));
 vi.mock("@/lib/cliProviders", () => ({ cliProviderForModel: vi.fn(() => undefined), dropParkedRuns: vi.fn() }));
 vi.mock("ai", async (importOriginal) => ({
@@ -46,7 +46,7 @@ vi.mock("ai", async (importOriginal) => ({
 import { prisma } from "@/lib/db";
 import { getModel } from "@/lib/models";
 import { recordTrace } from "@/lib/observability";
-import { recordMessageEval } from "@/lib/messageEval";
+import { afterResponse, labelMessageEval, recordMessageEval } from "@/lib/messageEval";
 import { safePersistAssistantMessage } from "@/lib/chat/persistAssistantMessage";
 import { simulateReadableStream } from "ai";
 const db = prisma as any;
@@ -93,6 +93,7 @@ describe("POST /api/chat: a provider that fails before streaming", () => {
 
   it("a successful reply records its eval row against the trace id", async () => {
     vi.mocked(safePersistAssistantMessage).mockResolvedValue(true as any);
+    vi.mocked(recordMessageEval).mockResolvedValue(true);
     const parts: any[] = [
       { type: "stream-start", warnings: [] },
       { type: "text-start", id: "t1" },
@@ -105,5 +106,11 @@ describe("POST /api/chat: a provider that fails before streaming", () => {
     expect(recordMessageEval).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: "c1", traceId: "t1", status: "success" }),
     );
+    // The labelling is scheduled after the response, and reads the written flag only when it runs.
+    expect(afterResponse).toHaveBeenCalledTimes(1);
+    expect(labelMessageEval).not.toHaveBeenCalled();
+    await vi.mocked(afterResponse).mock.calls[0][0]();
+    const { messageId } = vi.mocked(recordMessageEval).mock.calls[0][0];
+    expect(labelMessageEval).toHaveBeenCalledWith(messageId, "u1");
   });
 });
