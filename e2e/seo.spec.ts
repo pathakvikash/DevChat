@@ -9,10 +9,10 @@ test("the landing page is public, with one h1, a sign-in link and JSON-LD", asyn
   expect(res!.status()).toBe(200);
   expect(res!.request().redirectedFrom()).toBeNull(); // rewritten to /welcome, not redirected
   await expect(page).toHaveURL(/\/$/);
-  // The landing is in the first HTML, not streamed in behind the app skeleton.
+  // The landing is in the first HTML, and the app skeleton is never shown in front of it.
   const html = await res!.text();
-  expect(html).toMatch(/<h1[^>]*>One AI chat workspace/);
-  expect(html).not.toContain('<template id="B:0"');
+  expect(html).toMatch(/<h1[^>]*><span[^>]*>Orrery/); // the same hero as the signed-in home
+  expect(html).not.toContain('<aside class="w-64'); // welcome/loading.tsx is empty: no app skeleton is rendered
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Sign in to Orrery" })).toHaveAttribute("href", "/login");
   await expect(page.locator('link[rel="canonical"]')).toHaveCount(1);

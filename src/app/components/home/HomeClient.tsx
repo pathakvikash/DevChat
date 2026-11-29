@@ -42,7 +42,8 @@ function ScrollHint() {
   );
 }
 
-export default function HomeClient() {
+/** `children` render below the feature tour (extra sections, e.g. the signed-out page's cards). */
+export default function HomeClient({ children }: { children?: React.ReactNode }) {
   const router = useRouter();
   const { hostTools, loaded, error } = useFolders();
   const showClaude = !loaded || !!error || hostTools; // hidden only once we know it is off
@@ -153,6 +154,7 @@ export default function HomeClient() {
           <ScrollHint />
         </section>
         <HomeTour hostTools={!!showClaude} />
+        {children}
       </div>
     </SmoothScroll>
   );
