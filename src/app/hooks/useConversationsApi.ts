@@ -26,27 +26,35 @@ export async function createConversation(payload?: { title?: string; model?: str
   });
   if (!res.ok) throw new Error("Failed to create conversation");
   const conv = await res.json();
-  // The saved default model was not listed any more, so the server picked another. The chat page shows the note
-  // when it opens (a toast from here would be gone before the page changes).
-  if (conv.modelReplaced) {
-    let last: string | null = null;
-    try { last = localStorage.getItem(LAST_NOTED_MODEL_KEY); } catch {} // unreadable: nothing noted yet
-    if (shouldNoteModel(conv.modelReplaced, last)) {
-      try {
-        sessionStorage.setItem(`${MODEL_NOTE_KEY}${conv.id}`, JSON.stringify(conv.modelReplaced));
-        localStorage.setItem(LAST_NOTED_MODEL_KEY, conv.modelReplaced.to);
-      } catch {}
-    }
-  }
+  // The page shows the note when it opens (a toast from here would be gone before the page changes).
+  if (conv.modelReplaced) noteModelReplaced(conv.id, conv.modelReplaced);
   return conv;
 }
 
 export const MODEL_NOTE_KEY = "vas:modelNote:";
+export const AUTO_MODEL_KEY = "vas:autoModel:";
 export const LAST_NOTED_MODEL_KEY = "vas:lastNotedModel";
 
 /** A replaced default is always worth a note; an auto-picked model only when it is not the one this browser was last told about. */
 export function shouldNoteModel(r: { from: string | null; to: string }, lastNoted: string | null): boolean {
   return !!r.from || r.to !== lastNoted;
+}
+
+/** The server picked (or replaced) this chat's model: remember it was auto-picked, and queue the note. */
+export function noteModelReplaced(id: string, r: { from: string | null; to: string }): void {
+  try { sessionStorage.setItem(`${AUTO_MODEL_KEY}${id}`, r.to); } catch {}
+  let last: string | null = null;
+  try { last = localStorage.getItem(LAST_NOTED_MODEL_KEY); } catch {} // unreadable: nothing noted yet
+  if (!shouldNoteModel(r, last)) return;
+  try {
+    sessionStorage.setItem(`${MODEL_NOTE_KEY}${id}`, JSON.stringify(r));
+    localStorage.setItem(LAST_NOTED_MODEL_KEY, r.to);
+  } catch {}
+}
+
+/** True while this chat's model is still the one the server auto-picked (an explicit pick clears it). */
+export function isAutoModel(id: string, model: string | undefined): boolean {
+  try { return !!model && sessionStorage.getItem(`${AUTO_MODEL_KEY}${id}`) === model; } catch { return false; }
 }
 
 /** The one-time "your default model is gone" note for this chat, as text, or null. Reading it removes it. */

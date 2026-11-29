@@ -85,6 +85,7 @@ export async function POST(req: Request) {
     messages: bodyMessages,
     conversationId,
     model: bodyModel,
+    modelAuto: bodyModelAuto,
     systemPrompt: bodySystemPrompt,
     temperature: bodyTemperature,
     ragContext,
@@ -226,6 +227,8 @@ export async function POST(req: Request) {
       requestedModel: model,
       fallbackModel,
       userId,
+      // The page says the model is the auto-picked one; trusted only while it is still what the chat has saved.
+      autoPicked: bodyModelAuto === true && bodyModel === settings.model,
     });
     if (!resolution.ok) {
       releaseCliRuns();
@@ -464,12 +467,20 @@ export async function POST(req: Request) {
     });
     // Which candidate actually produced the stream: trace, cost and the saved message record this one.
     let actualModel = servedModel;
+    // The first model that replaced the auto-picked one. Each step of a tool loop starts from the primary again, so
+    // actualModel can flip back; this one does not.
+    let replacedTo: string | undefined;
     // Always wrapped: a single candidate still gets the transient-error retry.
     const streamModel = withFallback(modelConfig.model, {
             primaryId: servedModel,
             fallbacks,
             onServed: (id) => {
               actualModel = id;
+              // An auto-picked model that failed: keep the one that worked, unless the user changed it meanwhile.
+              if (conversationId && resolution.autoPicked && id !== model && !replacedTo) {
+                replacedTo = id;
+                void prisma.conversation.updateMany({ where: { id: conversationId, model }, data: { model: id } }).catch(console.error);
+              }
             },
             // Ollama rejected the prompt as bigger than num_ctx: move up a tier, as the pre-request check does.
             onContextOverflow: async (id) => {
@@ -659,7 +670,11 @@ export async function POST(req: Request) {
                 inner.merge(
                   pipeJsonRender(
                     result
-                      .toUIMessageStream({ onError: onStreamError })
+                      .toUIMessageStream({
+                        onError: onStreamError,
+                        // Tells the page which model answered, so it can note it and send that one next time.
+                        messageMetadata: ({ part }) => part.type === "finish" && replacedTo ? { modelReplaced: { from: null, to: replacedTo } } : undefined,
+                      })
                       .pipeThrough(queuedMarkerTransform(pendingMarkers)),
                   ),
                 );

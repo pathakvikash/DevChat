@@ -8,7 +8,7 @@ vi.mock("@/lib/models", () => ({ listModels: vi.fn(async () => ({ models: models
 
 import { resolveModelCandidates } from "@/lib/chat/resolveModelCandidates";
 
-const run = (requestedModel?: string, fallbackModel?: string) => resolveModelCandidates({ requestedModel, fallbackModel, userId: "u" });
+const run = (requestedModel?: string, fallbackModel?: string, autoPicked?: boolean) => resolveModelCandidates({ requestedModel, fallbackModel, userId: "u", autoPicked });
 const HAIKU_OR = "openrouter/anthropic/claude-haiku-5.5";
 
 describe("resolveModelCandidates default model", () => {
@@ -24,6 +24,29 @@ describe("resolveModelCandidates default model", () => {
     models.list = [{ id: "openai/gpt-x" }, { id: "openrouter/a/b:free", supportsTools: true }, { id: HAIKU_OR }, { id: "ollama/l" }];
     const r = await run(undefined, "openai/fb");
     expect(r.ok && r.candidateModels).toEqual(["ollama/l", HAIKU_OR, "openrouter/a/b:free", "openai/fb"]);
+  });
+
+  it("an auto-picked model keeps the named defaults as fallbacks, after it and before the conversation fallback", async () => {
+    models.list = [{ id: "openai/gpt-x" }, { id: "openrouter/a/b:free", supportsTools: true }, { id: HAIKU_OR }, { id: "ollama/l" }];
+    const r = await run("openrouter/x/y:free", "openai/fb", true);
+    // Named rungs only, and no local one: a cloud model never silently becomes a local model.
+    expect(r.ok && r.candidateModels).toEqual(["openrouter/x/y:free", HAIKU_OR, "openrouter/a/b:free", "openai/fb"]);
+    expect(r.ok && r.autoPicked).toBe(true);
+  });
+
+  it("widening an auto-picked model never adds an unknown, local or CLI model", async () => {
+    models.list = [{ id: "openai/gpt-x" }, { id: "ollama/l" }, { id: "lmstudio/q" }, { id: "claude-code/default" }];
+    const r = await run("openrouter/x/y:free", undefined, true);
+    expect(r.ok && r.candidateModels).toEqual(["openrouter/x/y:free"]);
+    expect(r.ok && r.autoPicked).toBe(false);
+  });
+
+  it("a saved default is never widened, even when the page says it was auto-picked", async () => {
+    models.list = [{ id: "openai/gpt-x" }, { id: HAIKU_OR }, { id: "ollama/l" }];
+    models.saved = "openrouter/x/y:free";
+    const r = await run("openrouter/x/y:free", "openai/fb", true);
+    expect(r.ok && r.candidateModels).toEqual(["openrouter/x/y:free", "openai/fb"]);
+    expect(r.ok && r.autoPicked).toBe(false);
   });
 
   it("a named model stays first, with the existing fallbacks only", async () => {
