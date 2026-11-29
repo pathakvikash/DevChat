@@ -172,7 +172,7 @@ export async function POST(
 
     // A finished local-bridge turn (it ran on the user's machine): strict schema, own handler.
     if (body && typeof body === "object" && "assistant" in body) {
-      const r = await saveBridgeTurn(conversationId, body);
+      const r = await saveBridgeTurn(conversationId, body, userId);
       return NextResponse.json(r.body, { status: r.status });
     }
 

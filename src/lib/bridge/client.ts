@@ -172,17 +172,53 @@ function cleanAssistantPart(p: Part): Part | null {
   }
 }
 
+/** What the page measured for a bridge turn; saveBridgeTurn records it as a trace. Nothing else (cost, errors) comes from the client. */
+export interface BridgeMetrics {
+  latencyMs: number;
+  firstTokenMs?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  status: "success" | "error" | "aborted";
+}
+
+const MAX_MS = 3_600_000;
+const MAX_TOKENS = 10_000_000;
+const within = (v: unknown, max: number): number | undefined => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? (v as number) : undefined);
+
+/** Timings and token counts of a finished bridge turn, kept inside the limits saveBridgeTurn accepts (a bad one is left out, not sent). */
+export function bridgeMetrics(
+  turn: { startedAt: number; firstTokenAt?: number },
+  finish: { message?: { metadata?: unknown }; isAbort?: boolean; isError?: boolean; isDisconnect?: boolean },
+  now: number,
+): BridgeMetrics {
+  const latencyMs = Math.min(Math.max(0, now - turn.startedAt), MAX_MS);
+  const clean = !finish.isAbort && !finish.isError && !finish.isDisconnect;
+  // Usage counts only for a turn that finished cleanly: a cut one reports a partial total.
+  const usage = (clean ? (finish.message?.metadata as { usage?: { inputTokens?: unknown; outputTokens?: unknown } } | undefined) : undefined)?.usage;
+  const first = turn.firstTokenAt === undefined ? undefined : Math.min(Math.max(0, turn.firstTokenAt - turn.startedAt), latencyMs);
+  const promptTokens = within(usage?.inputTokens, MAX_TOKENS);
+  const completionTokens = within(usage?.outputTokens, MAX_TOKENS);
+  return {
+    latencyMs,
+    ...(first !== undefined ? { firstTokenMs: first } : {}),
+    ...(promptTokens !== undefined ? { promptTokens } : {}),
+    ...(completionTokens !== undefined ? { completionTokens } : {}),
+    status: finish.isAbort ? "aborted" : finish.isError || finish.isDisconnect ? "error" : "success",
+  };
+}
+
 export interface SavePayload {
   user?: { id: string; text: string; parts: { type: "text"; text: string }[] };
   assistant: { id: string; parts: Part[]; model: string };
   continuing?: true;
+  metrics?: BridgeMetrics;
 }
 
 /**
  * The finished turn as saveBridgeTurn wants it: the newest assistant message, plus the user message before it unless
  * it was already saved. `continuing` (an approval resume) rewrites the same assistant row. Null when there is nothing to save.
  */
-export function buildSavePayload(i: { messages: { id: string; role: string; parts?: unknown[] }[]; model: string; continuing: boolean; savedUserIds: ReadonlySet<string> }): SavePayload | null {
+export function buildSavePayload(i: { messages: { id: string; role: string; parts?: unknown[] }[]; model: string; continuing: boolean; savedUserIds: ReadonlySet<string>; metrics?: BridgeMetrics }): SavePayload | null {
   const at = i.messages.length - 1;
   const assistant = i.messages[at];
   if (!assistant || assistant.role !== "assistant") return null;
@@ -192,5 +228,5 @@ export function buildSavePayload(i: { messages: { id: string; role: string; part
   const userMsg = [...i.messages.slice(0, at)].reverse().find((m) => m.role === "user");
   const textParts = userMsg ? ((userMsg.parts ?? []) as Part[]).filter((p) => p.type === "text").slice(0, 50).map((p) => ({ type: "text" as const, text: str(p.text, TEXT_MAX) ?? "" })) : [];
   const user = userMsg && !i.savedUserIds.has(userMsg.id) ? { id: userMsg.id, text: textParts.map((p) => p.text).join("\n\n").slice(0, TEXT_MAX), parts: textParts } : undefined;
-  return { ...(user ? { user } : {}), assistant: { id: assistant.id, parts, model: i.model }, ...(i.continuing ? { continuing: true as const } : {}) };
+  return { ...(user ? { user } : {}), assistant: { id: assistant.id, parts, model: i.model }, ...(i.continuing ? { continuing: true as const } : {}), ...(i.metrics ? { metrics: i.metrics } : {}) };
 }

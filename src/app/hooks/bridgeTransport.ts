@@ -1,6 +1,6 @@
 "use client";
 
-import { DefaultChatTransport, type ChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, type ChatTransport, type UIMessage, type UIMessageChunk } from "ai";
 import { BRIDGE_ORIGIN } from "@/lib/bridge/constants";
 import { BRIDGE_MODEL_PREFIX, isBridgeLocalModel } from "@/lib/bridge/constants";
 import { bridgeProblemText, blockedText, buildBridgeBody, routeLocalTurn, routeTurn, serverHostToolsMissing } from "@/lib/bridge/client";
@@ -18,7 +18,7 @@ export type RequestContext = {
 };
 
 /** A turn that went to the bridge: `useChat`'s onFinish reads it to save the turn. */
-export type BridgeTurn = { model: string; continuing: boolean };
+export type BridgeTurn = { model: string; continuing: boolean; startedAt: number; firstTokenAt?: number };
 
 /**
  * One transport for useChat that picks the server or the local bridge per send. The server path is the existing
@@ -54,6 +54,21 @@ export function createRoutingTransport(opts: {
     },
   });
 
+  // Starts a bridge turn: the page saves it later, with the timings noted here.
+  const sendToBridge = async (model: string, options: Parameters<ChatTransport<UIMessage>["sendMessages"]>[0]) => {
+    // A resume after an approval ends with the assistant message: the same row is rewritten when saved.
+    const turn: BridgeTurn = { model, continuing: options.messages.at(-1)?.role === "assistant", startedAt: Date.now() };
+    opts.onBridgeTurn(turn);
+    return (await bridge.sendMessages(options)).pipeThrough(
+      new TransformStream<UIMessageChunk, UIMessageChunk>({
+        transform(chunk, controller) {
+          if (chunk.type === "text-delta") turn.firstTokenAt ??= Date.now();
+          controller.enqueue(chunk);
+        },
+      }),
+    );
+  };
+
   return {
     async sendMessages(options) {
       const model = opts.getContext().model;
@@ -68,8 +83,7 @@ export function createRoutingTransport(opts: {
         const route = routeLocalTurn({ hasToken: true, serverHasModel, bridgeHasModel: s.models.some((m) => m.id === model), status: s.status });
         if (route.to === "blocked") throw new Error(blockedText(route, s.protocol));
         if (route.to === "server") return opts.server.sendMessages(options);
-        opts.onBridgeTurn({ model, continuing: options.messages.at(-1)?.role === "assistant" });
-        return bridge.sendMessages(options);
+        return sendToBridge(model, options);
       }
       // Anything else but a claude-code/ model goes straight to the server, as before.
       if (!model?.startsWith(BRIDGE_MODEL_PREFIX)) return opts.server.sendMessages(options);
@@ -83,9 +97,7 @@ export function createRoutingTransport(opts: {
       if (route.to === "blocked") throw new Error(bridgeProblemText(route.status, s.protocol) ?? "Could not check whether this server can run Claude Code. Reload the page and try again.");
       if (route.to === "server") return opts.server.sendMessages(options);
 
-      // A resume after an approval ends with the assistant message: the same row is rewritten when saved.
-      opts.onBridgeTurn({ model, continuing: options.messages.at(-1)?.role === "assistant" });
-      return bridge.sendMessages(options);
+      return sendToBridge(model, options);
     },
     reconnectToStream: (options) => opts.server.reconnectToStream(options),
   };

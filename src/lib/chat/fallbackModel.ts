@@ -79,8 +79,10 @@ export function withFallback(model: any, opts: FallbackOptions) {
                 }
               }
               const auth = friendlyProviderErrorMessage(msg, { servedModel: cand.id, isOllama });
-              if (!auth && !isTransientProviderError(msg)) throw err; // a 400 is the request's fault: another model won't fix it
-              if (auth) break; // the same key fails again
+              // A 400 is the request's fault: another model won't fix it. OpenRouter's "Provider returned error" is the provider's, so move on.
+              const providerFault = /provider returned error/i.test(msg);
+              if (!auth && !providerFault && !isTransientProviderError(msg)) throw err;
+              if (auth || providerFault) break; // the same key fails again; a provider error is not retried here
               if (attempt < retries - 1) await new Promise((r) => setTimeout(r, baseDelay * 2 ** attempt));
             }
           }

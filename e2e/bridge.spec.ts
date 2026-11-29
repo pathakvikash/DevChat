@@ -14,7 +14,7 @@ const CHAT_BODY = sse([
   { type: "text-delta", id: "t1", delta: "local bridge" },
   { type: "text-end", id: "t1" },
   { type: "finish-step" },
-  { type: "finish" },
+  { type: "finish", messageMetadata: { usage: { inputTokens: 12, outputTokens: 5 } } },
 ]);
 
 async function stubDeployedWithBridge(page: Page, chatBodies: unknown[] = [], extraModels: object[] = []) {
@@ -84,6 +84,10 @@ test("pair on a deployment, pick the bridge model, stream a reply, and see it sa
   const rows = await storedMessages(request, id);
   expect(rows.map((m) => m.role)).toEqual(["user", "assistant"]);
   expect(rows[0].content).toBe("hello bridge");
+
+  // The turn never passed through the server's chat route, so the save recorded its trace (no cost: the CLI bills the user).
+  const { traces } = await (await request.get("/api/observability")).json();
+  expect(traces.find((t: any) => t.conversationId === id)).toMatchObject({ model: "claude-code/sonnet", provider: "bridge", cost: null, totalTokens: 17, status: "success" });
 });
 
 test("a bridge model with the bridge offline says why instead of using another model", async ({ page, request }) => {

@@ -54,7 +54,8 @@ import { cliProviderForModel, dropParkedRuns } from "@/lib/cliProviders";
 import { detectionAvailable } from "@/lib/providerDetect";
 import { folderGoneMessage, isAllowedFolder } from "@/lib/folders";
 import { reasoningPlan, type ProviderOptions } from "@/lib/reasoning";
-import { recordTrace } from "@/lib/observability";
+import { recordTrace, type TraceObservation } from "@/lib/observability";
+import { recordMessageEval } from "@/lib/messageEval";
 import { withFallback } from "@/lib/chat/fallbackModel";
 import { providerOptionsFor } from "@/lib/chat/providerOptions";
 import {
@@ -75,11 +76,16 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   const requestStartedAt = Date.now();
   let traceRecorded = false;
+  // The trace recorded for the streamed reply (finish, abort or the outer fallback), which the eval row follows.
+  // A failure before the response exists (the catch below) has no saved reply, so it needs neither.
+  let traceObs: TraceObservation | null = null;
+  let traceId: Promise<string | null> = Promise.resolve(null);
   const userId = await requireUserId();
   const {
     messages: bodyMessages,
     conversationId,
     model: bodyModel,
+    modelAuto: bodyModelAuto,
     systemPrompt: bodySystemPrompt,
     temperature: bodyTemperature,
     ragContext,
@@ -221,6 +227,8 @@ export async function POST(req: Request) {
       requestedModel: model,
       fallbackModel,
       userId,
+      // The page says the model is the auto-picked one; trusted only while it is still what the chat has saved.
+      autoPicked: bodyModelAuto === true && bodyModel === settings.model,
     });
     if (!resolution.ok) {
       releaseCliRuns();
@@ -459,12 +467,20 @@ export async function POST(req: Request) {
     });
     // Which candidate actually produced the stream: trace, cost and the saved message record this one.
     let actualModel = servedModel;
+    // The first model that replaced the auto-picked one. Each step of a tool loop starts from the primary again, so
+    // actualModel can flip back; this one does not.
+    let replacedTo: string | undefined;
     // Always wrapped: a single candidate still gets the transient-error retry.
     const streamModel = withFallback(modelConfig.model, {
             primaryId: servedModel,
             fallbacks,
             onServed: (id) => {
               actualModel = id;
+              // An auto-picked model that failed: keep the one that worked, unless the user changed it meanwhile.
+              if (conversationId && resolution.autoPicked && id !== model && !replacedTo) {
+                replacedTo = id;
+                void prisma.conversation.updateMany({ where: { id: conversationId, model }, data: { model: id } }).catch(console.error);
+              }
             },
             // Ollama rejected the prompt as bigger than num_ctx: move up a tier, as the pre-request check does.
             onContextOverflow: async (id) => {
@@ -483,6 +499,8 @@ export async function POST(req: Request) {
     // Per-tool observations (name/input/output/latency) collected during streaming.
     const toolCallsSeen: { toolName: string; input?: any; output?: any; ok: boolean; latencyMs?: number }[] = [];
     let firstTokenAt: number | null = null;
+    // streamText swallows a provider error before the first step; kept for the trace.
+    let streamErrorMsg: string | null = null;
     // Queued messages delivered between steps, and their markers for the reply stream.
     const injected: QueuedInjection[] = [];
     const claimedIds: string[] = [];
@@ -572,6 +590,9 @@ export async function POST(req: Request) {
           });
         }
       },
+      onError: ({ error }) => {
+        streamErrorMsg ??= (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      },
       onFinish: (event) => {
         if (!conversationId) return;
         capturedFinishEvent = event;
@@ -591,9 +612,9 @@ export async function POST(req: Request) {
           const finishReason = (ev.finishReason as string) || (ev.finishReason === undefined ? "unknown" : String(ev.finishReason));
           let status: "success" | "error" | "aborted" | "truncated" = "success";
           if (finishReason === "abort") status = "aborted";
-          else if (finishReason === "error") status = "error";
+          else if (finishReason === "error" || streamErrorMsg) status = "error";
           else if (text.trim().length < 40 && stepCount > 1) status = "truncated";
-          recordTrace({
+          const obs: TraceObservation = {
             conversationId,
             userId,
             model: actualModel,
@@ -607,7 +628,10 @@ export async function POST(req: Request) {
             inputChars: inputChars(),
             outputChars: text.length,
             toolCalls: toolCallsSeen,
-          });
+            errorMsg: streamErrorMsg,
+          };
+          traceObs = obs;
+          traceId = recordTrace(obs);
         }
       },
     });
@@ -646,7 +670,11 @@ export async function POST(req: Request) {
                 inner.merge(
                   pipeJsonRender(
                     result
-                      .toUIMessageStream({ onError: onStreamError })
+                      .toUIMessageStream({
+                        onError: onStreamError,
+                        // Tells the page which model answered, so it can note it and send that one next time.
+                        messageMetadata: ({ part }) => part.type === "finish" && replacedTo ? { modelReplaced: { from: null, to: replacedTo } } : undefined,
+                      })
                       .pipeThrough(queuedMarkerTransform(pendingMarkers)),
                   ),
                 );
@@ -660,6 +688,26 @@ export async function POST(req: Request) {
               // any auto-compress, so the client's refresh sees the new compressedAt.
               onFinish: async ({ messages: finishedMessages, isAborted }) => {
                 if (!conversationId) return;
+                if (!traceRecorded) {
+                  traceRecorded = true;
+                  const obs: TraceObservation = {
+                    conversationId,
+                    userId,
+                    model: actualModel,
+                    promptTokens: 0,
+                    completionTokens: 0,
+                    latencyMs: Date.now() - requestStartedAt,
+                    firstTokenMs: firstTokenAt ? firstTokenAt - requestStartedAt : null,
+                    finishReason: isAborted ? "abort" : "error",
+                    status: isAborted ? "aborted" : "error",
+                    errorMsg: streamErrorMsg ?? "Stream ended before any step finished",
+                    inputChars: inputChars(),
+                    outputChars: partialText.length,
+                    toolCalls: toolCallsSeen,
+                  };
+                  traceObs = obs;
+                  traceId = recordTrace(obs);
+                }
                 const last = finishedMessages[finishedMessages.length - 1];
                 // Stopped before anything streamed: there is no reply to save.
                 const nothingToSave = isAborted && !last?.parts.some((p) => p.type !== "step-start");
@@ -681,6 +729,8 @@ export async function POST(req: Request) {
                 await releaseUnshown(claimedIds, saved ? (last?.parts ?? []) : []).catch((e) =>
                   console.error("[queue] releasing unshown messages failed:", e),
                 );
+                // After the queue release so it never delays it; still awaited, or serverless could cut it off.
+                if (saved && traceObs) await recordMessageEval({ messageId: assistantMessageId, conversationId, traceId: (await traceId) ?? null, parts: last?.parts ?? [], status: traceObs.status, errorMsg: traceObs.errorMsg });
                 if (saved && canAutoCompress(event, isAborted)) {
                   const window = modelConfig ? contextWindowFor(servedModel, modelConfig, contextLength) : null;
                   await autoCompress(
@@ -709,7 +759,7 @@ export async function POST(req: Request) {
         () => {
           if (!traceRecorded) {
             traceRecorded = true;
-            recordTrace({
+            const obs: TraceObservation = {
               conversationId,
               userId,
               model: actualModel,
@@ -723,7 +773,9 @@ export async function POST(req: Request) {
               inputChars: inputChars(),
               outputChars: partialText.length,
               toolCalls: toolCallsSeen,
-            });
+            };
+            traceObs = obs;
+            traceId = recordTrace(obs);
           }
         },
         { once: true },
@@ -765,7 +817,7 @@ export async function POST(req: Request) {
         status: "error",
         errorMsg: msg,
         inputChars: inputChars(),
-      }).catch(() => {});
+      });
     }
     return new Response(
       JSON.stringify({ error: msg }),

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { AUTO_MODEL_KEY } from "@/app/hooks/useConversationsApi";
 import { buildMessagesFromConversation } from "@/lib/utils/conversation";
 import type { Conversation } from "@/app/components/conversation/types";
 
@@ -125,18 +126,22 @@ export function useConversationData(
         setSelectedKbId(settings.kbId || "");
       }
       if (conversation) {
+        if (settings.model && settings.model !== conversation.model) {
+          try { sessionStorage.removeItem(`${AUTO_MODEL_KEY}${conversationId}`); } catch {} // an explicit pick is never auto
+        }
         setConversation({ ...conversation, ...settings });
       }
       // The dialog has already saved; the split view re-reads the pane's model and folder.
       window.dispatchEvent(new Event("vas:pane-info-changed"));
     },
-    [conversation, setConversation, setSelectedKbId],
+    [conversation, conversationId, setConversation, setSelectedKbId],
   );
 
   const handleModelChange = useCallback(
     async (modelId: string) => {
       if (!conversation) return;
       setConversation({ ...conversation, model: modelId });
+      try { sessionStorage.removeItem(`${AUTO_MODEL_KEY}${conversationId}`); } catch {} // an explicit pick is never auto
       try {
         const res = await fetch(`/api/conversations/${conversationId}`, {
           method: "PATCH",

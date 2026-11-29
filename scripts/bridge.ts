@@ -356,6 +356,7 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
     result.pipeUIMessageStreamToResponse(res, {
       headers: cors,
       onError: (e) => (e instanceof Error ? e.message : String(e)),
+      messageMetadata: ({ part }) => (part.type === "finish" ? { usage: part.totalUsage } : undefined),
     });
   }
 
@@ -366,7 +367,7 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
     const modelMessages = await convertToModelMessages(messages as never);
     if (res.destroyed) return;
     const result = streamText({ model, system, messages: modelMessages, maxRetries: 0, abortSignal: abort.signal });
-    result.pipeUIMessageStreamToResponse(res, { headers: cors, onError: (e) => (e instanceof Error ? e.message : String(e)) });
+    result.pipeUIMessageStreamToResponse(res, { headers: cors, onError: (e) => (e instanceof Error ? e.message : String(e)), messageMetadata: ({ part }) => (part.type === "finish" ? { usage: part.totalUsage } : undefined), });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse) {

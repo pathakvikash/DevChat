@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pickDefaultModel, PREFERRED_MODEL_ID, rankDefaultModels } from "@/lib/defaultModel";
-import { createConversation, MODEL_NOTE_KEY, shouldNoteModel, takeModelNote } from "@/app/hooks/useConversationsApi";
+import { AUTO_MODEL_KEY, createConversation, isAutoModel, MODEL_NOTE_KEY, noteModelReplaced, shouldNoteModel, takeModelNote } from "@/app/hooks/useConversationsApi";
 
 const m = (id: string, disabledReason?: string) => ({ id, disabledReason });
 const OPENROUTER_HAIKU = "openrouter/anthropic/claude-haiku-5.5";
@@ -110,5 +110,38 @@ describe("createConversation model note", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ id: "c9", modelReplaced: { from: null, to: "a/x" } }) })));
     await createConversation();
     expect(session.get(`${MODEL_NOTE_KEY}c9`)).toContain("a/x");
+  });
+});
+
+describe("auto-picked model marker", () => {
+  const stub = (lastNoted: string | null) => {
+    const session = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: () => lastNoted, setItem: vi.fn() });
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => session.set(k, v), removeItem: (k: string) => session.delete(k) });
+    return session;
+  };
+
+  it("createConversation marks the model even when the note is skipped as already shown", async () => {
+    const session = stub("a/x");
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ id: "c9", modelReplaced: { from: null, to: "a/x" } }) })));
+    await createConversation();
+    expect(session.get(`${AUTO_MODEL_KEY}c9`)).toBe("a/x");
+    expect(session.has(`${MODEL_NOTE_KEY}c9`)).toBe(false);
+    expect(isAutoModel("c9", "a/x")).toBe(true);
+    expect(isAutoModel("c9", "a/y")).toBe(false);
+  });
+
+  it("noteModelReplaced moves the marker to the model that answered", () => {
+    const session = stub(null);
+    noteModelReplaced("c1", { from: null, to: "a/x" });
+    noteModelReplaced("c1", { from: null, to: "b/y" });
+    expect(isAutoModel("c1", "b/y")).toBe(true);
+    expect(isAutoModel("c1", "a/x")).toBe(false);
+    expect(session.has(`${MODEL_NOTE_KEY}c1`)).toBe(true);
+  });
+
+  it("is false when sessionStorage throws", () => {
+    vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); } });
+    expect(isAutoModel("c1", "a/x")).toBe(false);
   });
 });

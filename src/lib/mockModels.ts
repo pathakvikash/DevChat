@@ -12,6 +12,8 @@ interface Turn {
   /** Unique per turn, so a second approval card in the same chat has its own call id. */
   toolCallId?: string;
   delayMs?: number;
+  /** doStream throws this, as a provider that fails before streaming. */
+  fail?: string;
 }
 
 const usage = (n: number) => ({
@@ -114,6 +116,7 @@ function flowgenTurn(o: CallOptions): Turn {
 
 const MODELS: Record<string, { name: string; tools: boolean; turn: (o: CallOptions) => Turn }> = {
   "mock/echo": { name: "Mock Echo", tools: true, turn: echo },
+  "mock/fail": { name: "Mock Fail", tools: true, turn: () => ({ fail: "Provider returned error" }) },
   "mock/slow": {
     name: "Mock Slow",
     tools: true,
@@ -290,6 +293,7 @@ function build(id: string): MockLanguageModelV3 {
     modelId: id,
     doStream: async (options) => {
       const t = turn(options);
+      if (t.fail) throw new Error(t.fail);
       const parts: StreamPart[] = [{ type: "stream-start", warnings: [] }];
       if (t.tool) {
         parts.push({ type: "tool-call", toolCallId: t.toolCallId ?? "mock-call-1", toolName: t.tool.name, input: JSON.stringify(t.tool.input) });

@@ -5,15 +5,19 @@ const h = vi.hoisted(() => ({
   requireUserId: vi.fn(),
   rows: new Map<string, any>(),
   conversation: { findUnique: vi.fn(), update: vi.fn() },
+  messageEval: { findUnique: vi.fn(async (): Promise<unknown> => null) },
 }));
 vi.mock("@/lib/auth", () => ({
   requireUserId: h.requireUserId,
   UnauthorizedError: class UnauthorizedError extends Error {},
 }));
+vi.mock("@/lib/observability", () => ({ recordTrace: vi.fn(async () => "trace-1") }));
+vi.mock("@/lib/messageEval", () => ({ recordMessageEval: vi.fn(async () => {}) }));
 // An in-memory message table: ids are unique, like the real primary key.
 vi.mock("@/lib/db", () => ({
   prisma: {
     conversation: h.conversation,
+    messageEval: h.messageEval,
     message: {
       findMany: vi.fn(async ({ where }: any) => where.id.in.map((i: string) => h.rows.get(i)).filter(Boolean)),
       findFirst: vi.fn(async ({ where }: any) => {
@@ -37,6 +41,8 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { prisma } from "@/lib/db";
+import { recordTrace } from "@/lib/observability";
+import { recordMessageEval } from "@/lib/messageEval";
 import { UnauthorizedError } from "@/lib/auth";
 import { POST } from "@/app/api/conversations/[id]/messages/route";
 
@@ -192,5 +198,60 @@ describe("POST /api/conversations/[id]/messages (local model bridge turn)", () =
     const tool = { type: "dynamic-tool", toolName: "Read", toolCallId: "t", state: "output-available" };
     expect((await post(local("claude-code/sonnet", [tool]))).status).toBe(200);
     for (const m of ["openai/gpt-4o", "llama3", "ollama", "xollama/x"]) expect((await post(turn({ assistant: { id: `a-${m}`, model: m, parts: [text("x")] } }))).status).toBe(400);
+  });
+});
+
+describe("POST /api/conversations/[id]/messages (bridge turn metrics)", () => {
+  const metrics = { latencyMs: 900, firstTokenMs: 200, promptTokens: 12, completionTokens: 5, status: "success" };
+  const tool = { type: "dynamic-tool", toolName: "Bash", toolCallId: "t1", state: "output-error", input: { command: "ls" }, errorText: "boom" };
+
+  it("writes a bridge trace for the session user, then the eval row", async () => {
+    const res = await post(turn({ metrics, assistant: { id: "a-1", model: "claude-code/sonnet", parts: [{ type: "step-start" }, text("hello"), tool] } }));
+    expect(res.status).toBe(200);
+    expect(recordTrace).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(recordTrace).mock.calls[0][0]).toMatchObject({
+      conversationId: "c1", userId: "user-1", provider: "bridge", model: "claude-code/sonnet",
+      promptTokens: 12, completionTokens: 5, latencyMs: 900, firstTokenMs: 200, steps: 1, finishReason: "stop", status: "success",
+      inputChars: 2, outputChars: 5, toolCalls: [{ toolName: "Bash", ok: false }],
+    });
+    expect(recordMessageEval).toHaveBeenCalledWith(expect.objectContaining({ messageId: "a-1", traceId: "trace-1", status: "success" }));
+  });
+
+  it.each([
+    ["a negative value", { ...metrics, latencyMs: -1 }],
+    ["more than an hour", { ...metrics, latencyMs: 3_600_001 }],
+    ["first token after the end", { ...metrics, firstTokenMs: 901 }],
+    ["an extra key", { ...metrics, errorMsg: "client text" }],
+    ["a cost", { ...metrics, cost: 0.5 }],
+    ["a provider", { ...metrics, provider: "openai" }],
+  ])("saves the turn but records no trace with %s", async (_n, m) => {
+    expect((await post(turn({ metrics: m }))).status).toBe(200);
+    expect(h.rows.has("a-1")).toBe(true);
+    expect(recordTrace).not.toHaveBeenCalled();
+    expect(recordMessageEval).not.toHaveBeenCalled();
+  });
+
+  it("a continuing retry with the same timings adds no second trace; new timings do", async () => {
+    await post(turn({ metrics }));
+    expect(recordTrace).toHaveBeenCalledTimes(1);
+    const resume = (m: object) => post({ assistant: { id: "a-1", model: "claude-code/sonnet", parts: [text("hello"), text(" more")] }, continuing: true, metrics: m });
+    h.messageEval.findUnique.mockResolvedValue({ trace: { latencyMs: 900, firstTokenMs: 200 } });
+    expect((await resume(metrics)).status).toBe(200);
+    expect(recordTrace).toHaveBeenCalledTimes(1);
+    expect((await resume({ ...metrics, latencyMs: 1200 })).status).toBe(200);
+    expect(recordTrace).toHaveBeenCalledTimes(2);
+  });
+
+  it("a retry of the same turn adds no second trace", async () => {
+    await post(turn({ metrics }));
+    const res = await post(turn({ metrics }));
+    expect(await res.json()).toEqual({ ok: true, alreadySaved: true });
+    expect(recordTrace).toHaveBeenCalledTimes(1);
+  });
+
+  it("without metrics there is no trace", async () => {
+    await post(turn());
+    expect(recordTrace).not.toHaveBeenCalled();
+    expect(recordMessageEval).not.toHaveBeenCalled();
   });
 });

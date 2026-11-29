@@ -143,6 +143,7 @@ model Message {
   createdAt      DateTime     @default(now())
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   feedback       Feedback?
+  eval           MessageEval?
 
   @@index([conversationId])
   @@index([conversationId, createdAt])
@@ -152,6 +153,7 @@ model Feedback {
   id        String   @id @default(cuid())
   messageId String   @unique
   rating    Int      // 1 = thumbs up (good), -1 = thumbs down (bad)
+  comment   String?  // the user's note, max 1000 chars, untrusted text
   createdAt DateTime @default(now())
   message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
 }
@@ -313,12 +315,37 @@ model Trace {
   createdAt      DateTime        @default(now())
   user           User?           @relation(fields: [userId], references: [id], onDelete: Cascade)
   toolCalls      TraceToolCall[]
+  evals          MessageEval[]
 
   @@index([createdAt])
   @@index([model])
   @@index([status])
   @@index([conversationId])
   @@index([userId])
+}
+
+// One row per assistant message. Step 1 fills what needs no model; useCase, difficulty,
+// needsCodeExecution, correctnessScore and labelModel come from the classifier later.
+model MessageEval {
+  id                 String   @id @default(cuid())
+  messageId          String   @unique
+  promptMessageId    String? // the user message it answers (plain id, no FK)
+  traceId            String?
+  useCase            String?
+  difficulty         Int? // 1-5
+  needsCodeExecution Boolean?
+  usedCodeExecution  Boolean  @default(false)
+  choice             String? // answered | used_tools | asked_question | refused | delegated
+  issueType          String? // none | tool_error | timeout | wrong_answer | refusal | hallucination | truncated | provider_error
+  correctnessScore   Float? // 0-1
+  completed          Boolean  @default(false)
+  labelModel         String? // model that wrote the classifier labels
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  message            Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  trace              Trace?   @relation(fields: [traceId], references: [id], onDelete: SetNull)
+
+  @@index([traceId])
 }
 
 // One row per tool invocation within a trace (for per-tool latency/cost drill-down).

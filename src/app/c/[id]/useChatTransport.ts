@@ -9,8 +9,9 @@ import { parseDataArtifact } from "@/lib/generativeUi/data";
 import { shouldAutoContinue, waitsForApproval, type AnyPart } from "@/lib/utils/messageParts";
 import type { ChatMode } from "@/lib/chat/modes";
 import type { AgentPane } from "@/lib/chat/agentMessages";
-import { buildSavePayload } from "@/lib/bridge/client";
+import { bridgeMetrics, buildSavePayload } from "@/lib/bridge/client";
 import { createSaveQueue, SaveHttpError } from "@/lib/bridge/saveQueue";
+import { isAutoModel } from "@/app/hooks/useConversationsApi";
 import { createRoutingTransport, type BridgeTurn } from "@/app/hooks/bridgeTransport";
 
 /** Python tracebacks and our sandbox's own failures both start this way. */
@@ -55,6 +56,7 @@ export interface ChatFinish {
   message?: UIMessage;
   messages?: UIMessage[];
   isAbort?: boolean;
+  isDisconnect?: boolean;
   isError?: boolean;
   /** The turn ran on the local bridge (the page saved it itself): server-only follow-ups like suggestions are skipped. */
   viaBridge?: boolean;
@@ -149,6 +151,7 @@ export function useChatTransport(opts: ChatTransportOptions) {
             messages,
             trigger,
             messageId,
+            modelAuto: isAutoModel(id, body?.model),
           },
         }),
       }),
@@ -196,7 +199,7 @@ export function useChatTransport(opts: ChatTransportOptions) {
       const turn = bridgeTurnRef.current;
       if (!turn) return false;
       bridgeTurnRef.current = null;
-      const payload = buildSavePayload({ messages: finish.messages ?? [], model: turn.model, continuing: turn.continuing, savedUserIds });
+      const payload = buildSavePayload({ messages: finish.messages ?? [], model: turn.model, continuing: turn.continuing, savedUserIds, metrics: bridgeMetrics(turn, finish, Date.now()) });
       if (payload) {
         setBridgeSaveDropped(false);
         void saveQueue.push({ conversationId, payload });
