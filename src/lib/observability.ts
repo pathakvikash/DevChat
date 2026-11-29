@@ -49,6 +49,7 @@ export interface TraceObservation {
   conversationId?: string | null;
   userId?: string | null;
   model: string;
+  provider?: string;
   promptTokens: number;
   completionTokens: number;
   latencyMs: number;
@@ -83,21 +84,23 @@ function truncate(value: unknown, max = 2000): unknown {
   return str.length > max ? str.slice(0, max) + "…" : str;
 }
 
-export async function recordTrace(obs: TraceObservation): Promise<void> {
+// Returns the new trace's id, or null when no trace was written (temporary chat, failure).
+export async function recordTrace(obs: TraceObservation): Promise<string | null> {
   try {
     if (obs.conversationId) {
       // Temporary chats leave no trace, and a chat deleted mid-stream has nothing to attach one to.
       const chat = await prisma.conversation.findUnique({ where: { id: obs.conversationId }, select: { temporary: true } });
-      if (!chat || chat.temporary) return;
+      if (!chat || chat.temporary) return null;
     }
     const totalTokens = obs.promptTokens + obs.completionTokens;
-    const cost = estimateCost(obs.model, obs.promptTokens, obs.completionTokens);
+    // A bridge run is billed by the user's own CLI subscription, so no estimate.
+    const cost = obs.provider === "bridge" ? null : estimateCost(obs.model, obs.promptTokens, obs.completionTokens);
     const trace = await prisma.trace.create({
       data: {
         conversationId: obs.conversationId ?? null,
         userId: obs.userId ?? null,
         model: obs.model,
-        provider: deriveProvider(obs.model),
+        provider: obs.provider ?? deriveProvider(obs.model),
         promptTokens: obs.promptTokens,
         completionTokens: obs.completionTokens,
         totalTokens,
@@ -107,7 +110,7 @@ export async function recordTrace(obs: TraceObservation): Promise<void> {
         steps: obs.steps ?? null,
         finishReason: obs.finishReason ?? null,
         status: obs.status,
-        errorMsg: obs.errorMsg ?? null,
+        errorMsg: obs.errorMsg?.slice(0, 500) ?? null,
         inputChars: obs.inputChars ?? null,
         outputChars: obs.outputChars ?? null,
       },
@@ -125,7 +128,9 @@ export async function recordTrace(obs: TraceObservation): Promise<void> {
         })),
       });
     }
+    return trace.id;
   } catch (e) {
     console.error("[observability] failed to record trace:", e);
+    return null;
   }
 }

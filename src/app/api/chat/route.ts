@@ -54,7 +54,7 @@ import { cliProviderForModel, dropParkedRuns } from "@/lib/cliProviders";
 import { detectionAvailable } from "@/lib/providerDetect";
 import { folderGoneMessage, isAllowedFolder } from "@/lib/folders";
 import { reasoningPlan, type ProviderOptions } from "@/lib/reasoning";
-import { recordTrace } from "@/lib/observability";
+import { recordTrace, type TraceObservation } from "@/lib/observability";
 import { withFallback } from "@/lib/chat/fallbackModel";
 import { providerOptionsFor } from "@/lib/chat/providerOptions";
 import {
@@ -75,6 +75,9 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   const requestStartedAt = Date.now();
   let traceRecorded = false;
+  // The recorded trace, for the fallback trace and the eval row.
+  let traceObs: TraceObservation | null = null;
+  let traceId: Promise<string | null> = Promise.resolve(null);
   const userId = await requireUserId();
   const {
     messages: bodyMessages,
@@ -483,6 +486,8 @@ export async function POST(req: Request) {
     // Per-tool observations (name/input/output/latency) collected during streaming.
     const toolCallsSeen: { toolName: string; input?: any; output?: any; ok: boolean; latencyMs?: number }[] = [];
     let firstTokenAt: number | null = null;
+    // streamText swallows a provider error before the first step; kept for the trace.
+    let streamErrorMsg: string | null = null;
     // Queued messages delivered between steps, and their markers for the reply stream.
     const injected: QueuedInjection[] = [];
     const claimedIds: string[] = [];
@@ -572,6 +577,9 @@ export async function POST(req: Request) {
           });
         }
       },
+      onError: ({ error }) => {
+        streamErrorMsg ??= (error instanceof Error ? error.message : String(error)).slice(0, 500);
+      },
       onFinish: (event) => {
         if (!conversationId) return;
         capturedFinishEvent = event;
@@ -591,9 +599,9 @@ export async function POST(req: Request) {
           const finishReason = (ev.finishReason as string) || (ev.finishReason === undefined ? "unknown" : String(ev.finishReason));
           let status: "success" | "error" | "aborted" | "truncated" = "success";
           if (finishReason === "abort") status = "aborted";
-          else if (finishReason === "error") status = "error";
+          else if (finishReason === "error" || streamErrorMsg) status = "error";
           else if (text.trim().length < 40 && stepCount > 1) status = "truncated";
-          recordTrace({
+          const obs: TraceObservation = {
             conversationId,
             userId,
             model: actualModel,
@@ -607,7 +615,10 @@ export async function POST(req: Request) {
             inputChars: inputChars(),
             outputChars: text.length,
             toolCalls: toolCallsSeen,
-          });
+            errorMsg: streamErrorMsg,
+          };
+          traceObs = obs;
+          traceId = recordTrace(obs);
         }
       },
     });
@@ -660,6 +671,26 @@ export async function POST(req: Request) {
               // any auto-compress, so the client's refresh sees the new compressedAt.
               onFinish: async ({ messages: finishedMessages, isAborted }) => {
                 if (!conversationId) return;
+                if (!traceRecorded) {
+                  traceRecorded = true;
+                  const obs: TraceObservation = {
+                    conversationId,
+                    userId,
+                    model: actualModel,
+                    promptTokens: 0,
+                    completionTokens: 0,
+                    latencyMs: Date.now() - requestStartedAt,
+                    firstTokenMs: firstTokenAt ? firstTokenAt - requestStartedAt : null,
+                    finishReason: isAborted ? "abort" : "error",
+                    status: isAborted ? "aborted" : "error",
+                    errorMsg: streamErrorMsg ?? "Stream ended before any step finished",
+                    inputChars: inputChars(),
+                    outputChars: partialText.length,
+                    toolCalls: toolCallsSeen,
+                  };
+                  traceObs = obs;
+                  traceId = recordTrace(obs);
+                }
                 const last = finishedMessages[finishedMessages.length - 1];
                 // Stopped before anything streamed: there is no reply to save.
                 const nothingToSave = isAborted && !last?.parts.some((p) => p.type !== "step-start");
@@ -709,7 +740,7 @@ export async function POST(req: Request) {
         () => {
           if (!traceRecorded) {
             traceRecorded = true;
-            recordTrace({
+            const obs: TraceObservation = {
               conversationId,
               userId,
               model: actualModel,
@@ -723,7 +754,9 @@ export async function POST(req: Request) {
               inputChars: inputChars(),
               outputChars: partialText.length,
               toolCalls: toolCallsSeen,
-            });
+            };
+            traceObs = obs;
+            traceId = recordTrace(obs);
           }
         },
         { once: true },
@@ -755,7 +788,7 @@ export async function POST(req: Request) {
     const msg = error instanceof Error ? error.message : "Failed to process chat request";
     if (!traceRecorded) {
       traceRecorded = true;
-      recordTrace({
+      const obs: TraceObservation = {
         conversationId,
         userId,
         model: model || bodyModel || "unknown",
@@ -765,7 +798,9 @@ export async function POST(req: Request) {
         status: "error",
         errorMsg: msg,
         inputChars: inputChars(),
-      }).catch(() => {});
+      };
+      traceObs = obs;
+      traceId = recordTrace(obs);
     }
     return new Response(
       JSON.stringify({ error: msg }),

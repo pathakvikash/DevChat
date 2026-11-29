@@ -39,4 +39,20 @@ describe("recordTrace", () => {
     await recordTrace(obs);
     expect(db.trace.create).toHaveBeenCalledTimes(1);
   });
+
+  it("returns the trace id, and null when nothing was written", async () => {
+    expect(await recordTrace(obs)).toBe("t1");
+    db.conversation.findUnique.mockResolvedValue({ temporary: true });
+    expect(await recordTrace({ ...obs, conversationId: "c1" })).toBeNull();
+  });
+
+  it("has no cost for a bridge trace, and keeps the given provider", async () => {
+    await recordTrace({ ...obs, model: "claude-code/sonnet", provider: "bridge" });
+    expect(db.trace.create.mock.calls[0][0].data).toMatchObject({ cost: null, provider: "bridge" });
+  });
+
+  it("caps the error message at 500 characters", async () => {
+    await recordTrace({ ...obs, status: "error", errorMsg: "x".repeat(900) });
+    expect(db.trace.create.mock.calls[0][0].data.errorMsg).toHaveLength(500);
+  });
 });
