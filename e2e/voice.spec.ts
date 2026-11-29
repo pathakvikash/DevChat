@@ -1,0 +1,172 @@
+import { test, expect, type Page } from "./fixtures";
+import { createChat, messages, openChat, regenerateButtons, send, storedMessages } from "./helpers";
+
+/** Fakes the three browser speech APIs. Nothing here touches a real microphone or speaker. */
+function installFakes() {
+  const w = window as any;
+  w.__spoken = [];
+  w.__cancels = 0;
+  w.__recStarts = 0;
+  class FakeRecognition {
+    onresult: ((e: unknown) => void) | null = null;
+    onerror: ((e: unknown) => void) | null = null;
+    onend: (() => void) | null = null;
+    continuous = false;
+    interimResults = false;
+    lang = "";
+    start() {
+      w.__recStarts++;
+      w.__rec = this;
+    }
+    stop() {}
+    abort() {}
+  }
+  w.SpeechRecognition = FakeRecognition;
+  w.webkitSpeechRecognition = FakeRecognition;
+  const result = (text: string) => ({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: text, confidence: 1 } }] });
+  /** A dictation phrase: the recognizer stays on. */
+  w.__final = (text: string) => w.__rec.onresult?.(result(text));
+  /** A talk phrase: one result, then the recognizer ends by itself. */
+  w.__say = (text: string) => {
+    const r = w.__rec;
+    r.onresult?.(result(text));
+    r.onend?.();
+  };
+
+  class FakeUtterance {
+    onstart: (() => void) | null = null;
+    onend: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onboundary: (() => void) | null = null;
+    volume = 1;
+    lang = "";
+    voice: unknown = null;
+    constructor(public text: string) {}
+  }
+  w.SpeechSynthesisUtterance = FakeUtterance;
+  // Utterances play one after another, 400 ms each.
+  let timers: number[] = [];
+  let free = 0;
+  Object.defineProperty(window, "speechSynthesis", {
+    configurable: true,
+    value: {
+      getVoices: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+      speak(u: FakeUtterance) {
+        if (u.text.trim()) w.__spoken.push(u.text);
+        const now = Date.now();
+        const start = Math.max(now, free);
+        free = start + 400;
+        timers.push(window.setTimeout(() => u.onstart?.(), start - now + 5), window.setTimeout(() => u.onend?.(), free - now + 5));
+      },
+      cancel() {
+        w.__cancels++;
+        timers.forEach(clearTimeout);
+        timers = [];
+        free = 0;
+      },
+    },
+  });
+  navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error("no microphone in this test"));
+}
+
+const spoken = (page: Page) => page.evaluate(() => ((window as any).__spoken as string[]).join(" | "));
+const recStarts = (page: Page) => page.evaluate(() => (window as any).__recStarts as number);
+const panel = (page: Page) => page.getByRole("region", { name: "Voice conversation" });
+const confirmEach = async (page: Page) => {
+  const options = page.getByRole("button", { name: "Mode options" }).first();
+  await options.click();
+  await page.getByLabel("Confirm each change").first().check();
+  await options.click();
+};
+
+test("dictation fills the composer, a blocked mic shows a toast, and no speech API hides both buttons", async ({ page, request, browser }) => {
+  await page.addInitScript(installFakes);
+  await openChat(page, await createChat(request, { title: "Voice dictation" }));
+  const mic = page.getByRole("button", { name: "Voice dictation" });
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await page.evaluate(() => (window as any).__final("hello from the mic"));
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("hello from the mic");
+
+  await page.evaluate(() => (window as any).__rec.onerror({ error: "not-allowed" }));
+  await expect(page.getByText("Microphone blocked. Allow it in site settings")).toBeVisible();
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+
+  // A browser with no SpeechRecognition at all.
+  const bare = await browser.newContext({ storageState: await page.context().storageState() });
+  const bpage = await bare.newPage();
+  await bpage.addInitScript(() => {
+    for (const k of ["SpeechRecognition", "webkitSpeechRecognition"]) Object.defineProperty(window, k, { value: undefined, configurable: true });
+  });
+  await openChat(bpage, await createChat(request, { title: "No voice" }));
+  await expect(bpage.getByRole("button", { name: "Voice dictation" })).toHaveCount(0);
+  await expect(bpage.getByRole("button", { name: "Talk mode" })).toHaveCount(0);
+  await bare.close();
+});
+
+test("Talk mode in Ask: your words are sent, the reply is spoken, listening resumes, Esc closes", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  const id = await createChat(request, { title: "Talk echo" });
+  await openChat(page, id);
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page)).toHaveAttribute("data-phase", "listening");
+  await expect.poll(() => recStarts(page)).toBe(1);
+  await expect(page.getByText("Your browser's speech service turns your voice into text")).toBeVisible();
+
+  await page.evaluate(() => (window as any).__say("hello"));
+  await expect(panel(page)).toHaveAttribute("data-phase", "speaking");
+  await expect.poll(() => spoken(page)).toContain("You said: hello");
+  await expect(panel(page)).toHaveAttribute("data-phase", "listening");
+  await expect.poll(() => recStarts(page)).toBe(2);
+
+  const stored = await storedMessages(request, id);
+  expect(stored.find((m) => m.role === "user")?.content).toBe("hello");
+  await expect(messages(page).first()).toContainText("hello");
+
+  const cancels = await page.evaluate(() => (window as any).__cancels as number);
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__cancels as number)).toBeGreaterThan(cancels);
+  await expect(page.getByRole("button", { name: "Talk mode" })).toBeFocused();
+});
+
+test("Talk mode with reduced motion: the orb does not animate", async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(installFakes);
+  await openChat(page, await createChat(request, { title: "Talk calm" }));
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect(panel(page)).toBeVisible();
+  const names = await page.locator(".talk-orb").evaluateAll((els) => els.map((e) => getComputedStyle(e).animationName));
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.every((n) => n === "none")).toBe(true);
+  await expect(panel(page)).toContainText("Listening");
+});
+
+test("Talk mode in Agent: an approval card pauses the mic, Allow carries on", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  const id = await createChat(request, { title: "Talk approval", model: "mock/write" });
+  await openChat(page, id);
+  await confirmEach(page);
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect.poll(() => recStarts(page)).toBe(1);
+
+  await page.evaluate(() => (window as any).__say("make a note for me"));
+  const card = page.getByRole("group", { name: /Needs your OK/ });
+  await expect(card).toBeVisible();
+  await expect(panel(page)).toHaveAttribute("data-phase", "waiting");
+  await expect.poll(() => spoken(page)).toContain("Needs your OK");
+  // The mic stays off while the card waits: a spoken message would settle it as denied.
+  await page.waitForTimeout(1200);
+  await expect(panel(page)).toHaveAttribute("data-phase", "waiting");
+  expect(await recStarts(page)).toBe(1);
+
+  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(regenerateButtons(page)).toHaveCount(1);
+  await expect.poll(() => spoken(page)).toContain("Mock write reply");
+  await expect(panel(page)).toHaveAttribute("data-phase", "listening");
+  await expect.poll(() => recStarts(page)).toBe(2);
+});
