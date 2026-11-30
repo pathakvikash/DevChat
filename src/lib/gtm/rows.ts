@@ -1,4 +1,5 @@
 /** Table rows (plain column values plus a status) to the domain types the rules read. */
+import { normaliseCountry, normaliseDomain } from "./discovery";
 import type { Campaign, Channel, Company, OutreachEvent, Person, ReplyInsight } from "./types";
 
 /** One row of a prospect table: column values by name, plus the row's workflow status. */
@@ -16,7 +17,7 @@ const CHANNELS: ReadonlySet<string> = new Set<Channel>([
 
 /** Columns: company, domain, companyCountry, industry, employees, roleEmail, webFormUrl, companyWhatsapp. */
 export function rowToCompany(r: RowItem): Company {
-  const domain = str(r, "domain").toLowerCase();
+  const domain = normaliseDomain(str(r, "domain"));
   const employees = Number(r["employees"]);
   const whatsapp = opt(r, "companyWhatsapp");
   const x = opt(r, "companyX");
@@ -25,7 +26,7 @@ export function rowToCompany(r: RowItem): Company {
     id: `co-${domain || str(r, "id")}`,
     name: str(r, "company") || domain,
     domain,
-    country: (str(r, "companyCountry") || str(r, "country")).toUpperCase(),
+    country: normaliseCountry(str(r, "companyCountry") || str(r, "country")) ?? "",
     employees: Number.isFinite(employees) && employees > 0 ? employees : 1,
     industry: str(r, "industry") || "Unknown",
     socials: {
@@ -51,7 +52,8 @@ export function rowToPerson(r: RowItem): Person {
     lastName: str(r, "lastName"),
     title: str(r, "title") || "Unknown",
     company,
-    country: (str(r, "country") || company.country).toUpperCase(),
+    // An unrecognised country stays empty (fails closed in `screen`); only a blank one inherits the company's.
+    country: str(r, "country") ? (normaliseCountry(str(r, "country")) ?? "") : company.country,
     ...(opt(r, "linkedinUrl") ? { linkedinUrl: opt(r, "linkedinUrl")! } : {}),
     ...(opt(r, "email") ? { email: opt(r, "email")! } : {}),
     ...(opt(r, "phone") ? { phone: opt(r, "phone")! } : {}),
@@ -63,25 +65,41 @@ export function rowToPerson(r: RowItem): Person {
   };
 }
 
+/** Most touches a row may claim: a typo of 9999 must not become thousands of events. */
+const MAX_TOUCHES = 10;
+const LATEST_YEAR = 2100;
+
+/** A stored send time that is a real date, not in a nonsense year; else null. */
+function sendTime(v: string): Date | null {
+  const d = new Date(v);
+  return Number.isFinite(d.getTime()) && d.getUTCFullYear() <= LATEST_YEAR && d.getUTCFullYear() >= 2000 ? d : null;
+}
+
 /**
  * Rows to the slice of a campaign the follow-up rules read. `touch` sends are all dated at
  * `lastSentAt`, because only the latest send time is stored; the rules read the count and the last.
- * Suppressed rows are left out, so they can never come back as due.
+ * Suppressed rows are left out, so they can never come back as due, and so are rows with no id
+ * (they would merge into one person) or with a send time that is not a real date: `dropped` says why.
+ * Suppression from a list is the caller's: `dueFollowUps` knows nothing of it.
  */
-export function campaignFromRows(rows: RowItem[], now: Date): Campaign {
+export function campaignFromRows(rows: RowItem[], now: Date): Campaign & { dropped: { id: string; reason: string }[] } {
   const people: Person[] = [];
   const events: OutreachEvent[] = [];
   const replies: ReplyInsight[] = [];
   const meetings: Campaign["meetings"] = [];
+  const dropped: { id: string; reason: string }[] = [];
 
   for (const r of rows) {
     if (r.status === "suppressed") continue;
+    const id = str(r, "id");
+    if (!id) { dropped.push({ id: "", reason: "no_id" }); continue; }
+    const lastSentAt = str(r, "lastSentAt");
+    if (lastSentAt && !sendTime(lastSentAt)) { dropped.push({ id, reason: "bad_last_sent_at" }); continue; }
     const person = rowToPerson(r);
     people.push(person);
 
     const channel: Channel = CHANNELS.has(str(r, "channel")) ? (str(r, "channel") as Channel) : "email";
-    const lastSentAt = str(r, "lastSentAt");
-    const touches = Math.max(Number(r["touch"]) || 0, lastSentAt ? 1 : 0);
+    const touches = Math.min(Math.max(Number(r["touch"]) || 0, lastSentAt ? 1 : 0), MAX_TOUCHES);
     if (lastSentAt) {
       for (let t = 1; t <= touches; t++) {
         events.push({
@@ -116,5 +134,6 @@ export function campaignFromRows(rows: RowItem[], now: Date): Campaign {
     replies,
     meetings,
     drafts: [],
+    dropped,
   };
 }

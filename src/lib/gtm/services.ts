@@ -1,4 +1,5 @@
 /** Pure, auditable, identical across runs. Compliance, suppression, routing and scoring are code. */
+import { normaliseCountry, normaliseDomain } from "./discovery";
 import { directChannels } from "./identifiers";
 import type {
   Channel,
@@ -31,8 +32,29 @@ export const GDPR_COUNTRIES = new Set([
 // Suppression
 
 const lc = (s: string) => s.trim().toLowerCase();
-/** LinkedIn URLs are compared without a trailing slash. */
-const normUrl = (s: string) => lc(s).replace(/\/+$/, "");
+
+/** LinkedIn URLs compare without scheme, www or country prefix, query, fragment or trailing slash. */
+const normLinkedIn = (s: string): string =>
+  lc(s).replace(/^https?:\/\//, "").replace(/^([a-z]{2,3}\.)?linkedin\.com/, "linkedin.com").replace(/[?#].*$/, "").replace(/\/+$/, "");
+const isLinkedInRef = (s: string) => /^(https?:\/\/)?([a-z]{2,3}\.)?linkedin\.com\//i.test(s.trim());
+
+/** "eu.acme.com" -> ["eu.acme.com", "acme.com"]: a block on a company covers its subdomains. */
+function domainChain(domain: string): string[] {
+  const d = normaliseDomain(domain);
+  if (!d) return [];
+  const parts = d.split(".");
+  return parts.slice(0, Math.max(1, parts.length - 1)).map((_, i) => parts.slice(i).join("."));
+}
+const emailDomain = (email: string) => email.split("@")[1] ?? "";
+
+/** One free-text token as the key it is stored under, or "" when it is nothing usable. */
+function tokenKey(raw: string): string {
+  const t = raw.trim().replace(/^<|>$/g, "").replace(/^mailto:/i, "").replace(/[.,;>]+$/, "").replace(/^@/, "");
+  if (!t) return "";
+  if (isLinkedInRef(t)) return normLinkedIn(t);
+  if (t.includes("@")) return lc(t);
+  return normaliseDomain(t) || lc(t);
+}
 
 /**
  * Lower-cased emails, domains and LinkedIn URLs from free text, plus rows already marked
@@ -40,29 +62,31 @@ const normUrl = (s: string) => lc(s).replace(/\/+$/, "");
  */
 export function suppressionSet(
   lines: string,
-  rows: { email?: string; domain?: string; status: string }[],
+  rows: { email?: string; domain?: string; linkedinUrl?: string; status: string }[],
 ): Set<string> {
   const set = new Set<string>();
   for (const token of lines.split(/[\s,;]+/)) {
-    const t = normUrl(token).replace(/^@/, "");
-    if (t) set.add(t);
+    const k = tokenKey(token);
+    if (k) set.add(k);
   }
   for (const r of rows) {
-    if (r.status !== "suppressed" && r.status !== "replied") continue;
+    const status = lc(r.status);
+    if (status !== "suppressed" && status !== "replied") continue;
     if (r.email) set.add(lc(r.email));
-    if (r.domain) set.add(lc(r.domain));
+    if (r.domain) set.add(normaliseDomain(r.domain) || lc(r.domain));
+    if (r.linkedinUrl) set.add(normLinkedIn(r.linkedinUrl));
   }
   return set;
 }
 
-/** Matches the person's email, that email's domain, the company domain or the LinkedIn URL. */
+/** Matches the person's or the company's role email, its domain and parents, the company domain and parents, or the LinkedIn URL. */
 export function isSuppressed(p: Person, s: Set<string>): boolean {
-  if (p.email) {
-    const email = lc(p.email);
-    if (s.has(email) || s.has(email.split("@")[1] ?? "")) return true;
+  for (const email of [p.email, p.company.roleEmail]) {
+    if (!email) continue;
+    if (s.has(lc(email)) || domainChain(emailDomain(email)).some((d) => s.has(d))) return true;
   }
-  if (p.company.domain && s.has(lc(p.company.domain))) return true;
-  return !!p.linkedinUrl && s.has(normUrl(p.linkedinUrl));
+  if (p.company.domain && domainChain(p.company.domain).some((d) => s.has(d))) return true;
+  return !!p.linkedinUrl && s.has(normLinkedIn(p.linkedinUrl));
 }
 
 // Compliance gate. Never a model: which rule stopped a message must be showable later.
@@ -103,7 +127,9 @@ export function screen(person: Person, channel: Channel, ctx: ComplianceContext)
   }
 
   // GDPR: a scraped record gives no lawful basis, so social channels are refused.
-  if (GDPR_COUNTRIES.has(person.country)) {
+  // A missing or unrecognised country fails closed: the rule cannot be shown not to apply.
+  const country = normaliseCountry(person.country) ?? "";
+  if (!country || GDPR_COUNTRIES.has(country)) {
     if (channel === "email") {
       // Role addresses land in either column, so both spellings have to be checked.
       const roleish = (v?: string) => !!v && ROLE_EMAIL.test(v);

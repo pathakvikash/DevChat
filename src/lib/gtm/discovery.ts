@@ -26,8 +26,10 @@ const COUNTRY_ALIASES: Record<string, string> = {
 /** Null, not a default, for unrecognised input: a fallback would launder foreign records. */
 export function normaliseCountry(v: unknown): string | null {
   const s = String(v ?? "").trim();
-  if (/^[A-Za-z]{2}$/.test(s)) return s.toUpperCase();
-  return COUNTRY_ALIASES[s.toLowerCase()] ?? null;
+  // Aliases first: "UK" is not an ISO code, "GB" is.
+  const alias = COUNTRY_ALIASES[s.toLowerCase()];
+  if (alias) return alias;
+  return /^[A-Za-z]{2}$/.test(s) ? s.toUpperCase() : null;
 }
 
 const clean = (v: unknown): string => String(v ?? "").replace(/\s+/g, " ").trim();

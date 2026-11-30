@@ -30,7 +30,7 @@ export function privateKindsOf(type: string, config: Record<string, unknown>): P
 /** The table a Save card writes to. */
 const writesTable = (n: FlowNode): string => (n.type === "table" ? String(n.config.tableId ?? "") : "");
 /** Cards that read rows from a table: they are readers of its private kinds. Only Save to table writes to one. */
-export const TABLE_READERS = ["table", "pickRows", "sheetSync"];
+export const TABLE_READERS = ["table", "pickRows", "sheetSync", "gtmRules"];
 export const readsTable = (n: FlowNode): string => (TABLE_READERS.includes(n.type) ? String(n.config.tableId ?? "") : "");
 
 /** The private kinds the cards before `id` read, directly or from a table (`tableKinds`: what each table holds). */
@@ -76,6 +76,16 @@ export const webAfter = (graph: WorkflowGraph, id: string, kinds: PrivateKind[])
   const reaches = mcpOnly ? reachesOpenWeb : reachesWeb;
   return graph.nodes.filter((m) => m.id !== id && reaches(m.type, m.config) && ancestorsOf(graph, m.id).has(id));
 };
+
+/**
+ * Whether the text a card posts to a chat may come from outside the user's own words: a card before it reaches the web
+ * or MCP, reads chats, or is a table reader (a table card counts even with no table picked yet).
+ */
+export const chatTextTainted = (graph: WorkflowGraph, id: string): boolean =>
+  [...ancestorsOf(graph, id)].some((a) => {
+    const m = graph.nodes.find((x) => x.id === a);
+    return !!m && (reachesWeb(m.type, m.config) || readsChats(m.type, m.config) || TABLE_READERS.includes(m.type));
+  });
 
 /** The refusal for a card that reads a private table with a web card after it. */
 export const privateTableMessage = (table: string, kinds: PrivateKind[], web: FlowNode): string =>

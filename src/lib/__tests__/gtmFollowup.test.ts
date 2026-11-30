@@ -152,7 +152,7 @@ describe("campaignFromRows", () => {
   });
 
   it("fills safe defaults for a sparse row, so the rules never throw", () => {
-    const c = campaignFromRows([{ status: "new" }], new Date(at(0)));
+    const c = campaignFromRows([{ status: "new", id: "p1" }], new Date(at(0)));
     const p = c.people[0]!;
     expect(p.company.socials).toEqual({});
     expect(p.handles).toEqual({});

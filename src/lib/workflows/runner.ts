@@ -4,11 +4,10 @@ import { cliProviderForModel } from "@/lib/cliProviders";
 import { resolveAgentModel, resolveMcpTools } from "./cards/agent";
 import { ownedEnabledServer } from "./cards/mcpTool";
 import { canUseHostTools, HOST_TOOLS_REFUSED } from "@/lib/hostAccess";
-import { CATALOG, DEFAULT_MAX_ITEMS, MAX_ITEMS_LIMIT, OUTPUT_CAP_BYTES, parseConfig, reachesOpenWeb } from "./catalog";
+import { CATALOG, DEFAULT_MAX_ITEMS, MAX_ITEMS_LIMIT, OUTPUT_CAP_BYTES, parseConfig } from "./catalog";
 import { connectionState } from "@/lib/google/sheets";
-import { parseKinds, joinKinds, kindsBefore, planKinds, privateTableMessage, readsTable, TABLE_READERS, webAfter, type PrivateKind } from "./privacy";
+import { chatTextTainted, parseKinds, joinKinds, kindsBefore, planKinds, privateTableMessage, readsTable, TABLE_READERS, webAfter, type PrivateKind } from "./privacy";
 import {
-  ancestorsOf,
   checkGraph,
   parseGraph,
   topoOrder,
@@ -362,12 +361,7 @@ export async function advanceRun(runId: string, deps: RunnerDeps = defaultDeps):
         }
       }
       // Pure graph walk: web or table text upstream taints the chat this card posts to (untrustedGate.ts).
-      const webText =
-        node.type === "chatMessage" &&
-        [...ancestorsOf(graph, node.id)].some((a) => {
-          const m = graph.nodes.find((x) => x.id === a);
-          return !!m && (reachesOpenWeb(m.type, m.config) || !!readsTable(m));
-        });
+      const webText = node.type === "chatMessage" && chatTextTainted(graph, node.id);
       // A card cut off mid-way keeps the items it finished.
       const resume = have?.partial;
       nodes[node.id] = { status: "running", startedAt: new Date().toISOString(), ...(resume ? { partial: resume } : {}) };
