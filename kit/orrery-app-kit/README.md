@@ -20,8 +20,8 @@ The contract is `docs/design/apps-integration.md`. Env vars: `ORRERY_APP_SECRET`
 import { defineManifest } from "@/orrery/manifest";
 export const GET = () => Response.json(defineManifest({
   manifestVersion: 1, id: "statmesh", name: "StatMesh",
-  baseUrl: "https://statmesh.vercel.app", description: "...", goodFor: "Run statistics on a dataset.",
-  mcp: { url: "https://statmesh.vercel.app/api/mcp" }, auth: "orrery-jwt",
+  baseUrl: "https://statmesh-ten.vercel.app", description: "...", goodFor: "Run statistics on a dataset.",
+  mcp: { url: "https://statmesh-ten.vercel.app/api/mcp" }, auth: "orrery-jwt",
   sso: { path: "/sso" }, capabilities: ["table"], deepLinks: { home: "/" }, permission: "read",
 }));
 
