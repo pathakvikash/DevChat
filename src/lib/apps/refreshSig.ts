@@ -19,6 +19,12 @@ export function verifyRefreshSig(artifactId: string, app: string, refresh: unkno
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** A composer suggestion's `fill` ({ tool, args }) as the suggest route got it from the app, bound to the user. The
+ *  `suggest:` prefix can never be an artifact id (cuid), so a fill signature never passes as a refresh one, or back. */
+export const fillSig = (userId: string, appId: string, fill: { tool: string; args: unknown }) => refreshSig(`suggest:${userId}`, appId, { tool: fill.tool, args: fill.args });
+export const verifyFillSig = (userId: string, appId: string, fill: { tool: string; args: unknown }, sig: unknown) =>
+  verifyRefreshSig(`suggest:${userId}`, appId, { tool: fill.tool, args: fill.args }, sig);
+
 /** Model- or code-written JSON content must not carry the keys Orrery adds to a saved app result. */
 export function stripRefreshKeys(content: string): string {
   try {

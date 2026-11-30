@@ -3,7 +3,7 @@
 import type { ChatMode } from "@/app/components/conversation/types";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useToast } from "./Toast";
-import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText } from "lucide-react";
+import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText, MessageSquareText } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
 import QuoteCards from "./QuoteCards";
@@ -24,6 +24,8 @@ import {
 import { useVoiceDictation } from "@/lib/useVoiceDictation";
 import type { QuoteCard } from "@/lib/utils/quoteReply";
 import { findMentionQuery, formatSize, matchMentionFiles } from "@/lib/utils/fileMentions";
+import { useApps } from "@/app/hooks/useApps";
+import AppSuggestPopover, { suggestLabel } from "./AppSuggestPopover";
 
 /** Max composer height before it starts scrolling. */
 const MAX_INPUT_HEIGHT = 200;
@@ -214,11 +216,20 @@ export default function ChatInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dictateQuoteId, quotes]);
 
+  // Prompts from apps that declare `suggest`. While the popover is open the slash and @ menus stay closed.
+  const suggestApps = useApps().apps.filter((a) => a.suggest);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  function closeSuggest(refocus: boolean) {
+    setSuggestOpen(false);
+    if (refocus) textareaRef.current?.focus();
+  }
+
   const cmdQuery = activeCommandQuery(input);
   const cmdMatches: SlashCommand[] = cmdQuery !== null ? matchCommands(cmdQuery) : [];
   const [cmdIndex, setCmdIndex] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState<string | null>(null);
   const showCommands =
+    !suggestOpen &&
     cmdQuery !== null &&
     cmdQuery !== cmdDismissed &&
     cmdMatches.length > 0;
@@ -233,7 +244,7 @@ export default function ChatInput({
   const mentionKey = mentionQuery ? `${mentionQuery.start}:${mentionQuery.query}` : null;
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const showMentions = mentionQuery !== null && mentionKey !== mentionDismissed && !showCommands;
+  const showMentions = !suggestOpen && mentionQuery !== null && mentionKey !== mentionDismissed && !showCommands;
   // The list belongs to one chat and folder. It is fetched when the picker first opens, and again after a failure.
   const listKey = `${conversationId}|${workingFolder ?? ""}`;
   const [folderList, setFolderList] = useState<{ key: string; status: "ready" | "error"; files: { path: string; size: number }[] } | null>(null);
@@ -272,6 +283,18 @@ export default function ChatInput({
     setMentions((prev) => (prev.includes(path) ? prev : [...prev, path]));
     caretAfterPick.current = pos;
     textareaRef.current?.focus();
+  }
+
+  /** A prompt from an app goes in at the caret (replacing a selection). It is only inserted, never sent. */
+  function insertSuggestion(text: string) {
+    const el = textareaRef.current;
+    const start = el ? el.selectionStart : input.length;
+    const end = el ? el.selectionEnd : start;
+    setInput(input.slice(0, start) + text + input.slice(end));
+    setCaret(start + text.length);
+    caretAfterPick.current = start + text.length;
+    closeSuggest(false);
+    focusTextarea();
   }
 
   const applyCommand = useCallback(
@@ -513,6 +536,13 @@ export default function ChatInput({
           </div>
         )}
 
+        {/* Outside the form (its inputs must never submit it); the 0-height anchor sits on the form's top edge. */}
+        {suggestOpen && suggestApps.length > 0 && (
+          <div className="relative">
+            <AppSuggestPopover apps={suggestApps} label={suggestLabel(suggestApps)} onInsert={insertSuggestion} onClose={closeSuggest} />
+          </div>
+        )}
+
         <form
           onSubmit={onSubmit}
           onDragEnter={handleDragEnter}
@@ -606,6 +636,7 @@ export default function ChatInput({
                 setInput(e.target.value);
                 setCaret(e.target.selectionStart);
                 setMentionIndex(0);
+                setSuggestOpen(false);
               }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               placeholder={
@@ -814,6 +845,20 @@ export default function ChatInput({
             )}
             </AnimatePresence>
           </div>
+
+          {suggestApps.length > 0 && (
+            <button
+              type="button"
+              data-suggest-trigger
+              onClick={() => setSuggestOpen((o) => !o)}
+              aria-expanded={suggestOpen}
+              title={`${suggestLabel(suggestApps)} from your apps`}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)]"
+            >
+              <MessageSquareText size={14} aria-hidden />
+              {suggestLabel(suggestApps)}
+            </button>
+          )}
 
           <input
             ref={fileInputRef}

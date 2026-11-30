@@ -24,8 +24,37 @@ export const manifestSchema = z.object({
   capabilities: z.array(z.enum(RESULT_TYPES)).default([]),
   deepLinks: z.record(z.string(), z.string().startsWith("/")).default({}),
   permission: z.enum(["read", "actions"]),
+  /** Composer suggestions: a read-only tool Orrery calls with `{ query, limit }` (see "Composer suggestions" in the contract). */
+  suggest: z
+    .object({
+      tool: z.string().min(1).max(128),
+      label: z.string().trim().min(1).max(24).regex(/^[^\u0000-\u001f\u007f<>]+$/, "plain text only"),
+      minChars: z.number().int().min(0).max(10).default(0),
+    })
+    .optional(),
 });
 export type AppManifest = z.infer<typeof manifestSchema>;
+export type AppSuggest = NonNullable<AppManifest["suggest"]>;
+
+export const SUGGEST_INSERT_MAX_BYTES = 16 * 1024;
+const fits = (max: number) => (s: string) => Buffer.byteLength(s) <= max;
+const suggestionSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    title: z.string().min(1).max(120),
+    subtitle: z.string().max(200).optional(),
+    variables: z.array(z.string().regex(/^[A-Za-z0-9_ -]{1,64}$/)).max(10).optional(),
+    insert: z.string().refine(fits(SUGGEST_INSERT_MAX_BYTES), "insert is over 16 KB").optional(),
+    fill: z.object({ tool: z.string().min(1).max(128), args: z.record(z.string(), z.unknown()).default({}) }).strict().optional(),
+  })
+  .strict()
+  .refine((i) => (i.insert === undefined) !== (i.fill === undefined), "exactly one of insert or fill");
+export type Suggestion = z.infer<typeof suggestionSchema>;
+
+/** What a `suggest` tool returns as structuredContent. Strict: an unknown key or a broken cap rejects the whole reply. */
+export const suggestionsSchema = z
+  .object({ orrery: z.literal(1), type: z.literal("suggestions"), items: z.array(suggestionSchema).max(50) })
+  .strict();
 
 export interface AppTool {
   name: string;
@@ -54,6 +83,8 @@ export interface AppRecord {
   status: "ok" | "unreachable";
   tools: AppTool[];
   toolsCachedAt?: string;
+  /** Kept only when the tool is one of the app's cached read-only tools (checked at register and refresh). */
+  suggest?: AppSuggest;
 }
 
 /** Optional on table, timeseries and ohlc: Orrery re-runs `tool` (one of the same app's read-only tools) to refresh the result. */

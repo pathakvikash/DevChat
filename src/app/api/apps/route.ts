@@ -21,6 +21,8 @@ export async function GET(req: NextRequest) {
         // Deep-link names with their param names only (never the path templates), so the client can validate an AppLink.
         deepLinks: Object.fromEntries(Object.entries(a.deepLinks ?? {}).map(([k, tpl]) => [k, deepLinkParams(tpl)])),
         status: a.status,
+        // The composer shows its Prompts button only for these (label from the manifest).
+        ...(a.suggest ? { suggest: { label: a.suggest.label } } : {}),
         // Owner view: the review state and the tool list the Settings page shows (names and schemas, never the secret).
         ...(owner ? { approved: a.approved, tools: a.tools ?? [] } : {}),
       }));
