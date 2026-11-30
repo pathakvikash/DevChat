@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Download, GitFork, Keyboard, MoreHorizontal, MessageSquareDashed, PanelLeft, PanelLeftClose, Settings2, ShieldCheck } from "lucide-react";
+import { AlertCircle, Download, GitFork, Keyboard, MoreHorizontal, MessageSquareDashed, PanelLeft, Settings2, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useState, useRef, useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { useSidebar } from "@/app/contexts/SidebarContext";
@@ -102,15 +102,18 @@ export default function ConversationHeader({
               <button onClick={toggle} className="focus-ring md:hidden flex size-8 shrink-0 items-center justify-center glass-button rounded-[var(--glass-radius-md)]" title="Toggle sidebar" aria-label="Toggle sidebar">
                 <PanelLeft size={16} aria-hidden />
               </button>
-              <button
-                onClick={toggleCollapsed}
-                className="focus-ring hidden md:flex size-8 shrink-0 items-center justify-center glass-button rounded-[var(--glass-radius-md)]"
-                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-                aria-expanded={!collapsed}
-              >
-                {collapsed ? <PanelLeft size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
-              </button>
+              {/* Only while collapsed: the open sidebar has its own collapse button right beside this one. */}
+              {collapsed && (
+                <button
+                  onClick={toggleCollapsed}
+                  className="focus-ring hidden md:flex size-8 shrink-0 items-center justify-center glass-button rounded-[var(--glass-radius-md)]"
+                  title="Expand sidebar"
+                  aria-label="Expand sidebar"
+                  aria-expanded={false}
+                >
+                  <PanelLeft size={16} aria-hidden />
+                </button>
+              )}
             </>
           )}
           {/* min-w-0 or the title refuses to truncate and squeezes the actions. */}
