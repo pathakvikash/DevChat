@@ -7,7 +7,8 @@ import { useToast } from "./Toast";
 import { useVoiceDictation } from "@/lib/useVoiceDictation";
 import { RATE_MAX, RATE_MIN, useSpeechOutput } from "@/lib/useSpeechOutput";
 import { isIOS, useMicLevel } from "@/lib/useMicLevel";
-import { awaitingUser, CUE_ERROR, pendingWork, takeSpeakable, talkPhase, turnCue, type TalkPhase } from "@/lib/talk";
+import { parseVoiceKey, voiceKey, TTS_VOICES, type TtsProvider } from "@/lib/tts";
+import { awaitingUser, BARGE_MS, CUE_ERROR, shouldBargeIn, pendingWork, takeSpeakable, talkPhase, turnCue, type TalkPhase } from "@/lib/talk";
 
 interface Props {
   messages: Array<{ id: string; role: string; parts: unknown[] }>;
@@ -33,7 +34,8 @@ const PHASE: Record<TalkPhase, { label: string; Icon: typeof Mic }> = {
 };
 
 const NOTICE_KEY = "orrery:talk-notice-seen";
-const NOTICE = "Your browser's speech service turns your voice into text; Orrery stores only the text.";
+const NOTICE = "Your browser's speech service turns your voice into text; Orrery stores only the text."
+const NEURAL_NOTICE = "Replies are voiced with your OpenAI or Google key. The microphone stays on while a reply plays so you can interrupt.";
 /** After a round with nothing heard, wait this long before listening again; the third empty round pauses the mic. */
 const BACKOFF = [300, 1000, 3000];
 const NO_SPACE = "input, textarea, select, button, a, [role=button], [role=menuitem], [role=option], [contenteditable]:not([contenteditable=false])";
@@ -67,7 +69,19 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
       return true;
     }
   });
-  const speech = useSpeechOutput();
+  // Neural voices are optional: only providers the server lists get a group, and nothing is spoken through one until picked.
+  const [providers, setProviders] = useState<TtsProvider[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetch("/api/tts")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => live && setProviders(Array.isArray(j?.providers) ? j.providers : []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const speech = useSpeechOutput({ providers, onNotice: (m) => toast(m, "error") });
   const recLevel = useRef(0);
   const emptyRounds = useRef(0);
   const me = useRef(Symbol("talk"));
@@ -192,7 +206,8 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
   }, [refused, phase, isListening, start, stop]);
 
   // The blue level: the real mic (not on iOS, where recognition keeps it) or recognition events.
-  const mic = useMicLevel(phase === "listening" && !isIOS() && !refused);
+  // While a neural voice speaks the mic stays open too, to hear the user talk over it.
+  const mic = useMicLevel((phase === "listening" || (phase === "speaking" && speech.neuralActive)) && !isIOS() && !refused);
   const talking = phase === "listening" || phase === "speaking";
   useEffect(() => {
     const el = panelRef.current;
@@ -212,6 +227,25 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [phase, talking, reduceMotion, mic, speech.level]);
+
+  // Barge-in: talking over a neural reply stops it. Runs only while a neural buffer is really playing; after a fallback to
+  // the browser voice (which cannot be metered) only Space/click interrupt.
+  useEffect(() => {
+    if (refused || phase !== "speaking" || !speech.neuralActive || isIOS()) return;
+    let raf = 0;
+    let since = 0;
+    const tick = (now: number) => {
+      if (shouldBargeIn(mic.current, speech.level.current, Infinity)) since ||= now;
+      else since = 0;
+      if (since && shouldBargeIn(mic.current, speech.level.current, now - since)) {
+        live.current.interrupt();
+        return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [refused, phase, speech.neuralActive, speech.level, mic]);
 
   /** Silence this reply for good, so what has not been read yet is not read later. */
   function silence() {
@@ -264,8 +298,11 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
   const label = phase === "paused" && idlePause ? "Mic paused. Tap to talk." : PHASE[phase].label;
   const btn =
     "inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-[var(--foreground)] glass-button focus-ring";
-  // A saved voice that is no longer installed falls back to the best one, so the select always shows a real option.
-  const voice = speech.voices.some((v) => v.name === speech.voiceName) ? speech.voiceName : (speech.voices[0]?.name ?? "");
+  // A saved voice that is no longer installed (or whose key is gone) falls back to the best browser voice.
+  const saved = parseVoiceKey(speech.voiceName);
+  const savedOk = saved.kind === "browser" ? speech.voices.some((v) => v.name === saved.name) : !!providers?.includes(saved.kind);
+  const voice = savedOk ? voiceKey(saved.kind, saved.name) : speech.voices[0] ? voiceKey("browser", speech.voices[0].name) : "";
+  const neuralGroups = (providers ?? []).map((p) => ({ p, label: p === "openai" ? "OpenAI" : "Google" }));
 
   return (
     <div
@@ -296,6 +333,7 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
               {phase === "listening" ? interim : ""}
             </p>
             {notice && <p className="mt-1 text-xs text-zinc-400">{NOTICE}</p>}
+            {speech.neural && <p className="mt-1 text-xs text-zinc-400">{NEURAL_NOTICE}</p>}
           </div>
           <button type="button" onClick={onClose} className={btn} aria-label="Close voice conversation" aria-keyshortcuts="Escape">
             <X size={14} aria-hidden /> Close <kbd className="text-[10px] opacity-70">Esc</kbd>
@@ -321,17 +359,28 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
               <Square size={14} aria-hidden /> Stop reply
             </button>
           )}
-          {speech.voices.length > 0 && (
+          {(speech.voices.length > 0 || neuralGroups.length > 0) && (
             <select
               aria-label="Voice"
               value={voice}
               onChange={(e) => speech.setVoiceName(e.target.value)}
               className="h-8 max-w-[10rem] rounded-full bg-[var(--glass-bg-input)] px-2 text-xs text-[var(--foreground)] focus-ring"
             >
-              {speech.voices.map((v) => (
-                <option key={v.name} value={v.name}>
-                  {v.name}
-                </option>
+              <optgroup label="Browser">
+                {speech.voices.map((v) => (
+                  <option key={v.name} value={voiceKey("browser", v.name)}>
+                    {v.name}
+                  </option>
+                ))}
+              </optgroup>
+              {neuralGroups.map(({ p, label }) => (
+                <optgroup key={p} label={label}>
+                  {TTS_VOICES[p].map((n) => (
+                    <option key={n} value={voiceKey(p, n)}>
+                      {n}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           )}

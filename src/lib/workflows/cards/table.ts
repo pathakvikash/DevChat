@@ -17,10 +17,12 @@ export const tableCard: CardImpl = {
     const keyField = String(config.keyField || "url");
     const columns = ((config.fields as { column: string; value: string }[] | undefined) ?? []).filter((f) => f.column.trim());
     const empty = new Set<string>();
+    // The day at save time (UTC yyyy-mm-dd, as the daily caps compare it): a run paused overnight must not stamp yesterday.
+    const today = new Date().toISOString().slice(0, 10);
 
     const inputs: RowInput[] = listed.value.map((raw, i) => {
       const item: Record<string, unknown> = isObject(raw) ? raw : { value: raw };
-      const ic = { ...tctx, item: raw, index: i + 1 };
+      const ic = { ...tctx, run: { ...tctx.run, today }, item: raw, index: i + 1 };
       let data: Record<string, unknown>;
       if (columns.length > 0) {
         data = {};
@@ -34,7 +36,9 @@ export const tableCard: CardImpl = {
         const fromRow = "_rowId" in item;
         data = Object.fromEntries(Object.entries(item).filter(([k, v]) => isScalar(v) && k !== "_rowId" && !(fromRow && k === "status")));
       }
-      const rawKey = item[keyField] ?? data[keyField];
+      // A key column the card maps is the key: an item's own field of that name (a stray `id` from a web page) must not win over it.
+      const mapped = columns.some((f) => f.column.trim() === keyField);
+      const rawKey = mapped ? data[keyField] : (item[keyField] ?? data[keyField]);
       const key = rawKey === undefined || rawKey === null ? "" : normalizeKey(rawKey);
       const status = renderText(String(config.status ?? ""), ic).text.trim();
       return { key: key || null, data, status: status || (action === "upsert" ? DEFAULT_STATUS : "") };

@@ -12,6 +12,7 @@ vi.mock("@/lib/mcp/client", () => ({
   callServerTool: vi.fn(),
 }));
 
+import { buildAgentMessagePart } from "@/lib/chat/agentMessages";
 import { storedTaint, hasExternalText } from "@/lib/chat/untrustedGate";
 import { askAfterExternalText, buildTools, messageAgentTool, resolveActiveToolIds, runAgentTool } from "@/lib/chat/buildTools";
 
@@ -95,9 +96,16 @@ describe("more external text and stored taint", () => {
     msgFirst.mockResolvedValue({ id: "m" });
     expect(await storedTaint("c1")).toBe(true);
     const arg = msgFirst.mock.calls[0][0];
-    expect(arg.where).toMatchObject({ conversationId: "c1", role: "assistant" });
+    expect(arg.where).toMatchObject({ conversationId: "c1" });
     expect(arg.select).toEqual({ id: true });
-    const marks = arg.where.OR.map((o: any) => o.parts.contains).join("\n");
+    const [assistant, workflow] = arg.where.OR;
+    expect(assistant).toMatchObject({ role: "assistant" });
+    // A user-role workflow message taints only with the flag (a message without it has no such substring).
+    expect(workflow).toEqual({ role: "user", parts: { contains: '"webText":true' } });
+    const wf = { from: "workflow" as const, fromConversationId: "w", fromTitle: "t", hop: 1 };
+    expect(JSON.stringify([buildAgentMessagePart({ ...wf, webText: true })])).toContain(workflow.parts.contains);
+    expect(JSON.stringify([buildAgentMessagePart(wf)])).not.toContain(workflow.parts.contains);
+    const marks = assistant.OR.map((o: any) => o.parts.contains).join("\n");
     for (const n of ["tool-fetchUrl", "tool-webSearch", "tool-mcp_", "tool-app_", "tool-runAgent", "tool-messageAgent", "tool-readChat", "tool-searchChats", '"toolName":"fetchUrl"']) expect(marks).toContain(n);
     msgFirst.mockResolvedValue(null);
     expect(await storedTaint("c1")).toBe(false);

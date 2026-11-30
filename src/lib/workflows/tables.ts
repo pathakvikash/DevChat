@@ -47,6 +47,62 @@ export const JOB_COLUMNS: Column[] = [
 ];
 export const JOB_STATUSES = ["new", "picked", "drafted", "applied"];
 
+/**
+ * The GTM template's tables. Column keys are the names src/lib/gtm/rows.ts reads. `touch` counts messages sent; `lastSentAt`
+ * and `repliedAt` are dates (the follow-up rules read them). Accounts are companies; outreach rows are one contact each,
+ * with their company's columns beside them.
+ */
+const col = (key: string, label: string, type: ColumnType = "text"): Column => ({ key, label, type });
+const COMPANY_COLUMNS: Column[] = [
+  col("company", "Company"),
+  col("domain", "Domain"),
+  col("companyCountry", "Country"),
+  col("industry", "Industry"),
+  col("employees", "Employees", "number"),
+  col("roleEmail", "Role email"),
+  col("webFormUrl", "Contact form", "url"),
+  col("companyWhatsapp", "Company WhatsApp"),
+  col("companyX", "Company X"),
+  col("companyInstagram", "Company Instagram"),
+];
+export const GTM_ACCOUNT_COLUMNS: Column[] = [
+  ...COMPANY_COLUMNS,
+  col("segmentId", "Segment"),
+  col("description", "What they do", "longtext"),
+  col("fitScore", "Fit score", "number"),
+  col("research", "Research", "longtext"),
+];
+export const GTM_ACCOUNT_STATUSES = ["new", "picked", "researched", "disqualified"];
+export const GTM_OUTREACH_COLUMNS: Column[] = [
+  col("id", "Id"),
+  col("segmentId", "Segment"),
+  col("firstName", "First name"),
+  col("lastName", "Last name"),
+  col("title", "Title"),
+  col("country", "Country"),
+  col("linkedinUrl", "LinkedIn", "url"),
+  col("email", "Email"),
+  col("phone", "Phone"),
+  col("x", "X"),
+  col("instagram", "Instagram"),
+  col("whatsapp", "WhatsApp"),
+  ...COMPANY_COLUMNS,
+  col("channel", "Channel"),
+  col("mode", "Mode"),
+  col("to", "Send to"),
+  col("research", "Research", "longtext"),
+  col("draftedAt", "Drafted", "date"),
+  col("touch", "Touch", "number"),
+  col("lastSentAt", "Last sent", "date"),
+  col("repliedAt", "Replied", "date"),
+  col("subject", "Subject"),
+  col("draft", "Draft", "longtext"),
+  col("checkNotes", "Draft check", "longtext"),
+  col("followUpSubject", "Follow-up subject"),
+  col("followUpDraft", "Follow-up draft", "longtext"),
+];
+export const GTM_OUTREACH_STATUSES = ["new", "drafted", "approved", "sent", "replied", "suppressed", "skipped"];
+
 function parseJson<T>(text: string, fallback: T): T {
   try {
     const v = JSON.parse(text);
@@ -224,8 +280,10 @@ export async function writeRows(table: TableInfo, action: "upsert" | "update", i
 }
 
 /** Rows of this table, by id, that carry one of `statuses`: what a Pick rows card may hand on. Others (another table's, or a status no longer on offer) are left out. Kept in the order of `ids`. */
-export async function offeredRows(tableId: string, statuses: string[], ids: string[]): Promise<RowItem[]> {
-  const rows = await prisma.dataTableRow.findMany({ where: { tableId, id: { in: ids }, status: { in: statuses } } });
+export async function offeredRows(tableId: string, statuses: string[], ids: string[], only?: string[]): Promise<RowItem[]> {
+  // `only`: the rows of this run (a Pick rows card with `onlyRows`); an id outside it is left out, however it is spelt.
+  const allowed = only ? ids.filter((id) => only.includes(id)) : ids;
+  const rows = await prisma.dataTableRow.findMany({ where: { tableId, id: { in: allowed }, status: { in: statuses } } });
   const byId = new Map(rows.map((r) => [r.id, item(r, parseRowData(r.data))]));
   return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
 }

@@ -11,7 +11,13 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ requireUserId: vi.fn().mockResolvedValue("u1") }));
 vi.mock("@/lib/providerDetect", () => ({ detectionAvailable: vi.fn(() => true) }));
-vi.mock("@/lib/settings", () => ({ getSettingsKey: vi.fn() }));
+vi.mock("@/lib/settings", () => ({
+  getSettingsKey: vi.fn(),
+  // The route's catch checks `instanceof SettingsDecryptError`, so the mock must export the class.
+  SettingsDecryptError: class extends Error {
+    status = 409;
+  },
+}));
 vi.mock("@/lib/models", () => ({
   getModel: vi.fn(() => ({ supportsTools: true, model: {}, contextWindow: 8192 })),
 }));

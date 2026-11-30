@@ -6,7 +6,7 @@ import { ownedEnabledServer } from "./cards/mcpTool";
 import { canUseHostTools, HOST_TOOLS_REFUSED } from "@/lib/hostAccess";
 import { CATALOG, DEFAULT_MAX_ITEMS, MAX_ITEMS_LIMIT, OUTPUT_CAP_BYTES, parseConfig } from "./catalog";
 import { connectionState } from "@/lib/google/sheets";
-import { parseKinds, joinKinds, kindsBefore, planKinds, privateTableMessage, readsTable, TABLE_READERS, webAfter, type PrivateKind } from "./privacy";
+import { chatTextTainted, parseKinds, joinKinds, kindsBefore, planKinds, privateTableMessage, readsTable, TABLE_READERS, webAfter, type PrivateKind } from "./privacy";
 import {
   checkGraph,
   parseGraph,
@@ -360,6 +360,8 @@ export async function advanceRun(runId: string, deps: RunnerDeps = defaultDeps):
           continue;
         }
       }
+      // Pure graph walk: web or table text upstream taints the chat this card posts to (untrustedGate.ts).
+      const webText = node.type === "chatMessage" && chatTextTainted(graph, node.id);
       // A card cut off mid-way keeps the items it finished.
       const resume = have?.partial;
       nodes[node.id] = { status: "running", startedAt: new Date().toISOString(), ...(resume ? { partial: resume } : {}) };
@@ -379,6 +381,7 @@ export async function advanceRun(runId: string, deps: RunnerDeps = defaultDeps):
           tctx,
           defaultModel: graph.defaultModel,
           readsFolder,
+          webText,
           signal: ctrl.signal,
         },
         deps,
@@ -649,7 +652,7 @@ export async function continueRun(userId: string, runId: string, nodeId: string,
   // A table deleted while the run waited can still be continued with none: the cards after the card are skipped.
   const table = await loadTable(userId, w.tableId);
   if (!table && ids.length > 0) return { ok: false, status: 400, error: "The table no longer exists." };
-  const picked = table && ids.length > 0 ? await offeredRows(table.id, w.statuses, ids) : [];
+  const picked = table && ids.length > 0 ? await offeredRows(table.id, w.statuses, ids, w.onlyIds) : [];
   if (picked.length !== ids.length) {
     return { ok: false, status: 400, error: "Some of those rows are not in this table or no longer have a status that is on offer. Reload the table and pick again." };
   }

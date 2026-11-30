@@ -12,6 +12,7 @@ import { mcpToolCard } from "./mcpTool";
 import { jobBoardsCard } from "./jobBoards";
 import { pickRowsCard } from "./pickRows";
 import { sheetSyncCard } from "./sheetSync";
+import { gtmRulesCard } from "./gtmRules";
 
 /** What a card gets when it runs. For a per-item card the runner calls `run` once per item, with `tctx.item` set. */
 export interface CardCtx {
@@ -25,6 +26,8 @@ export interface CardCtx {
   defaultModel: string;
   /** A card that reads a folder is an ancestor of this card: its text may hold file text. */
   readsFolder?: boolean;
+  /** A card that reaches the open web or reads a table is an ancestor of this card: its text may be web-derived. */
+  webText?: boolean;
   signal: AbortSignal;
 }
 
@@ -62,4 +65,5 @@ export const CARDS: Record<CardType, CardImpl> = {
   jobBoards: jobBoardsCard,
   pickRows: pickRowsCard,
   sheetSync: sheetSyncCard,
+  gtmRules: gtmRulesCard,
 };

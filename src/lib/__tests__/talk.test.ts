@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   awaitingUser,
+  BARGE_FLOOR,
+  BARGE_MS,
+  shouldBargeIn,
   CHUNK_MAX,
   hasPendingTool,
   pendingWork,
@@ -216,5 +219,15 @@ describe("talkPhase", () => {
   });
   it("error wins over everything", () => {
     expect(talkPhase({ ...base, error: true, speaking: true, awaiting: "approval", status: "streaming" })).toBe("error");
+  });
+});
+
+describe("shouldBargeIn", () => {
+  it("fires only when the mic beats the floor and the playback level for long enough", () => {
+    expect(shouldBargeIn(0.5, 0, BARGE_MS)).toBe(true);
+    expect(shouldBargeIn(0.5, 0, BARGE_MS - 1)).toBe(false);
+    expect(shouldBargeIn(BARGE_FLOOR, 0, 1000)).toBe(false);
+    expect(shouldBargeIn(0.5, 0.7, 1000)).toBe(false); // the speaker leaking into the mic
+    expect(shouldBargeIn(0.9, 0.7, 1000)).toBe(true);
   });
 });
