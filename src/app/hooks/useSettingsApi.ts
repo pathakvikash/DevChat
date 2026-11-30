@@ -10,6 +10,8 @@ export interface SettingsData {
   searchProvider: string | null;
   customInstructions: string | null;
   envProviders?: string[];
+  /** Setting keys whose saved value no longer decrypts; saving again overwrites them. */
+  unreadable?: string[];
   /** Server runs on this machine, so it can scan local tool configs for keys. */
   detectionAvailable?: boolean;
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Search, Trash2, Edit2, Sparkles, Loader2, Pin, Archive, X, MoreHorizontal, CheckSquare, Square, User as UserIcon, Columns2, Workflow, Table2, SquarePen, FileCode, BookOpen, Brain, PanelLeftClose, ListFilter, Check } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useSidebar } from "@/app/contexts/SidebarContext";
@@ -35,6 +35,9 @@ interface ConversationItem {
     messages: number;
   };
 }
+
+// Each page (Workflows, Tables, Knowledge...) mounts its own sidebar, so the last list is kept to show at once while it refreshes.
+let lastConversations: ConversationItem[] | null = null;
 
 const INDENT_PX = 20;
 const LINE_X = 12; // how far left of a row its own level's line runs
@@ -96,6 +99,7 @@ export default function Sidebar() {
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const pathname = usePathname();
+  const router = useRouter();
   const { toast } = useToast();
   const split = useSplitViewOptional();
   const reduceMotion = useReducedMotion();
@@ -110,8 +114,12 @@ export default function Sidebar() {
     [],
     { onError: (e) => console.error("Failed to fetch conversations:", e) },
   );
-  const conversations = conversationsData ?? [];
-  const firstLoad = loading && conversationsData === null; // refetches keep the rows on screen
+  useEffect(() => {
+    if (conversationsData) lastConversations = conversationsData;
+  }, [conversationsData]);
+  const shown = conversationsData ?? lastConversations;
+  const conversations = shown ?? [];
+  const firstLoad = loading && shown === null; // refetches keep the rows on screen
 
   // Rows that are there when the list first loads (or while searching) appear without animation; later ones fade in.
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -161,13 +169,15 @@ export default function Sidebar() {
   async function createNewChat() {
     try {
       const newConv = await createConversation();
+      // This sidebar stays mounted when the route changes between chats, so the new row is added here.
+      setConversations((prev) => [{ ...newConv, _count: { messages: 0 } } as ConversationItem, ...(prev ?? [])]);
       if (split?.multi) {
         split.replaceFocused(newConv.id);
         return;
       }
-      // A full page load skips React cleanup, so tell an open temporary chat to delete itself.
+      // Client navigation: a full page load here re-bootstraps the whole app for every new chat.
       window.dispatchEvent(new Event("vas:leaving-chat"));
-      window.location.href = `/c/${newConv.id}`;
+      router.push(`/c/${newConv.id}`);
     } catch (error) {
       console.error("Failed to create conversation:", error);
     }

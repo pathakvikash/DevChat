@@ -807,7 +807,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
     // A remount of this chat (Strict Mode, Fast Refresh, Try again) means we never left.
     window.clearTimeout(pendingLeave.get(conversationId));
     pendingLeave.delete(conversationId);
-    // Sidebar "New Chat" reloads the page, which skips cleanup, so it announces the leave first.
+    // Sidebar "New Chat" announces the leave first, so a temporary chat is deleted at once, not after the unmount delay.
     function onLeaving() {
       if (!temporaryRef.current) return;
       temporaryRef.current = false;

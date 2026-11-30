@@ -248,7 +248,7 @@ export default function ModelSelector({
           <div className="overflow-y-auto max-h-80">
             {filteredModels.length === 0 ? (
               <div className="px-4 py-6 text-center text-xs text-zinc-500">
-                No models available for {activeProvider}
+                {activeProvider ? `No models available for ${activeProvider}` : "No models available. Add an API key in Settings."}
               </div>
             ) : filteredModels.map((model) => (
               <button
