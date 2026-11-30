@@ -22,6 +22,7 @@ import {
   type SlashCommand,
 } from "@/lib/commands";
 import { useVoiceDictation } from "@/lib/useVoiceDictation";
+import { HOLD_MS, isHoldPress } from "@/lib/talk";
 import type { QuoteCard } from "@/lib/utils/quoteReply";
 import { findMentionQuery, formatSize, matchMentionFiles } from "@/lib/utils/fileMentions";
 import { useApps } from "@/app/hooks/useApps";
@@ -169,7 +170,7 @@ export default function ChatInput({
   });
   const targetRef = useRef<string | null>(null);
   const { toast } = useToast();
-  const { isListening, start: startVoice, stop: stopVoice, isSupported: voiceSupported } =
+  const { isListening, start: startVoice, stop: stopVoice, finish: finishVoice, isSupported: voiceSupported } =
     useVoiceDictation(
       useCallback((text: string) => {
         const add = (current: string) => current + (current && !current.endsWith(" ") ? " " : "") + text;
@@ -198,6 +199,63 @@ export default function ChatInput({
     if (moving) stopVoice();
     startVoice();
   }
+
+  // Hold-to-talk. A press starts dictation at once; at release a press over HOLD_MS stops it (finish keeps the last words),
+  // a shorter one is a click and leaves it on. Pressing while already on is a click that stops it.
+  const press = useRef<{ at: number; wasOn: boolean } | null>(null);
+  const [holding, setHolding] = useState(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const micRef = useRef<HTMLButtonElement>(null);
+  const micOn = isListening && voiceTarget === null;
+  const latest = useRef({ dictateTo, stopVoice, finishVoice, micOn });
+  useEffect(() => {
+    latest.current = { dictateTo, stopVoice, finishVoice, micOn };
+  });
+  /** `up`: the pointer was released on the button. Otherwise it left, was cancelled, or the window lost focus. */
+  const endPress = useCallback((up: boolean, pointerId?: number) => {
+    const p = press.current;
+    if (!p) return;
+    press.current = null;
+    clearTimeout(holdTimer.current);
+    setHolding(false);
+    if (pointerId !== undefined) {
+      try { micRef.current?.releasePointerCapture(pointerId) } catch { }
+    }
+    const { stopVoice, finishVoice } = latest.current;
+    if (p.wasOn) {
+      if (up) stopVoice();
+    } else if (!up || isHoldPress(Date.now() - p.at)) finishVoice();
+  }, []);
+  useEffect(() => {
+    const blur = () => endPress(false);
+    window.addEventListener("blur", blur);
+    return () => window.removeEventListener("blur", blur);
+  }, [endPress]);
+
+  // Ctrl+Shift+Space held while focus is in this composer: the same hold-to-talk. Key repeat is ignored.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!voiceSupported || talkOpen || isLoading) return;
+    let held = false;
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !e.ctrlKey || !e.shiftKey || e.metaKey || e.altKey || !formRef.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      if (e.repeat || held || latest.current.micOn) return;
+      held = true;
+      latest.current.dictateTo(null);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (!held || (e.code !== "Space" && e.key !== "Control" && e.key !== "Shift")) return;
+      held = false;
+      latest.current.finishVoice();
+    };
+    document.addEventListener("keydown", down);
+    document.addEventListener("keyup", up);
+    return () => {
+      document.removeEventListener("keydown", down);
+      document.removeEventListener("keyup", up);
+    };
+  }, [voiceSupported, talkOpen, isLoading]);
 
   // The target card was removed or sent: stop listening.
   useEffect(() => {
@@ -544,6 +602,7 @@ export default function ChatInput({
         )}
 
         <form
+          ref={formRef}
           onSubmit={onSubmit}
           onDragEnter={handleDragEnter}
           onDragLeave={handleDragLeave}
@@ -913,18 +972,40 @@ export default function ChatInput({
 
             {voiceSupported && (
               <button
+                ref={micRef}
                 type="button"
-                onClick={() => dictateTo(null)}
+                // Mouse and touch go through the pointer events; a keyboard click (detail 0) just toggles.
+                onClick={(e) => {
+                  if (e.detail === 0) dictateTo(null);
+                }}
+                onPointerDown={(e) => {
+                  if (e.button !== 0 || press.current) return;
+                  press.current = { at: Date.now(), wasOn: micOn };
+                  try { e.currentTarget.setPointerCapture(e.pointerId) } catch { }
+                  if (!micOn) {
+                    dictateTo(null);
+                    holdTimer.current = setTimeout(() => setHolding(true), HOLD_MS);
+                  }
+                }}
+                onPointerUp={(e) => endPress(true, e.pointerId)}
+                onPointerCancel={(e) => endPress(false, e.pointerId)}
+                onPointerLeave={(e) => endPress(false, e.pointerId)}
+                // Pointer capture keeps pointerleave from firing, so check the bounds while the pointer moves.
+                onPointerMove={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) endPress(false, e.pointerId);
+                }}
+                onContextMenu={(e) => e.preventDefault()}
                 disabled={isLoading || talkOpen}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all ${
-                  isListening && voiceTarget === null
+                className={`flex h-8 w-8 shrink-0 touch-none select-none items-center justify-center rounded-full transition-all [-webkit-touch-callout:none] ${
+                  micOn
                     ? "glass-button-primary text-white"
                     : "text-zinc-400 hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
                 } disabled:opacity-50`}
-                style={isListening && voiceTarget === null ? { animation: "mic-pulse 2s ease-in-out infinite" } : undefined}
-                title={isListening && voiceTarget === null ? "Stop dictation" : "Voice dictation"}
-                aria-label="Voice dictation"
-                aria-pressed={isListening && voiceTarget === null}
+                style={micOn ? { animation: "mic-pulse 2s ease-in-out infinite" } : undefined}
+                title={holding ? "Release to stop" : micOn ? "Stop dictation" : "Voice dictation"}
+                aria-label={holding ? "Release to stop" : "Voice dictation"}
+                aria-pressed={micOn}
               >
                 {isListening && voiceTarget === null ? (
                   <Mic size={16} className="animate-pulse" />
