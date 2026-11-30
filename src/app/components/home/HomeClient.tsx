@@ -42,11 +42,22 @@ function ScrollHint() {
   );
 }
 
-/** `children` render below the feature tour (extra sections, e.g. the signed-out page's cards). */
-export default function HomeClient({ children }: { children?: React.ReactNode }) {
-  const router = useRouter();
+/**
+ * The home page. `children` render below the feature tour (extra sections, e.g. the signed-out page's cards).
+ * `signedOut` skips the folders request, which needs an account and would log a 401 on the public page.
+ */
+export default function HomeClient({ children, signedOut }: { children?: React.ReactNode; signedOut?: boolean }) {
+  return signedOut ? <HomeView showClaude>{children}</HomeView> : <SignedInHome>{children}</SignedInHome>;
+}
+
+function SignedInHome({ children }: { children?: React.ReactNode }) {
   const { hostTools, loaded, error } = useFolders();
-  const showClaude = !loaded || !!error || hostTools; // hidden only once we know it is off
+  // hidden only once we know it is off
+  return <HomeView showClaude={!loaded || !!error || hostTools}>{children}</HomeView>;
+}
+
+function HomeView({ children, showClaude }: { children?: React.ReactNode; showClaude: boolean }) {
+  const router = useRouter();
   const [input, setInput] = useState("");
   const heroRef = useRef<HTMLElement>(null);
   // Fade with the hero's own scroll progress, so tall screens fade as the hero leaves too.
