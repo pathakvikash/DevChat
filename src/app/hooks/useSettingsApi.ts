@@ -9,6 +9,7 @@ export interface SettingsData {
   defaultModel: string | null;
   searchProvider: string | null;
   customInstructions: string | null;
+  answerStyle?: string | null;
   envProviders?: string[];
   /** Setting keys whose saved value no longer decrypts; saving again overwrites them. */
   unreadable?: string[];
