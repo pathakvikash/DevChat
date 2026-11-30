@@ -313,6 +313,7 @@ test("Talk voices: the browser voice is the default, neural groups appear with a
   await expect(voice.locator("optgroup").nth(2)).toHaveAttribute("label", "Google");
 
   // Nothing is requested while a browser voice is selected.
+  await expect.poll(() => recStarts(page)).toBe(1); // recognition has started, so __say has a target
   await page.evaluate(() => (window as any).__say("hello"));
   await expect.poll(() => spoken(page)).toContain("You said: hello");
   expect(posts).toEqual([]);
@@ -320,6 +321,7 @@ test("Talk voices: the browser voice is the default, neural groups appear with a
   // Picking a neural voice sends the reply through /api/tts; its 404 falls back to the browser voice.
   await voice.selectOption("openai:marin");
   const before = (await spoken(page)).length;
+  await expect(panel(page)).toHaveAttribute("data-phase", "listening");
   await page.evaluate(() => (window as any).__say("again"));
   await expect.poll(() => posts.length).toBeGreaterThan(0);
   expect(JSON.parse(posts[0])).toMatchObject({ provider: "openai", voice: "marin" });

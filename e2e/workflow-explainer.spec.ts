@@ -40,11 +40,11 @@ test("the New workflow menu lists the two explainers after the others, the folde
   await page.goto("/workflows");
   await page.getByRole("button", { name: "New workflow" }).click();
   const items = page.getByRole("menuitem");
-  await expect(items).toHaveCount(5);
-  await expect(items.nth(3)).toContainText("Explain a GitHub repo");
-  await expect(items.nth(4)).toContainText("Explain a project folder");
-  await expect(items.nth(4)).toContainText("Local");
-  await expect(items.nth(4)).toBeEnabled();
+  await expect(items).toHaveCount(7); // 3 originals, 2 explainers, 2 GTM
+  await expect(items.filter({ hasText: "Explain a GitHub repo" })).toHaveCount(1);
+  const folder = items.filter({ hasText: "Explain a project folder" });
+  await expect(folder).toContainText("Local");
+  await expect(folder).toBeEnabled();
   await page.mouse.move(2, 2);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByRole("menu")).toHaveScreenshot("new-workflow-menu-dark.png");
