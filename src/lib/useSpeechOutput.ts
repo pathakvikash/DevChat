@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createNeuralPlayer } from "./neuralPlayer";
+import { neuralChoice, parseVoiceKey, type TtsProvider } from "./tts";
 
 const synth = () => (typeof window !== "undefined" && "speechSynthesis" in window ? window.speechSynthesis : null);
 
@@ -36,9 +38,14 @@ export function voicesFor(all: SpeechSynthesisVoice[], language: string): Speech
     .sort((a, b) => rank(b) - rank(a));
 }
 
+let shared: AudioContext | null = null;
+const audioCtx = () => (shared ??= new AudioContext());
+
 /** Call inside the click that opens talk mode: iOS only lets speech start from a gesture, so a silent
  *  utterance spoken there unlocks the replies that come later. Also drops anything still queued. */
 export function primeSpeech() {
+  // A neural voice plays through Web Audio, which iOS also unlocks only inside a gesture.
+  if (parseVoiceKey(read(VOICE_KEY) ?? "").kind !== "browser") void audioCtx().resume();
   const s = synth();
   if (!s) return;
   s.cancel();
@@ -52,7 +59,7 @@ export function primeSpeech() {
  * is empty. `level` (0..1) is simulated: speechSynthesis audio cannot be routed to Web Audio, so a word
  * boundary spikes it and a steady pulse covers engines that fire no boundaries.
  */
-export function useSpeechOutput() {
+export function useSpeechOutput({ providers, onNotice }: { providers: TtsProvider[] | null; onNotice?: (msg: string) => void } = { providers: null }) {
   const [speaking, setSpeaking] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   // Saved choices. Only rendered after a click, never on the server, so reading storage here is safe.
@@ -67,6 +74,16 @@ export function useSpeechOutput() {
   const gen = useRef(0);
   const chosen = useRef<SpeechSynthesisVoice | null>(null);
   const rateRef = useRef(rate);
+  const key = parseVoiceKey(voiceName);
+  const neural = neuralChoice(voiceName, providers);
+  const neuralRef = useRef(neural);
+  const noticeRef = useRef(onNotice);
+  useEffect(() => {
+    neuralRef.current = neural;
+    noticeRef.current = onNotice;
+  });
+  const neuralBusy = useRef(false);
+  const player = useRef<ReturnType<typeof createNeuralPlayer> | null>(null);
 
   // The voice list fills in when the browser has it ("voiceschanged").
   useEffect(() => {
@@ -79,8 +96,8 @@ export function useSpeechOutput() {
   }, []);
 
   useEffect(() => {
-    chosen.current = voices.find((v) => v.name === voiceName) ?? voices[0] ?? null;
-  }, [voices, voiceName]);
+    chosen.current = voices.find((v) => v.name === key.name) ?? voices[0] ?? null;
+  }, [voices, key.name]);
 
   useEffect(() => {
     if (!speaking) {
@@ -88,6 +105,10 @@ export function useSpeechOutput() {
       return;
     }
     const id = setInterval(() => {
+      if (player.current?.playing()) {
+        level.current = player.current.level();
+        return;
+      }
       level.current = Math.max(level.current * 0.85, 0.3 + 0.1 * Math.sin(Date.now() / 250));
     }, 50);
     return () => clearInterval(id);
@@ -96,11 +117,12 @@ export function useSpeechOutput() {
   const cancel = useCallback(() => {
     gen.current++;
     pending.current = 0;
+    player.current?.cancel();
     synth()?.cancel();
     setSpeaking(false);
   }, []);
 
-  const speak = useCallback((text: string) => {
+  const speakBrowser = useCallback((text: string) => {
     const s = synth();
     if (!s || !text.trim()) return;
     const mine = gen.current;
@@ -111,7 +133,7 @@ export function useSpeechOutput() {
     const finish = () => {
       if (mine !== gen.current) return;
       pending.current = Math.max(0, pending.current - 1);
-      if (pending.current === 0) setSpeaking(false);
+      if (pending.current === 0 && !neuralBusy.current) setSpeaking(false);
     };
     u.onboundary = () => {
       if (mine === gen.current) level.current = 0.9;
@@ -122,6 +144,32 @@ export function useSpeechOutput() {
     setSpeaking(true);
     s.speak(u);
   }, []);
+
+  useEffect(() => {
+    player.current = createNeuralPlayer({
+      makeCtx: audioCtx,
+      onBusy: (busy) => {
+        neuralBusy.current = busy;
+        if (busy) setSpeaking(true);
+        else if (pending.current === 0) setSpeaking(false);
+      },
+      onFallback: (texts) => {
+        noticeRef.current?.("Neural voice unavailable, using the browser voice");
+        texts.forEach(speakBrowser);
+      },
+    });
+    return () => player.current?.cancel();
+  }, [speakBrowser]);
+
+  const speak = useCallback(
+    (text: string) => {
+      const n = neuralRef.current;
+      if (!text.trim()) return;
+      if (n && player.current?.enqueue(text, n.provider, n.voice)) return;
+      speakBrowser(text);
+    },
+    [speakBrowser],
+  );
 
   const setVoiceName = useCallback((name: string) => {
     setVoiceNameState(name);
@@ -136,5 +184,5 @@ export function useSpeechOutput() {
 
   useEffect(() => cancel, [cancel]);
 
-  return { speaking, level, speak, cancel, voices, voiceName, setVoiceName, rate, setRate };
+  return { speaking, neural: neural !== null, level, speak, cancel, voices, voiceName, setVoiceName, rate, setRate };
 }

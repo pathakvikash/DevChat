@@ -220,3 +220,11 @@ export function talkPhase(s: {
   if (s.paused) return "paused";
   return "listening";
 }
+
+/** Voice barge-in: the user talks over the reply when the mic is clearly above both a floor and the reply's own
+ *  playback level (the speaker leaks into the mic) for this long. Starting values, to tune by ear. */
+export const BARGE_FLOOR = 0.25;
+export const BARGE_RATIO = 0.8;
+export const BARGE_MS = 250;
+export const shouldBargeIn = (mic: number, play: number, msAbove: number): boolean =>
+  mic > Math.max(BARGE_FLOOR, play * BARGE_RATIO) && msAbove >= BARGE_MS;
