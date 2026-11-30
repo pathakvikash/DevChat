@@ -1,7 +1,6 @@
-import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { test, expect, type APIRequestContext, type Page } from "./fixtures";
-import { deleteAllChats, openChat, storedMessages } from "./helpers";
+import { DB_URL, deleteAllChats, openChat, storedMessages } from "./helpers";
 
 const DIGEST = "Mock digest (deterministic): 3 items"; // the fixture search returns 3 results (e2e/fixtures/workflows/search.json)
 
@@ -139,7 +138,7 @@ test("a stale running run becomes Interrupted, and Resume continues from the car
   // What a run cut off by the host's time limit leaves behind: running, no heartbeat for minutes, digest card mid-way.
   const at = new Date().toISOString();
   const items = ["a", "b", "c"].map((k) => ({ title: `T ${k}`, url: `https://news.example.test/${k}`, snippet: "s", query: "q" }));
-  const db = new PrismaClient({ datasources: { db: { url: `file:${path.join(__dirname, "../prisma/sanity.db")}` } } });
+  const db = new PrismaClient({ datasources: { db: { url: DB_URL } } });
   let runId: string;
   try {
     runId = (
