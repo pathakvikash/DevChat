@@ -88,6 +88,40 @@ export function goHref(appId: string, link: string, params?: Record<string, stri
   return `/api/apps/${appId}/go?${q}`;
 }
 
+const CTRL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+", "g");
+const LINK_VALUE_MAX = 200;
+const LINK_LABEL_MAX = 60;
+
+export type AppLinkView = { ok: true; href: string; label: string } | { ok: false; reason: string };
+
+/**
+ * Checks an AppLink against the app list from GET /api/apps (`deepLinks`: name -> param names): the app must be listed,
+ * the link one of its declared deep links, and every param the link declares a non-empty string of at most 200 chars.
+ * Undeclared params are dropped. The label is plain text (control chars removed, 60 chars), defaulting to "Open in <app>".
+ * Never builds a raw URL: the href is Orrery's /go route.
+ */
+export function validateAppLink(
+  apps: ReadonlyArray<{ id: string; name?: string; deepLinks?: unknown }>,
+  p: { appId: string; link: string; params?: Record<string, string> | null; label?: string | null },
+): AppLinkView {
+  const app = apps.find((a) => a.id === p.appId);
+  if (!app) return { ok: false, reason: "App not available" };
+  const links = app.deepLinks && typeof app.deepLinks === "object" ? (app.deepLinks as Record<string, unknown>) : {};
+  const names = Object.hasOwn(links, p.link) ? links[p.link] : undefined;
+  if (!Array.isArray(names)) return { ok: false, reason: "Link not offered by this app" };
+  const params: Record<string, string> = {};
+  for (const n of names as string[]) {
+    const v = p.params && Object.hasOwn(p.params, n) ? p.params[n] : undefined;
+    if (typeof v !== "string" || !v || v.length > LINK_VALUE_MAX) return { ok: false, reason: `Missing or invalid value for ${n}` };
+    params[n] = v;
+  }
+  const href = goHref(app.id, p.link, params);
+  if (!href) return { ok: false, reason: "Link not available" };
+  const name = (app.name ?? "").replace(CTRL, " ").trim().slice(0, LINK_LABEL_MAX) || app.id;
+  const label = (p.label ?? "").replace(CTRL, " ").trim().slice(0, LINK_LABEL_MAX) || `Open in ${name}`;
+  return { ok: true, href, label };
+}
+
 export const STL_MAX_BYTES = 25 * 1024 * 1024;
 // ponytail: binary STL only; an ASCII STL is bounded by the byte cap alone.
 export const STL_MAX_TRIANGLES = 500_000;

@@ -139,9 +139,9 @@ const RENDER_HINTS: Record<ResultType, string> = {
   table: "table: rows over 12 values are saved as a data artifact; show them with a Table component (dataArtifactId).",
   timeseries: "timeseries: saved as a data artifact (first column time in ms, one column per series); show it with a Chart component (dataArtifactId).",
   ohlc: "ohlc: saved as a data artifact (columns t, o, h, l, c, v); show it with a CandleChart component (dataArtifactId).",
-  model3d: "model3d: returns JSON with a file id; pass it to a Model3D component.",
+  model3d: "model3d: returns JSON with a file id; pass it to a Model3D component (appId, file; if it has link and linkParams, pass them as openLink and openParams).",
   job: "job: returns JSON with a jobId and statusTool; pass it to a JobCard component, which polls and shows the result.",
-  link: "link: returns JSON with a link key and params; pass it to a link button component. Never build URLs yourself.",
+  link: "link: returns JSON with a link key and params; pass it to an AppLink component (appId, link, params, label copied exactly). Never build URLs yourself.",
 };
 
 function renderGuidance(app: AppRecord): string {
@@ -183,9 +183,8 @@ export async function modelResult(
   const wrap = (t: string) => wrapAppText(ctx.appId, ctx.toolName, t);
   if (!structured) return wrap(r.text || "(no output)");
   const body = dataArtifactBody(structured);
-  // A result that can refresh (not a table) is always saved: the refresh route finds `refresh` in the stored artifact.
-  // Tables are not polled yet, so a small table stays inline for the model.
-  const live = "refresh" in structured && structured.refresh && structured.type !== "table";
+  // A result that can refresh (chart or table) is always saved: the refresh route finds `refresh` in the stored artifact.
+  const live = "refresh" in structured && structured.refresh;
   if (body && ctx.conversationId && (valueCount(structured) > INLINE_VALUE_LIMIT || live)) {
     const title = ("title" in structured && structured.title) || ("symbol" in structured ? `${structured.symbol} ${structured.interval}` : `${ctx.toolName} result`);
     // The result itself: CandleChart and Chart read symbol, interval and series from it; parseDataArtifact reads it as `body`.

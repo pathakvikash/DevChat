@@ -2,6 +2,9 @@ import type { AppRecord } from "./types";
 
 export class GoError extends Error {}
 
+/** `{name}` placeholders of a deep-link template (names only; the template itself stays server-side). */
+export const deepLinkParams = (tpl: string): string[] => [...new Set([...tpl.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
+
 /**
  * Where "open in the app" goes: built only from the app's approved deep-link template, with every param
  * URI-encoded, never from a raw user URL. Returns the same-origin target and, with sso, the handoff URL.

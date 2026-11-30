@@ -3,13 +3,14 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Check } from "lucide-react";
 import { defineRegistry, useBoundProp } from "@json-render/react";
 import { useResource } from "@/app/hooks/useResource";
-import type { OrreryResult } from "@/lib/apps/types";
+import type { OrreryResult, RefreshSpec } from "@/lib/apps/types";
 import { catalog } from "./catalog";
 import { parseDataArtifact, type DataArtifactTable, type DataCell } from "./data";
 import Chart from "./Chart";
 import { parseOrreryArtifact, tableResultToData } from "./appData";
 import { useLiveResult } from "@/app/hooks/useLiveResult";
 import LiveBadge from "@/app/components/generativeUi/LiveBadge";
+import AppLink from "@/app/components/generativeUi/AppLink";
 import CandleChart from "@/app/components/generativeUi/CandleChart";
 import DataTable from "@/app/components/generativeUi/DataTable";
 import JobCard from "@/app/components/generativeUi/JobCard";
@@ -18,21 +19,22 @@ import Model3D from "@/app/components/generativeUi/Model3D";
 /** Loads a `type: "data"` artifact body so Chart/Table can reference a large result by
  *  id instead of inlining it. Kept out of Chart.tsx, which stays presentational. */
 function useArtifactData(id: string | null | undefined) {
-  const { data, loading, error } = useResource<{ table?: DataArtifactTable; orrery?: OrreryResult }>(
+  const { data, loading, error } = useResource<{ table?: DataArtifactTable; orrery?: OrreryResult; refresh?: RefreshSpec }>(
     async () => {
       const res = await fetch(`/api/artifacts/${id}`);
       if (!res.ok) throw new Error(res.status === 404 ? "Data artifact not found" : `Request failed (${res.status})`);
       const artifact = (await res.json()) as { content: string };
       // An app result (timeseries/table) saved as an artifact is an OrreryResult, not columns/rows.
       const orrery = parseOrreryArtifact(artifact.content);
-      if (orrery?.type === "table") return { table: tableResultToData(orrery) };
+      // A table keeps its own `refresh` apart from `orrery`, so a Chart pointed at a table artifact still plots its columns.
+      if (orrery?.type === "table") return { table: tableResultToData(orrery), refresh: orrery.refresh };
       if (orrery) return { orrery };
       return { table: parseDataArtifact(artifact.content) };
     },
     [id],
     { enabled: !!id },
   );
-  return { table: data?.table ?? null, orrery: data?.orrery ?? null, loading: !!id && loading, error };
+  return { table: data?.table ?? null, orrery: data?.orrery ?? null, refresh: data?.refresh, loading: !!id && loading, error };
 }
 
 const DataPending = () => <p className="text-xs text-zinc-500">Loading data…</p>;
@@ -196,13 +198,21 @@ export const { registry } = defineRegistry(catalog, {
       </div>
     ),
     Table: ({ props }) => {
-      const { table, loading, error } = useArtifactData(props.dataArtifactId);
+      const { table, refresh, loading, error } = useArtifactData(props.dataArtifactId);
+      const live = useLiveResult(props.dataArtifactId, refresh, "table");
       if (loading) return <DataPending />;
       if (error) return <DataError error={error} />;
-      const { headers, rows, truncated } = table
-        ? tableFrom(table, props.columns)
+      // Refreshed rows go through the same column pick and row cap as the first load.
+      const shown = live.data ? tableResultToData(live.data) : table;
+      const { headers, rows, truncated } = shown
+        ? tableFrom(shown, props.columns)
         : { headers: props.headers ?? [], rows: props.rows ?? [], truncated: 0 };
-      return <DataTable headers={headers} rows={rows} truncated={truncated} />;
+      return (
+        <div ref={live.attach}>
+          {live.enabled && <LiveBadge state={live.state} onToggle={live.toggle} />}
+          <DataTable headers={headers} rows={rows} truncated={truncated} />
+        </div>
+      );
     },
     Link: ({ props }) =>
       SAFE_URL_RE.test(props.href) ? (
@@ -296,8 +306,9 @@ export const { registry } = defineRegistry(catalog, {
       />
     ),
     Model3D: ({ props }) => (
-      <Model3D appId={props.appId} file={props.file} title={props.title} openLink={props.openLink} appName={props.appName} />
+      <Model3D appId={props.appId} file={props.file} title={props.title} openLink={props.openLink} openParams={props.openParams} appName={props.appName} />
     ),
+    AppLink: ({ props }) => <AppLink appId={props.appId} link={props.link} params={props.params} label={props.label} />,
     JobCard: ({ props }) => (
       <JobCard appId={props.appId} jobId={props.jobId} statusTool={props.statusTool} title={props.title} pollMs={props.pollMs} />
     ),

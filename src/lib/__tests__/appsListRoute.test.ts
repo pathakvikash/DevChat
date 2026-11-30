@@ -11,7 +11,8 @@ import { GET } from "@/app/api/apps/route";
 
 const manifest = (id: string) => ({
   manifestVersion: 1, id, name: id, baseUrl: `https://${id}.example`, description: "d", goodFor: "g",
-  mcp: { url: `https://${id}.example/api/mcp` }, auth: "orrery-jwt", capabilities: [], deepLinks: {}, permission: "read",
+  mcp: { url: `https://${id}.example/api/mcp` }, auth: "orrery-jwt", capabilities: [], permission: "read",
+  deepLinks: id === "empty" ? { quote: "/quote?file={file}", home: "/", pair: "/p/{a}/{b}?x={a}" } : {},
 });
 const row = (id: string, approved: boolean, toolsJson: string) => ({
   id, name: id, baseUrl: `https://${id}.example`, mcpUrl: `https://${id}.example/api/mcp`, manifestJson: JSON.stringify(manifest(id)),
@@ -36,6 +37,15 @@ describe("GET /api/apps", () => {
     for (const a of body) expect(Array.isArray(a.tools)).toBe(true);
     expect(body[2]).toMatchObject({ approved: false, tools: [{ name: "t", readOnly: true }] });
     expect(JSON.stringify(body)).not.toMatch(/SECRET|secretEnc/);
+  });
+
+  it("lists deep links as name -> param names only, never the path templates", async () => {
+    const body = await (await get()).json();
+    expect(body[0].deepLinks).toEqual({ quote: ["file"], home: [], pair: ["a", "b"] });
+    expect(body[1].deepLinks).toEqual({});
+    expect(JSON.stringify(body)).not.toMatch(/\/quote|\/p\//);
+    h.canUseHostTools.mockResolvedValue(false);
+    expect((await (await get()).json())[0].deepLinks).toEqual({ quote: ["file"], home: [], pair: ["a", "b"] });
   });
 
   it("owner without all=1 gets approved apps only (sidebar)", async () => {

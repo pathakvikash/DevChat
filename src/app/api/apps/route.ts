@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canUseHostTools } from "@/lib/hostAccess";
 import { listApps, registerApp } from "@/lib/apps/registry";
 import { withOwner, withUser } from "@/lib/apps/http";
+import { deepLinkParams } from "@/lib/apps/go";
 
 export async function GET(req: NextRequest) {
   return withUser(async ({ userId }) => {
@@ -17,6 +18,8 @@ export async function GET(req: NextRequest) {
         goodFor: a.goodFor,
         permission: a.permission,
         capabilities: a.capabilities,
+        // Deep-link names with their param names only (never the path templates), so the client can validate an AppLink.
+        deepLinks: Object.fromEntries(Object.entries(a.deepLinks ?? {}).map(([k, tpl]) => [k, deepLinkParams(tpl)])),
         status: a.status,
         // Owner view: the review state and the tool list the Settings page shows (names and schemas, never the secret).
         ...(owner ? { approved: a.approved, tools: a.tools ?? [] } : {}),
