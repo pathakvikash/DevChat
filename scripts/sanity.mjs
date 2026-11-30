@@ -23,11 +23,13 @@ const has = (f) => argv.includes(f);
 const lintOnly = has("--update-lint-baseline");
 const shardsFlag = argv.find((a) => a.startsWith("--shards="))?.slice(9);
 const passthrough = argv.filter((a) => !flags.has(a) && !a.startsWith("--shards="));
-// Spec files, -g and --shard pick tests by hand: one shard, as before.
+// Spec files, -g and --shard pick tests by hand: one shard unless --shards=N is given. Default 2, at most 3: every
+// shard is a `next dev` whose Turbopack compiles on all cores, and 4 of them took a 10-core machine to a load of 200.
+const MAX_SHARDS = 3;
 const picksTests = passthrough.some((a) => !a.startsWith("-") || /^(-g|--grep|--shard)(=|$)/.test(a));
-const shardCount = picksTests
-  ? 1
-  : Math.max(1, Number(shardsFlag ?? process.env.SANITY_SHARDS) || Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 2))));
+const wanted = Number(shardsFlag ?? process.env.SANITY_SHARDS) || (picksTests ? 1 : Math.min(2, Math.max(1, Math.floor(os.availableParallelism() / 2))));
+const shardCount = Math.min(MAX_SHARDS, Math.max(1, wanted));
+if (wanted > MAX_SHARDS) console.log(`--shards=${wanted} clamped to ${MAX_SHARDS}: more dev servers overload the machine.`);
 
 // Next's dist dir for the suite (must match playwright.config.ts). It gets deleted below, so refuse anything but a
 // plain `.next-sanity…` folder name: "", "." and ".." would resolve to the repo itself.
@@ -121,6 +123,13 @@ function portInUse(port) {
   });
 }
 
+// Waits (at most 3 minutes) until the shard's dev server answers on /login, as Playwright's own webServer check does.
+async function serverUp(port) {
+  for (let t = Date.now(); Date.now() - t < 180_000; await new Promise((r) => setTimeout(r, 1000))) {
+    if (await fetch(`http://127.0.0.1:${port}/login`).then((r) => r.ok, () => false)) return;
+  }
+}
+
 let pwReport = null; // { failed, flaky } test names from Playwright's JSON report, for the summary
 
 // "unexpected" = failed, "flaky" = passed only on a retry. Top-level suites are files; deeper ones are describe blocks.
@@ -181,9 +190,13 @@ async function playwright() {
     return ok;
   }
   rmSync(path.join(root, "blob-report"), { recursive: true, force: true });
-  const oks = await Promise.all(
-    shards.map((s) => runShard([...args, `--shard=${s.i + 1}/${shards.length}`], envFor(s), `[s${s.i}]`)),
-  );
+  // Staggered: the next shard starts once this one's server answers, so the first (heavy) compiles do not overlap.
+  const runs = [];
+  for (const s of shards) {
+    runs.push(runShard([...args, `--shard=${s.i + 1}/${shards.length}`], envFor(s), `[s${s.i}]`));
+    if (s.i < shards.length - 1) await serverUp(s.port);
+  }
+  const oks = await Promise.all(runs);
   // One HTML report and one JSON from every shard's blob, so `npm run sanity:ui` and the summary cover all tests.
   const all = path.join(root, "blob-report", "all");
   mkdirSync(all, { recursive: true });
