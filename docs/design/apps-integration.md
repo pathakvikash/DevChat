@@ -27,11 +27,11 @@ Orrery talks to sibling apps (Print Pro 3D, StatMesh, Trade MVP, and future ones
   "sso": { "path": "/sso" },
   "capabilities": ["job", "model3d", "link"],
   "deepLinks": { "quote": "/quote?file={file}" },
-  "permission": "read"
+  "permission": "actions"
 }
 ```
 
-Rules: `id` is `[a-z0-9-]{2,32}`; `baseUrl`, `mcp.url`, `icon`, `sso.path` and every deep link must share the origin of the manifest URL (https only; http only for `localhost` in development). `permission: "read"` means every tool is read-only. `"actions"` means tools not marked `readOnly: true` always ask the user first. Unknown `manifestVersion` major: registration refused.
+Rules: `id` is `[a-z0-9-]{2,32}`; `baseUrl`, `mcp.url`, `icon`, `sso.path` and every deep link must share the origin of the manifest URL (https only; http only for `localhost` in development). Allowed `icon` types: png, jpeg, webp, x-icon (ico) and svg; an SVG is served sandboxed (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`), max 256 KB. The sandbox CSP and `X-Content-Type-Options: nosniff` are also set in `next.config.ts` for `/api/apps/:id/icon`, after the global entry so it wins (Next keeps a route handler's own header only when none was set in config), and an SVG is sent with `Content-Disposition: attachment; filename="icon.svg"`, so opening it directly downloads it (an `<img>` ignores that). `permission: "read"` means every tool is read-only. `"actions"` means tools not marked `readOnly: true` always ask the user first. Unknown `manifestVersion` major: registration refused.
 
 ## Service auth
 
@@ -49,12 +49,14 @@ Tools return MCP `structuredContent` plus a short text `content` summary for mod
 { orrery: 1, type: "table",      title?, columns: string[], rows: unknown[][] }
 { orrery: 1, type: "timeseries", title?, series: { name: string, points: [number /*ms*/, number][] }[] }
 { orrery: 1, type: "ohlc",       symbol: string, interval: string, candles: { t: number /*ms*/, o: number, h: number, l: number, c: number, v?: number }[] }
-{ orrery: 1, type: "model3d",    format: "stl", title?, file: string /* app-relative file id */ }
+{ orrery: 1, type: "model3d",    format: "stl", title?, file: string /* app-relative file id */, link?: string /* deepLinks key */, linkParams?: Record<string, string> }
 { orrery: 1, type: "job",        jobId: string, statusTool: string, title?, pollMs?: number }
 { orrery: 1, type: "link",       label: string, link: string /* deepLinks key */, params?: Record<string, string> }
 ```
 
 Job status tool result: `{ state: "queued"|"running"|"done"|"failed", progress?: number /*0-100*/, result?: <one of the types above>, error?: string }`.
+
+A `model3d` result may carry `link` and `linkParams`: Orrery then shows an "Open in <app>" button under the viewer, validated like a `link` result (`params` must cover every `{placeholder}` of the deep-link template, values at most 200 chars). Without `linkParams` it sends `{ file }`.
 
 `structuredContent` is capped at 1 MB (anything larger is dropped and only the text summary is kept), and text at 256 KB. Apps must cap their own payloads below that. A job status tool should report an unknown job as `{ state: "failed", error }`, not as an MCP `isError` result.
 
@@ -62,24 +64,24 @@ Large data (table/timeseries/ohlc over ~12 values) is saved by Orrery once as a 
 
 ### Live results
 
-`table`, `timeseries` and `ohlc` results may carry an optional `refresh: { tool: string, args?: object, everyMs?: number }` (additive; the contract version stays 1). `tool` must be one of the same app's `readOnly` tools, and calling it with `args` must return a result of the same `type`. Orrery then re-runs it while the chart is on screen and replaces the data in place. Apps only send data; Orrery draws it. Orrery clamps `everyMs` to 2000..60000 (default 5000), polls only while the chart is in the viewport and the tab is visible, stops after 15 minutes (the user can resume), and backs off and stops after repeated failures. Currently `ohlc` and `timeseries` charts refresh; a `table` may carry `refresh` but is not polled yet.
+`table`, `timeseries` and `ohlc` results may carry an optional `refresh: { tool: string, args?: object, everyMs?: number }` (additive; the contract version stays 1). `tool` must be one of the same app's `readOnly` tools, and calling it with `args` must return a result of the same `type`. Orrery then re-runs it while the chart is on screen and replaces the data in place. Apps only send data; Orrery draws it. Orrery clamps `everyMs` to 2000..60000 (default 5000), polls only while the chart is in the viewport and the tab is visible, stops after 15 minutes (the user can resume), and backs off and stops after repeated failures. `ohlc`, `timeseries` and `table` results refresh. A refreshing table is polled with the same rules as charts (same interval clamp, visibility, back-off and 15-minute stop); refreshed rows keep the 200-row cap, and the reply must be a table.
 
 ```json
 { "orrery": 1, "type": "ohlc", "symbol": "BTCUSDT", "interval": "1m", "candles": [ ... ],
   "refresh": { "tool": "klines", "args": { "symbol": "BTCUSDT", "interval": "1m", "limit": 200 }, "everyMs": 5000 } }
 ```
 
-Orrery never takes the tool or args from the browser or the model. A result with `refresh` is always saved as a data artifact (with the id of the app that returned it), and Orrery signs it: `sig = HMAC-SHA256(AUTH_SECRET, artifactId|app|stableJSON(refresh))` is stored in the artifact. `POST /api/apps/refresh-result` `{ artifactId }` reads `refresh` from that stored result only if the recomputed signature matches (constant-time compare); a missing or wrong `sig`, or no `AUTH_SECRET`, is a 400 and no app call. `createArtifact`, `updateArtifact` and `executeCode` `saveAs` strip `refresh`, `app` and `sig` from the JSON they store, and editing a signed artifact changes its content, so its signature stops matching. `refresh.args` must also pass the tool's cached `inputSchema` (else 400). Small tables are not force-saved (tables are not polled yet).
+Orrery never takes the tool or args from the browser or the model. A result with `refresh` is always saved as a data artifact (with the id of the app that returned it), and Orrery signs it: `sig = HMAC-SHA256(AUTH_SECRET, artifactId|app|stableJSON(refresh))` is stored in the artifact. `POST /api/apps/refresh-result` `{ artifactId }` reads `refresh` from that stored result only if the recomputed signature matches (constant-time compare); a missing or wrong `sig`, or no `AUTH_SECRET`, is a 400 and no app call. `createArtifact`, `updateArtifact` and `executeCode` `saveAs` strip `refresh`, `app` and `sig` from the JSON they store, and editing a signed artifact changes its content, so its signature stops matching. `refresh.args` must also pass the tool's cached `inputSchema` (else 400). A table with `refresh` is saved as a data artifact even when small, so it has an id to poll.
 
 ## Orrery HTTP routes
 
 - `POST /api/apps/refresh-result` `{ artifactId }` signed-in user: re-runs the stored `refresh` of that user's data artifact. The signature must match, the app must be approved, the tool must be in its cached tool list with `readOnly: true` (else 400), and the response is validated against the result schema and must have the same `type` (else 502). At most one call per user and artifact every 2 s (else 429 with `Retry-After`).
-- `GET /api/apps` list approved apps for the signed-in user (no secrets): id, name, icon, baseUrl, goodFor, permission, capabilities, status (`ok` | `unreachable`).
+- `GET /api/apps` list approved apps for the signed-in user (no secrets): id, name, icon, baseUrl, goodFor, permission, capabilities, deepLinks (name -> placeholder param names, never the path templates), status (`ok` | `unreachable`; follows tool calls: a network failure, a timeout (`TimeoutError` or MCP request timeout -32001) or an HTTP 5xx marks it unreachable; a message is read as an HTTP status only in an explicit `HTTP ... 502` / `status 502` form, the next success marks it ok again, and a 4xx or MCP error result does not change it).
 - `POST /api/apps/preview` `{ url }` (owner): fetch + validate manifest (safeFetch, https), connect to `mcp.url` to list tools, return `{ manifest, origin, tools, warnings }`, store nothing.
 - `POST /api/apps` `{ url, approve: true }` (owner): store, generate secret, return `{ app, secret }` (secret only once). Re-registering an existing id at the same origin re-approves, keeps the secret and returns `secret: null`; at a different origin it is refused with 409 until the owner removes the app first.
-- `POST /api/apps/[id]/refresh` (owner): re-fetch manifest and tools; a changed origin, permission, `auth`, `sso` path, deep links or tool set sets `approved=false` until re-approved.
+- `POST /api/apps/[id]/refresh` (owner): re-fetch manifest and tools; a changed origin, permission, `auth`, `sso` path, deep links, `goodFor` or tool set (name, `readOnly`, description or input schema) sets `approved=false` until re-approved. Description and input schema are compared per tool, and only when the stored tool has that field (a legacy tool without it is treated as unchanged for that field and gets the new value stored); one such tool does not disable the check for the others.
 - `DELETE /api/apps/[id]` (owner).
-- `GET /api/apps/[id]/go?link=<name>&params=<json>` any signed-in user: 302 to `{baseUrl}{sso.path}?token=<60 s single-use jwt>&next=<deep link path>` (or straight to the deep link when the app has no sso). A missing or `home` link opens the app's `baseUrl` root (through the SSO handoff when the app has `sso`) unless the manifest defines its own `home` deep link.
+- `GET /api/apps/[id]/go?link=<name>&params=<json>` any signed-in user: 302 to `{baseUrl}{sso.path}?token=<60 s single-use jwt>&next=<deep link path>` (or straight to the deep link when the app has no sso). A missing or `home` link opens the app's `baseUrl` root (through the SSO handoff when the app has `sso`) unless the manifest defines its own `home` deep link. Param values are checked server-side: each `{placeholder}` needs a non-empty string of at most 200 characters, and `.` or `..` is refused (400).
 - `GET /api/apps/[id]/jobs/[jobId]?tool=<statusTool>` calls the app's `statusTool` with the user token and returns the job status JSON. The named tool must be in the app's cached tool list and have `readOnly: true` (else 400), and the request must carry the header `X-Orrery-Job: 1` (else 400), so a plain cross-site link cannot trigger it.
 - `GET /api/apps/[id]/file?name=<file>` streams an app file (STL) through Orrery: origin pinned, size cap 25 MB, `Content-Type` forced, per-user auth.
 
@@ -94,7 +96,7 @@ Orrery never takes the tool or args from the browser or the model. A result with
 
 ## Renderers (json-render catalog)
 
-`Chart` (multi-series, time axis), `CandleChart` (lightweight-charts), `Model3D` (three STLLoader + OrbitControls, lazy via `next/dynamic`, WebGL-less fallback to a download link), `JobCard` (polls the jobs route, progress bar, then renders `result`).
+`Chart` (multi-series, time axis), `CandleChart` (lightweight-charts), `Model3D` (three STLLoader + OrbitControls, lazy via `next/dynamic`, WebGL-less fallback to a download link), `JobCard` (polls the jobs route, progress bar, then renders `result`), `AppLink` (button that opens a declared deep link through `/go`; props `appId`, `link`, `params`, `label`; an unknown app or link renders a disabled button with a short reason; the model never supplies a URL). `Model3D` takes `openLink`/`openParams`.
 
 ## Files
 

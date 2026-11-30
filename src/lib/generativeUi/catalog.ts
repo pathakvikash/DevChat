@@ -81,6 +81,16 @@ export const catalog = defineCatalog(schema, {
       }),
       description: "A clickable external link, opens in a new tab. Only use for real http(s) URLs.",
     },
+    AppLink: {
+      props: z.object({
+        appId: z.string(),
+        link: z.string(),
+        params: z.record(z.string(), z.string()).nullable(),
+        label: z.string().nullable(),
+      }),
+      description:
+        "A button that opens a connected app page through Orrery's sign-in handoff. Copy `appId`, `link` (a deep-link name) and `params` exactly from the app's link result; `label` is plain text (null = 'Open in <app>'). Never pass a URL: use `Link` only for real http(s) URLs.",
+    },
     Input: {
       props: z.object({
         label: z.string(),
@@ -156,10 +166,11 @@ export const catalog = defineCatalog(schema, {
         file: z.string(),
         title: z.string().nullable(),
         openLink: z.string().nullable(),
+        openParams: z.record(z.string(), z.string()).nullish(),
         appName: z.string().nullable(),
       }),
       description:
-        "An interactive 3D viewer (drag to rotate) for an STL model produced by a connected app, with a Download STL link. `appId` is the app's id and `file` the file id from the app's model3d result, copied exactly. `openLink` is an optional deep-link name from that app's manifest for an 'Open in app' button (null to omit). Never invent a file id.",
+        "An interactive 3D viewer (drag to rotate) for an STL model produced by a connected app, with a Download STL link. `appId` is the app's id and `file` the file id from the app's model3d result, copied exactly. `openLink` is an optional deep-link name from that app's manifest for an 'Open in app' button (null to omit); when the model3d result carries `link` and `linkParams`, copy them to `openLink` and `openParams`. Never invent a file id.",
     },
     JobCard: {
       props: z.object({

@@ -198,11 +198,26 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
   return { app: toRecord(row), secret: existing ? null : secret };
 }
 
+/** JSON with sorted object keys, so key order alone never counts as a change. */
+const stable = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+
 const toolKey = (tools: AppTool[]) => tools.map((t) => `${t.name}:${t.readOnly}`).sort().join(",");
+
+/**
+ * Name and readOnly always count. Description and inputSchema count per tool, and only when the stored tool has the
+ * field (legacy rows lack it; one such tool never disables the check for the others).
+ */
+const toolsChanged = (fresh: AppTool[], stored: AppTool[]) =>
+  toolKey(fresh) !== toolKey(stored) ||
+  fresh.some((t) => {
+    const s = stored.find((x) => x.name === t.name);
+    return !!s && ((s.description !== undefined && stable(t.description) !== stable(s.description)) || (s.inputSchema !== undefined && stable(t.inputSchema) !== stable(s.inputSchema)));
+  });
 
 const linksKey = (l: Record<string, string> | undefined) => JSON.stringify(Object.entries(l ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
 
-/** Re-fetch manifest and tools. A changed origin, permission, auth, sso path, deep links or tool set sets approved=false until the owner re-approves. */
+/** Re-fetch manifest and tools. A changed origin, permission, auth, sso path, deep links, goodFor or tool set (name, readOnly, description, schema) sets approved=false until the owner re-approves. */
 export async function refreshApp(id: string, ownerEmail: string): Promise<{ app: AppRecord; changed: string[] } | null> {
   const row: AppRow | null = await db.app.findUnique({ where: { id } });
   if (!row) return null;
@@ -218,7 +233,9 @@ export async function refreshApp(id: string, ownerEmail: string): Promise<{ app:
   if (manifest.auth !== row.auth) changed.push("auth");
   if (manifest.sso?.path !== old.sso?.path) changed.push("sso");
   if (linksKey(manifest.deepLinks) !== linksKey(old.deepLinks)) changed.push("deepLinks");
-  if (tools && toolKey(tools) !== toolKey(parseTools(row.toolsJson))) changed.push("tools");
+  const stored = parseTools(row.toolsJson);
+  if (tools && toolsChanged(tools, stored)) changed.push("tools");
+  if (manifest.goodFor !== old.goodFor) changed.push("goodFor"); // goodFor goes into the system prompt
   const updated: AppRow = await db.app.update({
     where: { id },
     data: {
@@ -239,23 +256,6 @@ export async function refreshApp(id: string, ownerEmail: string): Promise<{ app:
 export async function removeApp(id: string): Promise<boolean> {
   const { count } = await db.app.deleteMany({ where: { id } });
   return count > 0;
-}
-
-/** Live tool list for an approved app, falling back to the cached one (status "unreachable") when it can't be reached. */
-export async function listAppTools(userId: string, email: string, appId: string): Promise<AppTool[]> {
-  void userId;
-  const row: AppRow | null = await db.app.findUnique({ where: { id: appId } });
-  if (!row || !row.approved) throw new Error(`App "${appId}" is not available`);
-  const m = manifestSchema.parse(JSON.parse(row.manifestJson));
-  try {
-    const tools = await listLive(row.mcpUrl, await authHeaders(m, email, decryptSecret(row.secretEnc)));
-    await db.app.update({ where: { id: appId }, data: { toolsJson: JSON.stringify(tools), toolsCachedAt: new Date(), status: "ok" } });
-    return tools;
-  } catch (e) {
-    console.warn(`[apps] ${appId} unreachable, using cached tools: ${e instanceof Error ? e.message : String(e)}`);
-    await db.app.update({ where: { id: appId }, data: { status: "unreachable" } }).catch(() => {});
-    return parseTools(row.toolsJson);
-  }
 }
 
 export interface AppCallResult {
@@ -316,6 +316,25 @@ export function shapeResult(appId: string, tool: string, result: { content?: unk
   return { text, ...(structured ? { structured } : {}), ...(result.isError ? { isError: true } : {}) };
 }
 
+/** Records reachability, writing only when it changes. Best effort: a failed write never breaks the call. */
+async function setStatus(row: AppRow, status: "ok" | "unreachable") {
+  if (row.status === status) return;
+  await db.app.update({ where: { id: row.id }, data: { status } }).catch(() => {});
+}
+
+/**
+ * Network failure, timeout (DOMException TimeoutError, or MCP RequestTimeout -32001) or HTTP 5xx. A 4xx, an MCP error
+ * code or an MCP error result means the app answered, so it is reachable. A message is read as an HTTP status only
+ * in an explicit "HTTP ... 502" / "status 502" form, never from a stray number.
+ */
+const isDown = (e: unknown): boolean => {
+  const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
+  if (name === "TimeoutError" || code === -32001) return true;
+  if (typeof code === "number") return code >= 100 && code <= 599 ? code >= 500 : false;
+  const status = /\b(?:HTTP(?: error)?|status)\b\D{0,3}([1-5]\d\d)\b/i.exec(e instanceof Error ? e.message : String(e));
+  return status ? Number(status[1]) >= 500 : true;
+};
+
 export async function callAppTool(
   userId: string,
   email: string,
@@ -334,9 +353,16 @@ export async function callAppTool(
     if (row.permission === "read" && !tool.readOnly) throw new Error(`Tool "${toolName}" is not read-only and app "${appId}" only has read permission`);
     const m = manifestSchema.parse(JSON.parse(row.manifestJson));
     const headers = await authHeaders(m, email, decryptSecret(row.secretEnc));
-    const result = await withMcpClient(row.mcpUrl, { headers, timeoutMs: opts.timeoutMs ?? CALL_TIMEOUT_MS, signal: opts.signal }, (client, req) =>
-      client.callTool({ name: toolName, arguments: args }, undefined, req),
-    );
+    let result;
+    try {
+      result = await withMcpClient(row.mcpUrl, { headers, timeoutMs: opts.timeoutMs ?? CALL_TIMEOUT_MS, signal: opts.signal }, (client, req) =>
+        client.callTool({ name: toolName, arguments: args }, undefined, req),
+      );
+    } catch (e) {
+      if (!opts.signal?.aborted && isDown(e)) await setStatus(row, "unreachable");
+      throw e;
+    }
+    await setStatus(row, "ok");
     const shaped = shapeResult(appId, toolName, result as any, opts.job);
     ok = !shaped.isError;
     if (opts.job && ok) shaped.job = parseJob(shaped, (result as any).structuredContent);

@@ -39,8 +39,37 @@ describe("GET /api/apps/[id]/icon", () => {
     expect((await get()).status).toBe(404);
     expect(appFetch).not.toHaveBeenCalled();
   });
-  it("404 for SVG", async () => {
+  it("SVG is served with the sandbox CSP", async () => {
     upstream("<svg/>", "image/svg+xml");
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="icon.svg"');
+  });
+  it("raster icons get no attachment disposition", async () => {
+    upstream("png", "image/png");
+    expect((await get()).headers.get("content-disposition")).toBeNull();
+  });
+  it("next.config applies the sandbox CSP to the icon path, after the global entry so it wins", async () => {
+    const { default: config } = await import("../../../next.config");
+    const rules = await config.headers!();
+    const global = rules.findIndex((r) => r.source === "/(.*)");
+    const icon = rules.findIndex((r) => r.source === "/api/apps/:id/icon");
+    expect(global).toBeGreaterThanOrEqual(0);
+    expect(icon).toBeGreaterThan(global);
+    expect(rules[icon].headers).toContainEqual({ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
+    expect(rules[icon].headers).toContainEqual({ key: "X-Content-Type-Options", value: "nosniff" });
+  });
+  it("accepts image/svg+xml; charset=utf-8", async () => {
+    upstream("<svg/>", "Image/SVG+XML; charset=utf-8");
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+  });
+  it("404 for text/html", async () => {
+    upstream("<html/>", "text/html");
     expect((await get()).status).toBe(404);
   });
   it("404 for a body over 256 KB", async () => {

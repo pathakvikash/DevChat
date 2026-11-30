@@ -1,6 +1,6 @@
 // Framework-neutral Orrery suite strip. Usage:
 //   <script src="/suite-strip.js" data-orrery-url="https://orrery.example.com"
-//           data-apps='[{"name":"StatMesh","url":"https://statmesh.vercel.app"}]'></script>
+//           data-apps='[{"name":"StatMesh","url":"https://statmesh-ten.vercel.app"}]'></script>
 (function () {
   var s = document.currentScript;
   var orrery = (s && s.getAttribute("data-orrery-url")) || "/";

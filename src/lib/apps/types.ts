@@ -67,7 +67,7 @@ export type OrreryResult =
   | { orrery: 1; type: "table"; title?: string; columns: string[]; rows: unknown[][]; refresh?: RefreshSpec }
   | { orrery: 1; type: "timeseries"; title?: string; series: { name: string; points: [number, number][] }[]; refresh?: RefreshSpec }
   | { orrery: 1; type: "ohlc"; symbol: string; interval: string; candles: { t: number; o: number; h: number; l: number; c: number; v?: number }[]; refresh?: RefreshSpec }
-  | { orrery: 1; type: "model3d"; format: "stl"; title?: string; file: string }
+  | { orrery: 1; type: "model3d"; format: "stl"; title?: string; file: string; link?: string; linkParams?: Record<string, string> }
   | { orrery: 1; type: "job"; jobId: string; statusTool: string; title?: string; pollMs?: number }
   | { orrery: 1; type: "link"; label: string; link: string; params?: Record<string, string> };
 
@@ -101,7 +101,7 @@ export const orreryResultSchema: z.ZodType<OrreryResult> = z.discriminatedUnion(
     candles: z.array(z.object({ t: z.number(), o: z.number(), h: z.number(), l: z.number(), c: z.number(), v: z.number().optional() })),
     refresh: refreshSchema.optional(),
   }),
-  z.object({ orrery: z.literal(1), type: z.literal("model3d"), format: z.literal("stl"), title: z.string().optional(), file: z.string() }),
+  z.object({ orrery: z.literal(1), type: z.literal("model3d"), format: z.literal("stl"), title: z.string().optional(), file: z.string(), link: z.string().max(64).optional(), linkParams: z.record(z.string(), z.string()).optional() }),
   z.object({ orrery: z.literal(1), type: z.literal("job"), jobId: z.string(), statusTool: z.string(), title: z.string().optional(), pollMs: z.number().optional() }),
   z.object({ orrery: z.literal(1), type: z.literal("link"), label: z.string(), link: z.string(), params: z.record(z.string(), z.string()).optional() }),
 ]) as z.ZodType<OrreryResult>;

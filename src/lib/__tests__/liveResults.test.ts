@@ -143,6 +143,22 @@ describe("POST /api/apps/refresh-result", () => {
     h.callAppTool.mockResolvedValue({ text: "", structured: { orrery: 1, type: "table", columns: [], rows: [] } });
     expect((await post()).status).toBe(502);
   });
+  it("refreshes a table the same way: signed, read-only tool, same type back", async () => {
+    const refresh = { tool: "klines", args: { symbol: "BTC" } };
+    const table = { orrery: 1, type: "table", columns: ["a"], rows: [[1]], refresh, app: "trade" };
+    h.findArtifact.mockResolvedValue({ id: "A1", content: JSON.stringify({ ...table, sig: refreshSig("A1", "trade", refresh) }), conversation: { userId: "u1" } });
+    h.callAppTool.mockResolvedValue({ text: "", structured: { orrery: 1, type: "table", columns: ["a"], rows: [[1], [2]] } });
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ type: "table", rows: [[1], [2]] });
+    expect(h.callAppTool).toHaveBeenCalledWith("u1", "me@x.co", "trade", "klines", { symbol: "BTC" }, expect.anything());
+    // an unsigned table (model-written) and a table answered with a chart are refused
+    h.findArtifact.mockResolvedValue({ id: "A1", content: JSON.stringify(table), conversation: { userId: "u1" } });
+    expect((await post()).status).toBe(400);
+    h.findArtifact.mockResolvedValue({ id: "A1", content: JSON.stringify({ ...table, sig: refreshSig("A1", "trade", refresh) }), conversation: { userId: "u1" } });
+    h.callAppTool.mockResolvedValue({ text: "", structured: ohlc() });
+    expect((await post()).status).toBe(502);
+  });
   it("502s when the app returns an error or nothing structured", async () => {
     h.callAppTool.mockResolvedValue({ text: "boom", isError: true });
     expect((await post()).status).toBe(502);

@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { catalog } from "@/lib/generativeUi/catalog";
 import { uiGuideText } from "@/lib/generativeUi/guide";
 import {
-  STL_MAX_BYTES, binaryStlTriangles, cleanSeries, downsample, goHref, modelUrl, parseOrreryArtifact, stlGuard, tableResultToData, toLwcData, volumeUpdate,
+  STL_MAX_BYTES, binaryStlTriangles, cleanSeries, downsample, goHref, modelUrl, parseOrreryArtifact, stlGuard, tableResultToData, toLwcData, validateAppLink, volumeUpdate,
 } from "@/lib/generativeUi/appData";
+import { orreryResultSchema } from "@/lib/apps/types";
 import { JOB_BACKOFF_CAP_MS, clampProgress, isTerminal, jobStatusUrl, pollDelay, timedOut, JOB_TIMEOUT_MS } from "@/lib/generativeUi/jobPoll";
 import { buildLayout, formatValue, nearestIndex, niceTicks } from "@/lib/generativeUi/timeSeries";
 
@@ -12,7 +13,7 @@ const nullsChart = { data: null, dataArtifactId: null, labelColumn: null, valueC
 
 describe("catalog: app components", () => {
   it("prompt and guide mention the new components", () => {
-    for (const name of ["CandleChart", "Model3D", "JobCard"]) {
+    for (const name of ["CandleChart", "Model3D", "JobCard", "AppLink"]) {
       expect(catalog.prompt()).toContain(name);
       expect(uiGuideText()).toContain(name);
     }
@@ -30,6 +31,50 @@ describe("catalog: app components", () => {
     expect(c.Model3D.props.safeParse({ appId: "printpro3d", file: "f.stl", title: null, openLink: null, appName: null }).success).toBe(true);
     expect(c.JobCard.props.safeParse({ appId: "x1", jobId: "j", statusTool: "status", title: null, pollMs: null }).success).toBe(true);
     expect(c.JobCard.props.safeParse({ appId: "x1" }).success).toBe(false);
+    expect(c.Model3D.props.safeParse({ appId: "x1", file: "f", title: null, openLink: "quote", openParams: { file: "f" }, appName: null }).success).toBe(true);
+    expect(c.AppLink.props.safeParse({ appId: "printpro3d", link: "quote", params: { file: "f.stl" }, label: null }).success).toBe(true);
+    expect(c.AppLink.props.safeParse({ appId: "printpro3d", link: "quote", params: { file: 1 }, label: null }).success).toBe(false);
+  });
+  it("model3d results accept an optional link and string linkParams", () => {
+    const base = { orrery: 1, type: "model3d", format: "stl", file: "f.stl" };
+    expect(orreryResultSchema.parse({ ...base, link: "quote", linkParams: { file: "f.stl" } })).toMatchObject({ link: "quote", linkParams: { file: "f.stl" } });
+    expect(orreryResultSchema.safeParse(base).success).toBe(true);
+    expect(orreryResultSchema.safeParse({ ...base, link: "quote", linkParams: { file: 1 } }).success).toBe(false);
+  });
+});
+
+describe("validateAppLink", () => {
+  const apps = [{ id: "printpro3d", name: "Print Pro 3D", deepLinks: { quote: ["file"], home: [], sym: ["a", "b"] } }, { id: "bare", name: "Bare" }];
+  const ok = (p: Parameters<typeof validateAppLink>[1]) => validateAppLink(apps, p);
+  it("builds the /go href and a default label from the app name", () => {
+    expect(ok({ appId: "printpro3d", link: "quote", params: { file: "f.stl" } })).toEqual({
+      ok: true,
+      href: "/api/apps/printpro3d/go?link=quote&params=%7B%22file%22%3A%22f.stl%22%7D",
+      label: "Open in Print Pro 3D",
+    });
+    expect(ok({ appId: "printpro3d", link: "home" })).toMatchObject({ ok: true, href: "/api/apps/printpro3d/go?link=home" });
+  });
+  it("refuses an unknown app, an undeclared link (incl. prototype keys), or an app without deepLinks", () => {
+    expect(ok({ appId: "nope", link: "quote" })).toMatchObject({ ok: false });
+    expect(ok({ appId: "printpro3d", link: "order" })).toMatchObject({ ok: false });
+    expect(ok({ appId: "printpro3d", link: "toString" })).toMatchObject({ ok: false });
+    expect(ok({ appId: "printpro3d", link: "__proto__" })).toMatchObject({ ok: false });
+    expect(ok({ appId: "bare", link: "quote" })).toMatchObject({ ok: false });
+  });
+  it("requires every declared param as a non-empty string within 200 chars, and drops undeclared ones", () => {
+    expect(ok({ appId: "printpro3d", link: "quote", params: {} })).toMatchObject({ ok: false });
+    expect(ok({ appId: "printpro3d", link: "quote", params: { file: "" } })).toMatchObject({ ok: false });
+    expect(ok({ appId: "printpro3d", link: "quote", params: { file: "x".repeat(201) } })).toMatchObject({ ok: false });
+    expect(ok({ appId: "printpro3d", link: "quote", params: { file: 5 as unknown as string } })).toMatchObject({ ok: false });
+    expect(ok({ appId: "printpro3d", link: "sym", params: { a: "1" } })).toMatchObject({ ok: false });
+    const r = ok({ appId: "printpro3d", link: "quote", params: { file: "f", next: "https://evil.example" } });
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && r.href).not.toContain("evil");
+  });
+  it("cleans the label to plain text of at most 60 chars; never returns a URL other than /go", () => {
+    const r = ok({ appId: "printpro3d", link: "home", label: `a\nb\u0000${"y".repeat(100)}` });
+    expect(r.ok && r.label).toBe(`a b ${"y".repeat(56)}`);
+    expect(r.ok && r.href.startsWith("/api/apps/printpro3d/go?")).toBe(true);
   });
 });
 

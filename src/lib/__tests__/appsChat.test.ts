@@ -139,7 +139,7 @@ describe("modelResult", () => {
     expect(parseOrreryArtifact(saved(1))).toMatchObject({ type: "ohlc", symbol: "BTC", interval: "1h" }); // CandleChart's reader
     expect(parseDataArtifact(saved(1)).columns).toEqual(["t", "o", "h", "l", "c", "v"]);
   });
-  it("signs a saved result that can refresh, and keeps a small table with refresh inline", async () => {
+  it("signs a saved result that can refresh, and saves a small table with refresh too (so polling has an id)", async () => {
     process.env.AUTH_SECRET = "s";
     const refresh = { tool: "klines", args: { s: "B" } };
     await modelResult({ text: "", structured: { orrery: 1, type: "ohlc", symbol: "B", interval: "1m", candles: [{ t: 1, o: 1, h: 2, l: 0, c: 1 }], refresh } }, ctx);
@@ -149,9 +149,13 @@ describe("modelResult", () => {
     expect(saved.sig).toBe(refreshSig("art1", "statmesh", refresh));
     expect(saved.app).toBe("statmesh");
     vi.mocked(prisma.artifact.create).mockClear();
+    vi.mocked(prisma.artifact.update).mockClear();
     const out = await modelResult({ text: "t", structured: { orrery: 1, type: "table", columns: ["a"], rows: [[1]], refresh } }, ctx);
-    expect(prisma.artifact.create).not.toHaveBeenCalled();
-    expect(out).toContain('"rows":[[1]]');
+    expect(prisma.artifact.create).toHaveBeenCalledTimes(1);
+    const tableSaved = JSON.parse((vi.mocked(prisma.artifact.update).mock.calls[0][0] as any).data.content);
+    expect(tableSaved).toMatchObject({ type: "table", app: "statmesh", sig: refreshSig("art1", "statmesh", refresh) });
+    expect(out).toContain("Table dataArtifactId=art1");
+    expect(out).not.toContain('"rows":[[1]]');
   });
   it("keeps small tables and link results inline as compact JSON", async () => {
     const r = { orrery: 1, type: "link", label: "Open", link: "quote" } as const;

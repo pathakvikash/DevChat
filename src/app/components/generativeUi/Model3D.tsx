@@ -1,8 +1,9 @@
 "use client";
 import { useCallback, useState } from "react";
 import dynamic from "next/dynamic";
-import { Download, ExternalLink } from "lucide-react";
-import { goHref, modelUrl } from "@/lib/generativeUi/appData";
+import { Download } from "lucide-react";
+import { modelUrl } from "@/lib/generativeUi/appData";
+import AppLink from "./AppLink";
 
 // Lazy + client-only: three.js stays out of the main bundle.
 const Inner = dynamic(() => import("./Model3DInner"), {
@@ -17,16 +18,17 @@ interface Props {
   title?: string | null;
   /** Deep-link name from the app manifest for an "Open in {app}" button. */
   openLink?: string | null;
+  /** Params for `openLink`; defaults to `{ file }`. */
+  openParams?: Record<string, string> | null;
   appName?: string | null;
 }
 
 const linkCls = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--glass-radius-md)] text-sm glass-button text-zinc-300 focus-visible:outline-2 focus-visible:outline-blue-500";
 
-export default function Model3D({ appId, file, url, title, openLink, appName }: Props) {
+export default function Model3D({ appId, file, url, title, openLink, openParams, appName }: Props) {
   const src = modelUrl({ appId, file, url });
   const [fallback, setFallback] = useState<string | null>(null);
   const onFallback = useCallback((r: string) => setFallback(r), []);
-  const open = appId && openLink ? goHref(appId, openLink, file ? { file } : null) : null;
 
   if (!src) return <p className="text-xs text-zinc-400">This 3D model has no valid file.</p>;
   return (
@@ -41,10 +43,8 @@ export default function Model3D({ appId, file, url, title, openLink, appName }: 
         <a href={src} download={file || "model.stl"} className={linkCls}>
           <Download size={14} aria-hidden /> Download STL
         </a>
-        {open && (
-          <a href={open} target="_blank" rel="noopener noreferrer" className={linkCls}>
-            <ExternalLink size={14} aria-hidden /> Open in {appName || appId}
-          </a>
+        {appId && openLink && (
+          <AppLink appId={appId} link={openLink} params={openParams ?? (file ? { file } : null)} label={appName ? `Open in ${appName}` : null} />
         )}
       </div>
     </div>

@@ -2,6 +2,12 @@ import type { AppRecord } from "./types";
 
 export class GoError extends Error {}
 
+/** Same cap the AppLink client applies. */
+const MAX_PARAM = 200;
+
+/** `{name}` placeholders of a deep-link template (names only; the template itself stays server-side). */
+export const deepLinkParams = (tpl: string): string[] => [...new Set([...tpl.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
+
 /**
  * Where "open in the app" goes: built only from the app's approved deep-link template, with every param
  * URI-encoded, never from a raw user URL. Returns the same-origin target and, with sso, the handoff URL.
@@ -30,8 +36,10 @@ export async function buildGoUrl(
     }
     path = tpl.replace(/\{(\w+)\}/g, (_m, k: string) => {
       const v = Object.hasOwn(params, k) ? params[k] : undefined;
-      if (typeof v !== "string" && typeof v !== "number") throw new GoError(`Missing param ${k}`);
-      return encodeURIComponent(String(v));
+      if (typeof v !== "string" || !v) throw new GoError(`Missing param ${k}`);
+      // `.` and `..` survive encodeURIComponent and would climb out of a path segment.
+      if (v.length > MAX_PARAM || v === "." || v === "..") throw new GoError(`Invalid param ${k}`);
+      return encodeURIComponent(v);
     });
   }
   const base = new URL(app.baseUrl);
