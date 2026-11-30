@@ -25,6 +25,8 @@ test("the signed-out home makes no /api/apps request", async ({ page }) => {
   page.on("request", (r) => r.url().includes("/api/apps") && calls.push(r.url()));
   await page.goto("/");
   await expect(composer(page)).toBeVisible();
+  // Hydrated first, or the focus listener is not attached yet and the check proves nothing.
+  await page.waitForLoadState("networkidle");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.waitForLoadState("networkidle");
   expect(calls).toEqual([]);
@@ -32,6 +34,7 @@ test("the signed-out home makes no /api/apps request", async ({ page }) => {
 
 test("a question typed signed out is kept in sessionStorage for after sign-in", async ({ page }) => {
   await page.goto("/");
+  await page.waitForLoadState("networkidle");
   await composer(page).fill("what is an orrery?");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/login\?callbackUrl=%2F$/);
@@ -99,9 +102,14 @@ test.describe("signed in", () => {
     await expect(page.getByLabel("Message")).toBeVisible();
   });
   test("a draft kept before sign-in is prefilled once, not sent", async ({ page }) => {
+    // Seeded before the first load: set after it, the mount effect could consume the draft before the reload.
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem("seeded")) {
+        sessionStorage.setItem("seeded", "1");
+        sessionStorage.setItem("orrery:home-draft", "what is an orrery?");
+      }
+    });
     await page.goto("/");
-    await page.evaluate(() => sessionStorage.setItem("orrery:home-draft", "what is an orrery?"));
-    await page.reload();
     await expect(composer(page)).toHaveValue("what is an orrery?");
     await expect(page).toHaveURL(/\/$/);
     expect(await page.evaluate(() => sessionStorage.getItem("orrery:home-draft"))).toBeNull();
