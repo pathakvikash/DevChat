@@ -11,13 +11,13 @@ describe("GTM templates", () => {
     expect(TEMPLATE_OPTIONS.filter((t) => t.kind.startsWith("gtm"))).toHaveLength(2);
   });
 
-  it("gtm has 16 valid cards in order, with no check issues", () => {
+  it("gtm has 18 valid cards in order, with no check issues", () => {
     const g = gtm();
-    expect(g.nodes).toHaveLength(16);
+    expect(g.nodes).toHaveLength(18);
     expect(validateStructure(g)).toEqual([]);
     expect(checkGraph(g).filter((i) => !i.warning)).toEqual([]);
     expect(topoOrder(g).map((n) => n.type)).toEqual([
-      "trigger", "agent", "agent", "table", "gtmRules", "table", "pickRows", "agent", "agent", "table", "gtmRules", "agent", "agent", "table", "pickRows", "chatMessage",
+      "trigger", "agent", "agent", "table", "gtmRules", "table", "pickRows", "agent", "agent", "table", "gtmRules", "agent", "agent", "filter", "table", "pickRows", "gtmRules", "chatMessage",
     ]);
   });
 

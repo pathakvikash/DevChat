@@ -29,19 +29,22 @@ export const gtmRulesCard: CardImpl = {
     const { config, tctx, userId } = c;
     const rule = String(config.rule ?? "accounts") as GtmRule;
     const tableId = String(config.tableId ?? "");
-    let rows: GtmRow[];
-    if (tableId) {
+    const tableRows = async (): Promise<GtmRow[]> => {
       const table = await loadTable(userId, tableId);
       if (!table) throw new Error("Table not found");
       const found = await prisma.dataTableRow.findMany({ where: { tableId: table.id }, orderBy: { createdAt: "asc" } });
-      rows = found.map((r) => ({ ...parseRowData(r.data), _rowId: r.id, status: r.status }));
-    } else {
+      return found.map((r) => ({ ...parseRowData(r.data), _rowId: r.id, status: r.status }));
+    };
+    const fromList = () => {
       const list = renderText(String(config.list ?? ""), tctx).text;
       if (!list.trim()) throw new Error("GTM rules needs a table or a list to work on");
-      rows = listRows(list);
-    }
+      return listRows(list);
+    };
+    // `release` checks the list it is given (what was approved) against the whole table, which is read fresh here.
+    const rows = rule === "release" ? fromList() : tableId ? await tableRows() : fromList();
+    const context = rule === "release" && tableId ? await tableRows() : undefined;
     const market = renderText(String(config.market ?? ""), tctx).text;
     const suppress = renderText(String(config.suppress ?? ""), tctx).text;
-    return { output: applyGtmRule(rule, rows, { market, suppress }) };
+    return { output: applyGtmRule(rule, rows, { market, suppress, ...(context ? { context } : {}) }) };
   },
 };

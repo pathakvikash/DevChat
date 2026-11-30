@@ -457,8 +457,10 @@ const pickRows: CardDef = {
     maxPick: z.number().int().min(1).max(MAX_PICK_LIMIT).default(DEFAULT_MAX_PICK),
     message: z.string().max(200).default(""),
     setStatus: z.string().max(60).default(DEFAULT_PICK_STATUS),
+    /** Optional: one reference to a list of rows of the table (for example {{save_drafts.items}}). Only those rows are offered. */
+    onlyRows: z.string().default(""),
   }),
-  defaults: () => ({ tableId: "", statuses: "new", sortBy: "", maxPick: DEFAULT_MAX_PICK, message: "", setStatus: DEFAULT_PICK_STATUS }),
+  defaults: () => ({ tableId: "", statuses: "new", sortBy: "", maxPick: DEFAULT_MAX_PICK, message: "", setStatus: DEFAULT_PICK_STATUS, onlyRows: "" }),
   fields: [
     { key: "tableId", label: "Table", kind: "table" },
     { key: "statuses", label: "Offer rows with status", kind: "text", help: "Separate several with commas. Only rows with one of these statuses can be picked." },
@@ -466,6 +468,7 @@ const pickRows: CardDef = {
     { key: "maxPick", label: "Most rows to pick", kind: "number" },
     { key: "message", label: "What the rows are for", kind: "text", help: "Shown in the banner, for example “Draft application”." },
     { key: "setStatus", label: "Status of picked rows", kind: "text", help: "Rows you pick get this status. Empty leaves it as it is." },
+    { key: "onlyRows", label: "Offer only these rows", kind: "template", rows: 1, help: "Optional. One reference to a list of rows from an earlier card, for example {{save.items}}. Empty offers every row with a matching status." },
   ],
   perItem: false,
   outputs: () => ["items", "count"],
@@ -476,7 +479,7 @@ const pickRows: CardDef = {
 export const pickStatuses = (c: Record<string, unknown>): string[] => [...new Set(String(c.statuses ?? "").split(",").map((s) => s.trim()).filter(Boolean))];
 
 // GTM rules: market, fit score, compliance, channel, follow-up timing and the scoreboard are code (src/lib/gtm), never a model.
-export const GTM_RULES = { accounts: "Qualify accounts", outreach: "Screen and route contacts", followups: "Who is due a follow-up", scoreboard: "Score segments" } as const;
+export const GTM_RULES = { accounts: "Qualify accounts", outreach: "Screen and route contacts", followups: "Who is due a follow-up", scoreboard: "Score segments", release: "Re-check before sending" } as const;
 const gtmRules: CardDef = {
   type: "gtmRules",
   label: "GTM rules",
@@ -484,7 +487,7 @@ const gtmRules: CardDef = {
   icon: "Funnel",
   description: "Applies fixed go-to-market rules to rows: the market, fit score, compliance screen, suppression, channel, follow-up timing. Never a model. Sends nothing.",
   schema: z.object({
-    rule: z.enum(["accounts", "outreach", "followups", "scoreboard"]).default("accounts"),
+    rule: z.enum(["accounts", "outreach", "followups", "scoreboard", "release"]).default("accounts"),
     list: z.string().default(""),
     tableId: z.string().default(""),
     market: z.string().default("{{vars.market}}"),
@@ -493,14 +496,14 @@ const gtmRules: CardDef = {
   defaults: () => ({ rule: "accounts", list: "", tableId: "", market: "{{vars.market}}", suppress: "" }),
   fields: [
     { key: "rule", label: "Rule", kind: "select", options: Object.entries(GTM_RULES).map(([value, label]) => ({ value, label })) },
-    { key: "tableId", label: "Table", kind: "table", help: "The rows to apply the rule to. Empty uses the list below." },
-    { key: "list", label: "List", kind: "template", rows: 1, help: "Used when no table is picked: one reference to a list of rows, for example {{accounts.items}}." },
+    { key: "tableId", label: "Table", kind: "table", help: "The rows to apply the rule to. Empty uses the list below. For “Re-check before sending” it is the table to check suppression against." },
+    { key: "list", label: "List", kind: "template", rows: 1, help: "Used when no table is picked (always for “Re-check before sending”): one reference to a list of rows, for example {{accounts.items}}." },
     { key: "market", label: "Markets", kind: "template", rows: 1, help: "Country codes, comma separated, for example IN or IN, GB. Rows elsewhere are taken out." },
     { key: "suppress", label: "Never contact", kind: "template", rows: 3, help: "Emails, domains and LinkedIn addresses, one per line. Rows marked suppressed or replied count too." },
   ],
   perItem: false,
   itemFields: [],
-  outputs: () => ["items", "count", "removed"],
+  outputs: (c) => (c.rule === "accounts" || c.rule === undefined ? ["items", "count", "removed", "all"] : ["items", "count", "removed"]),
   summary: (c) => `${GTM_RULES[c.rule as keyof typeof GTM_RULES] ?? GTM_RULES.accounts}${c.tableId ? " · from a table" : ""}`,
 };
 

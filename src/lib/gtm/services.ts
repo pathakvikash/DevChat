@@ -45,7 +45,8 @@ function domainChain(domain: string): string[] {
   const parts = d.split(".");
   return parts.slice(0, Math.max(1, parts.length - 1)).map((_, i) => parts.slice(i).join("."));
 }
-const emailDomain = (email: string) => email.split("@")[1] ?? "";
+const FREE_MAIL = new Set(["gmail.com", "outlook.com", "yahoo.com", "hotmail.com", "icloud.com", "proton.me"]);
+const emailDomain =(email: string) => email.split("@")[1] ?? "";
 
 /** One free-text token as the key it is stored under, or "" when it is nothing usable. */
 function tokenKey(raw: string): string {
@@ -73,7 +74,9 @@ export function suppressionSet(
     const status = lc(r.status);
     if (status !== "suppressed" && status !== "replied") continue;
     if (r.email) set.add(lc(r.email));
-    if (r.domain) set.add(normaliseDomain(r.domain) || lc(r.domain));
+    // A free-mail "company domain" would suppress every gmail user: only the person's own email counts there.
+    const domain = r.domain ? normaliseDomain(r.domain) || lc(r.domain) : "";
+    if (domain && !FREE_MAIL.has(domain)) set.add(domain);
     if (r.linkedinUrl) set.add(normLinkedIn(r.linkedinUrl));
   }
   return set;
@@ -91,6 +94,28 @@ export function isSuppressed(p: Person, s: Set<string>): boolean {
 
 // Compliance gate. Never a model: which rule stopped a message must be showable later.
 
+const ROLE_EMAIL = /^(info|hello|contact|sales|team|support|enquiries|admin)@/i;
+
+/** In the EU/UK, or where the country is unknown, only a published role address may be written to. */
+export function emailTarget(p: Person): string | undefined {
+  const country = normaliseCountry(p.country) ?? "";
+  if (!country || GDPR_COUNTRIES.has(country)) return [p.email, p.company.roleEmail].find((v) => !!v && ROLE_EMAIL.test(v));
+  return p.email || p.company.roleEmail;
+}
+
+/** Where a message on this channel goes: the address, profile or form the screen approved. Never the person's own email when it did not. */
+export function targetFor(p: Person, channel: Channel): string | undefined {
+  switch (channel) {
+    case "email": return emailTarget(p);
+    case "linkedin": return p.linkedinUrl;
+    case "webform": return p.company.webFormUrl;
+    case "whatsapp": return p.handles.whatsapp ?? p.company.socials.whatsapp;
+    case "x": return p.handles.x ?? p.company.socials.x;
+    case "instagram": return p.handles.instagram ?? p.company.socials.instagram;
+    case "phone": return p.phone;
+  }
+}
+
 export const COMPLIANCE_RULES_VERSION = "2026.11-eu-v1";
 
 export interface ComplianceContext {
@@ -98,8 +123,6 @@ export interface ComplianceContext {
   alreadyContacted: Set<string>;
   now: string;
 }
-
-const ROLE_EMAIL = /^(info|hello|contact|sales|team|support|enquiries|admin)@/i;
 
 export function screen(person: Person, channel: Channel, ctx: ComplianceContext): ComplianceDecision {
   const base = {
@@ -131,13 +154,8 @@ export function screen(person: Person, channel: Channel, ctx: ComplianceContext)
   const country = normaliseCountry(person.country) ?? "";
   if (!country || GDPR_COUNTRIES.has(country)) {
     if (channel === "email") {
-      // Role addresses land in either column, so both spellings have to be checked.
-      const roleish = (v?: string) => !!v && ROLE_EMAIL.test(v);
-      const role = roleish(person.email)
-        ? person.email
-        : roleish(person.company.roleEmail)
-          ? person.company.roleEmail
-          : null;
+      // Role addresses land in either column; the one approved is the one the message goes to (`targetFor`).
+      const role = emailTarget(person);
       if (role) return { ...base, allowed: true, code: "ok", reason: `Permitted via the published role address ${role}.` };
       if (!person.email) return deny("no_identifier", "No email held.");
       return deny("gdpr_no_lawful_basis", "EU/UK individual: no lawful basis for cold contact from a purchased record.");

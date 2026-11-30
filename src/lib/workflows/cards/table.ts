@@ -34,7 +34,9 @@ export const tableCard: CardImpl = {
         const fromRow = "_rowId" in item;
         data = Object.fromEntries(Object.entries(item).filter(([k, v]) => isScalar(v) && k !== "_rowId" && !(fromRow && k === "status")));
       }
-      const rawKey = item[keyField] ?? data[keyField];
+      // A key column the card maps is the key: an item's own field of that name (a stray `id` from a web page) must not win over it.
+      const mapped = columns.some((f) => f.column.trim() === keyField);
+      const rawKey = mapped ? data[keyField] : (item[keyField] ?? data[keyField]);
       const key = rawKey === undefined || rawKey === null ? "" : normalizeKey(rawKey);
       const status = renderText(String(config.status ?? ""), ic).text.trim();
       return { key: key || null, data, status: status || (action === "upsert" ? DEFAULT_STATUS : "") };

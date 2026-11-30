@@ -57,10 +57,10 @@ test.beforeEach(async ({ request }) => {
   await reset(request);
 });
 
-test("creating the GTM template makes 16 cards, both tables and one campaign chat", async ({ request }) => {
+test("creating the GTM template makes 18 cards, both tables and one campaign chat", async ({ request }) => {
   const id = await create(request, "gtm");
   const { graph } = await (await request.get(`/api/workflows/${id}`)).json();
-  expect(graph.nodes).toHaveLength(16);
+  expect(graph.nodes).toHaveLength(18);
   expect(graph.nodes.filter((n: { type: string }) => n.type === "pickRows")).toHaveLength(2);
   expect((await table(request, "GTM accounts")).id).toBeTruthy();
   const outreach = await table(request, "GTM outreach");

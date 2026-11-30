@@ -652,7 +652,7 @@ export async function continueRun(userId: string, runId: string, nodeId: string,
   // A table deleted while the run waited can still be continued with none: the cards after the card are skipped.
   const table = await loadTable(userId, w.tableId);
   if (!table && ids.length > 0) return { ok: false, status: 400, error: "The table no longer exists." };
-  const picked = table && ids.length > 0 ? await offeredRows(table.id, w.statuses, ids) : [];
+  const picked = table && ids.length > 0 ? await offeredRows(table.id, w.statuses, ids, w.onlyIds) : [];
   if (picked.length !== ids.length) {
     return { ok: false, status: 400, error: "Some of those rows are not in this table or no longer have a status that is on offer. Reload the table and pick again." };
   }

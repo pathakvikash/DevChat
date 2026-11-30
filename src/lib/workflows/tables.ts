@@ -89,6 +89,9 @@ export const GTM_OUTREACH_COLUMNS: Column[] = [
   ...COMPANY_COLUMNS,
   col("channel", "Channel"),
   col("mode", "Mode"),
+  col("to", "Send to"),
+  col("research", "Research", "longtext"),
+  col("draftedAt", "Drafted", "date"),
   col("touch", "Touch", "number"),
   col("lastSentAt", "Last sent", "date"),
   col("repliedAt", "Replied", "date"),
@@ -277,8 +280,10 @@ export async function writeRows(table: TableInfo, action: "upsert" | "update", i
 }
 
 /** Rows of this table, by id, that carry one of `statuses`: what a Pick rows card may hand on. Others (another table's, or a status no longer on offer) are left out. Kept in the order of `ids`. */
-export async function offeredRows(tableId: string, statuses: string[], ids: string[]): Promise<RowItem[]> {
-  const rows = await prisma.dataTableRow.findMany({ where: { tableId, id: { in: ids }, status: { in: statuses } } });
+export async function offeredRows(tableId: string, statuses: string[], ids: string[], only?: string[]): Promise<RowItem[]> {
+  // `only`: the rows of this run (a Pick rows card with `onlyRows`); an id outside it is left out, however it is spelt.
+  const allowed = only ? ids.filter((id) => only.includes(id)) : ids;
+  const rows = await prisma.dataTableRow.findMany({ where: { tableId, id: { in: allowed }, status: { in: statuses } } });
   const byId = new Map(rows.map((r) => [r.id, item(r, parseRowData(r.data))]));
   return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
 }

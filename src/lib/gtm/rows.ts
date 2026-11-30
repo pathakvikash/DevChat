@@ -90,7 +90,7 @@ export function campaignFromRows(rows: RowItem[], now: Date): Campaign & { dropp
   const dropped: { id: string; reason: string }[] = [];
 
   for (const r of rows) {
-    if (r.status === "suppressed") continue;
+    if (r.status.toLowerCase() === "suppressed") continue;
     const id = str(r, "id");
     if (!id) { dropped.push({ id: "", reason: "no_id" }); continue; }
     const lastSentAt = str(r, "lastSentAt");

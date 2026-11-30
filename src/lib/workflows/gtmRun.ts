@@ -5,10 +5,10 @@ import { qualify, rankCompanies, type QualifyTargets } from "@/lib/gtm/qualify";
 import { DEFAULT_POLICY, dueFollowUps } from "@/lib/gtm/followup";
 import { campaignFromRows, rowToCompany, rowToPerson, type RowItem } from "@/lib/gtm/rows";
 import { resolveIdentifiers } from "@/lib/gtm/identifiers";
-import { isSuppressed, route, scoreSegments, screen, suppressionSet, type ComplianceContext } from "@/lib/gtm/services";
+import { isSuppressed, route, scoreSegments, screen, suppressionSet, targetFor, type ComplianceContext } from "@/lib/gtm/services";
 import type { Channel, ChannelPlan, Person, Segment } from "@/lib/gtm/types";
 
-export type GtmRule = "accounts" | "outreach" | "followups" | "scoreboard";
+export type GtmRule = "accounts" | "outreach" | "followups" | "scoreboard" | "release";
 /** A row as the rules read it, and as they hand it on: its columns, `status`, and `_rowId` when it came from a table. */
 export type GtmRow = RowItem & { _rowId?: string };
 export type GtmItem = Record<string, unknown> & { reasons: string[] };
@@ -16,6 +16,8 @@ export interface GtmResult {
   items: GtmItem[];
   count: number;
   removed: GtmItem[];
+  /** `accounts` only: items then removed, each with the `setStatus` a save card should give its row. */
+  all?: GtmItem[];
 }
 
 const CHANNELS: Channel[] = ["linkedin", "email", "whatsapp", "x", "instagram", "webform", "phone"];
@@ -41,13 +43,19 @@ function dayOf(value: unknown): string {
   return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 }
 
-/** What goes out today already, by channel: one per row sent today, since only the last send time is stored. */
+const is = (r: GtmRow, status: string) => r.status.trim().toLowerCase() === status;
+
+/**
+ * What goes out today already, by channel, one per row: rows sent today (only the last send time is stored) and rows drafted
+ * or approved today (`draftedAt`), so two runs in a day cannot pass a cap between them.
+ */
 function sentTodayBy(rows: GtmRow[], now: Date): Partial<Record<Channel, number>> {
   const today = now.toISOString().slice(0, 10);
   const out: Partial<Record<Channel, number>> = {};
   for (const r of rows) {
     const ch = text(r, "channel") as Channel;
-    if (CHANNELS.includes(ch) && dayOf(r["lastSentAt"]) === today) out[ch] = (out[ch] ?? 0) + 1;
+    const queued = (is(r, "drafted") || is(r, "approved")) && dayOf(r["draftedAt"]) === today;
+    if (CHANNELS.includes(ch) && (dayOf(r["lastSentAt"]) === today || queued)) out[ch] = (out[ch] ?? 0) + 1;
   }
   return out;
 }
@@ -72,7 +80,7 @@ function accounts(rows: GtmRow[], markets: string[]): GtmResult {
   const items: { row: GtmRow; company: ReturnType<typeof rowToCompany> }[] = [];
   const removed: GtmItem[] = [];
   for (const row of rows) {
-    if (row.status === "disqualified") continue;
+    if (is(row, "disqualified")) continue;
     const company = rowToCompany(row);
     if (!isOperatingMarket(company.country, markets)) {
       removed.push(tag(row, [`outside the markets we operate in (${company.country || "no country"})`]));
@@ -86,7 +94,43 @@ function accounts(rows: GtmRow[], markets: string[]): GtmResult {
     const q = company.qualification!;
     return tag(rowOf.get(company)!, q.reasons.map((r) => r.detail), { fitScore: q.score, band: q.band, missing: q.missing });
   });
-  return result(ranked, removed);
+  // Rows the market rule took out are disqualified, so a picker never offers them; the rest keep their status.
+  const all = [
+    ...ranked.map((i) => ({ ...i, setStatus: "" })),
+    ...removed.map((i) => ({ ...i, fitScore: 0, setStatus: "disqualified" })),
+  ];
+  return { ...result(ranked, removed), all };
+}
+
+/**
+ * The last check before anything is handed to the user to send, run on what they just approved: a contact who has replied,
+ * been suppressed (the list, or a replied or suppressed row at the same company, as they are now in `context`) or has no
+ * address left is taken out. The items are the message and where it goes (`to`), and nothing else about the person: in
+ * particular never their own email when only a role address was approved.
+ */
+function release(candidates: GtmRow[], context: GtmRow[], suppress: string): GtmResult {
+  const stop = suppressionSet(suppress, suppressionRows([...context, ...candidates]));
+  const items: GtmItem[] = [];
+  const removed: GtmItem[] = [];
+  for (const row of candidates) {
+    if (!text(row, "id")) { removed.push(tag(row, ["no id, so it cannot be tracked"])); continue; }
+    if (is(row, "replied") || is(row, "suppressed") || text(row, "repliedAt")) { removed.push(tag(row, ["replied or suppressed since it was drafted"])); continue; }
+    const person = rowToPerson(row);
+    if (isSuppressed(person, stop)) { removed.push(tag(row, ["suppressed: on the suppression list"])); continue; }
+    const channel = text(row, "channel") as Channel;
+    const to = CHANNELS.includes(channel) ? targetFor(person, channel) : undefined;
+    if (!to) { removed.push(tag(row, ["no address to send to"])); continue; }
+    const draft = text(row, "followUpDraft") || text(row, "draft");
+    if (!draft) { removed.push(tag(row, ["no draft"])); continue; }
+    items.push({
+      _rowId: row._rowId, id: text(row, "id"), company: text(row, "company"), domain: text(row, "domain"),
+      name: `${text(row, "firstName")} ${text(row, "lastName")}`.trim(), title: text(row, "title"),
+      channel, mode: text(row, "mode"), to,
+      subject: text(row, "followUpSubject") || text(row, "subject"), draft, checkNotes: text(row, "checkNotes"),
+      reasons: ["still clear to contact"],
+    });
+  }
+  return result(items, removed);
 }
 
 function outreach(rows: GtmRow[], markets: string[], suppress: string, now: Date): GtmResult {
@@ -95,7 +139,7 @@ function outreach(rows: GtmRow[], markets: string[], suppress: string, now: Date
   const items: GtmItem[] = [];
   const removed: GtmItem[] = [];
   for (const row of rows) {
-    if (row.status !== "new") continue;
+    if (!is(row, "new")) continue;
     if (!text(row, "id")) {
       removed.push(tag(row, ["no id, so it cannot be tracked"]));
       continue;
@@ -115,9 +159,14 @@ function outreach(rows: GtmRow[], markets: string[], suppress: string, now: Date
       removed.push(tag(row, why));
       continue;
     }
+    const to = targetFor(person, plan.chosen);
+    if (!to) {
+      removed.push(tag(row, [`${plan.chosen}: no address to send to`]));
+      continue;
+    }
     // Counted at once: a batch of new people must not all pick the channel that has one slot left.
     sentToday[plan.chosen] = (sentToday[plan.chosen] ?? 0) + 1;
-    items.push(tag(row, why, { channel: plan.chosen, mode: plan.action }));
+    items.push(tag(row, why, { channel: plan.chosen, mode: plan.action, to }));
   }
   return result(items, removed);
 }
@@ -133,13 +182,17 @@ function followups(rows: GtmRow[], suppress: string, now: Date): GtmResult {
     const row = rowOf.get(d.personId);
     if (!row) continue;
     if (isSuppressed(d.person, stop)) removed.push(tag(row, ["suppressed: on the suppression list"]));
-    else items.push(tag(row, [`touch ${d.touch} is due: ${d.daysSince} days since the last message`], { touch: d.touch, channel: d.channel, daysSince: d.daysSince }));
+    else {
+      const to = targetFor(d.person, d.channel);
+      if (!to) removed.push(tag(row, [`${d.channel}: no address to send to`]));
+      else items.push(tag(row, [`touch ${d.touch} is due: ${d.daysSince} days since the last message`], { touch: d.touch, channel: d.channel, daysSince: d.daysSince, to }));
+    }
   }
   for (const s of plan.skipped) {
     const row = rowOf.get(s.personId);
     if (row) removed.push(tag(row, [s.reason]));
   }
-  for (const r of rows) if (r.status === "suppressed") removed.push(tag(r, ["suppressed: marked in the table"]));
+  for (const r of rows) if (is(r, "suppressed")) removed.push(tag(r, ["suppressed: marked in the table"]));
   for (const d of campaign.dropped) {
     const row = rowOf.get(d.id);
     removed.push(row ? tag(row, [d.reason]) : { status: "", reasons: [d.reason] });
@@ -161,7 +214,7 @@ function scoreboard(rows: GtmRow[], markets: string[], suppress: string, now: Da
 }
 
 /** Runs one rule over the rows. `market` and `suppress` are the card's rendered text. */
-export function applyGtmRule(rule: GtmRule, rows: GtmRow[], opts: { market: string; suppress: string; now?: Date }): GtmResult {
+export function applyGtmRule(rule: GtmRule, rows: GtmRow[], opts: { market: string; suppress: string; now?: Date; context?: GtmRow[] }): GtmResult {
   const now = opts.now ?? new Date();
   const markets = parseMarkets(opts.market);
   switch (rule) {
@@ -169,5 +222,6 @@ export function applyGtmRule(rule: GtmRule, rows: GtmRow[], opts: { market: stri
     case "outreach": return outreach(rows, markets, opts.suppress, now);
     case "followups": return followups(rows, opts.suppress, now);
     case "scoreboard": return scoreboard(rows, markets, opts.suppress, now);
+    case "release": return release(rows, opts.context ?? [], opts.suppress);
   }
 }
