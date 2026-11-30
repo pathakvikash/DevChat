@@ -39,8 +39,22 @@ describe("GET /api/apps/[id]/icon", () => {
     expect((await get()).status).toBe(404);
     expect(appFetch).not.toHaveBeenCalled();
   });
-  it("404 for SVG", async () => {
+  it("SVG is served with the sandbox CSP", async () => {
     upstream("<svg/>", "image/svg+xml");
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+    expect(res.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+  it("accepts image/svg+xml; charset=utf-8", async () => {
+    upstream("<svg/>", "Image/SVG+XML; charset=utf-8");
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/svg+xml");
+  });
+  it("404 for text/html", async () => {
+    upstream("<html/>", "text/html");
     expect((await get()).status).toBe(404);
   });
   it("404 for a body over 256 KB", async () => {
