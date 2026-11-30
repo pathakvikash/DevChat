@@ -19,6 +19,7 @@ import {
   type ToolReportInfo,
 } from "@/app/hooks/useSettingsApi";
 import { fetchModelCatalog } from "@/app/hooks/useModelsApi";
+import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
 import { PROVIDERS, type ProviderDef } from "@/lib/providers";
 import type { ProviderStatus } from "@/lib/models";
 import { downloadBlob } from "@/lib/utils/download";
@@ -77,6 +78,7 @@ export default function SettingsPage() {
   useEffect(() => () => stopPairing(), []);
 
   const [defaultModel, setDefaultModel] = useState("");
+  const [answerStyle, setAnswerStyle] = useState<AnswerStyle>("standard");
   const [autoCompressThreshold, setAutoCompressThreshold] = useState(85);
 
   const [saved, setSaved] = useState(false);
@@ -121,6 +123,7 @@ export default function SettingsPage() {
       setBaseUrls(drafts);
       setSavedBaseUrls(saved);
       setDefaultModel(data.defaultModel || "");
+      setAnswerStyle(parseAnswerStyle(data.answerStyle));
     } catch {}
     if (typeof window !== "undefined") {
       setAutoCompressThreshold(
@@ -166,6 +169,7 @@ export default function SettingsPage() {
       else if (savedBaseUrls[p.id]) await apiDeleteSettings([p.baseUrlSettingKey]);
     }
     payload.defaultModel = defaultModel;
+    payload.answerStyle = answerStyle;
 
     await apiSaveSettings(payload);
 
@@ -268,6 +272,7 @@ export default function SettingsPage() {
     for (const p of PROVIDERS) if (keyDisplay[p.id]) toRemove.push(p.settingKey);
     for (const p of PROVIDERS) if (p.baseUrlSettingKey && savedBaseUrls[p.id]) toRemove.push(p.baseUrlSettingKey);
     if (defaultModel) toRemove.push("defaultModel");
+    toRemove.push("answerStyle");
     if (toRemove.length > 0) {
       await apiDeleteSettings(toRemove);
     }
@@ -278,6 +283,7 @@ export default function SettingsPage() {
     setKeyDraft("");
     setEditingKey(null);
     setDefaultModel("");
+    setAnswerStyle("standard");
     setAutoCompressThreshold(85);
     localStorage.removeItem(LOCAL_KEYS.autoCompressThreshold);
     setSaved(true);
@@ -543,6 +549,23 @@ export default function SettingsPage() {
               </select>
               <p className="text-xs text-zinc-500 mt-1">
                 Default model for new conversations.
+              </p>
+              <label htmlFor="answer-style" className="block text-sm font-medium mt-4 mb-1">
+                Answer style
+              </label>
+              <select
+                id="answer-style"
+                value={answerStyle}
+                onChange={(e) => setAnswerStyle(e.target.value as AnswerStyle)}
+                className="w-full glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm"
+              >
+                <option value="plain">Plain</option>
+                <option value="standard">Standard</option>
+                <option value="expert">Expert</option>
+                <option value="off">Off</option>
+              </select>
+              <p className="text-xs text-zinc-500 mt-1">
+                Clear answers: plain words, answer first, says when it isn&apos;t sure.
               </p>
             </div>
 

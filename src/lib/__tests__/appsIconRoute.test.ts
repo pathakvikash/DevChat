@@ -62,6 +62,12 @@ describe("GET /api/apps/[id]/icon", () => {
     expect(rules[icon].headers).toContainEqual({ key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
     expect(rules[icon].headers).toContainEqual({ key: "X-Content-Type-Options", value: "nosniff" });
   });
+  it("next.config's global CSP forbids framing by other sites", async () => {
+    const { default: config } = await import("../../../next.config");
+    const rules = await config.headers!();
+    const csp = rules.find((r) => r.source === "/(.*)")!.headers.find((h) => h.key === "Content-Security-Policy")!.value;
+    expect(csp).toContain("frame-ancestors 'self'");
+  });
   it("accepts image/svg+xml; charset=utf-8", async () => {
     upstream("<svg/>", "Image/SVG+XML; charset=utf-8");
     const res = await get();
