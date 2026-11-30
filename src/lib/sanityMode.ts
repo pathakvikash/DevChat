@@ -2,7 +2,7 @@
 // Every guard goes through this one function so there is a single place to audit.
 // The literal `process.env.NODE_ENV` is inlined by `next build`, so a production build
 // drops the whole gate as dead code; `env` is only read at runtime and can't do that.
-const SANITY_DB_URL = /^file:(.*[\\/])?sanity[\w-]*\.db(\?.*)?$/; // sanity.db, or sanity-s1.db for a sharded run
+const SANITY_DB_URL = /^file:([^?#]*[\\/])?sanity(-s\d+)?\.db$/; // sanity.db, or sanity-s1.db for a sharded run
 
 export function isSanityMode(env: NodeJS.ProcessEnv = process.env): boolean {
   return (

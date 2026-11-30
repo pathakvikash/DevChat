@@ -4,8 +4,9 @@
 // --brief sends every step's output to .next-sanity.log and prints one line per step plus the failed tests
 // (what an agent or CI needs). --changed runs only the specs that differ from main.
 // Anything else is passed to Playwright, e.g. `npm run sanity -- --e2e -g "Stop"`.
-// Playwright runs as N parallel shards (default min(4, half the cores); --shards=N or SANITY_SHARDS), each with its own
-// port, dist dir, DB, auth file and output folder. Explicit spec files, -g or --shard run one shard; --shards=1 is the old run.
+// Playwright runs as N parallel shards (default min(2, half the cores), at most 3; --shards=N or SANITY_SHARDS), each with its
+// own port, dist dir, DB, auth file and output folder. Explicit spec files, -g, --shard or --changed run one shard unless
+// --shards=N is given; --shards=1 is the old run.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import net from "node:net";
@@ -26,7 +27,7 @@ const passthrough = argv.filter((a) => !flags.has(a) && !a.startsWith("--shards=
 // Spec files, -g and --shard pick tests by hand: one shard unless --shards=N is given. Default 2, at most 3: every
 // shard is a `next dev` whose Turbopack compiles on all cores, and 4 of them took a 10-core machine to a load of 200.
 const MAX_SHARDS = 3;
-const picksTests = passthrough.some((a) => !a.startsWith("-") || /^(-g|--grep|--shard)(=|$)/.test(a));
+const picksTests = has("--changed") || passthrough.some((a) => !a.startsWith("-") || /^(-g|--grep|--shard)(=|$)/.test(a));
 const wanted = Number(shardsFlag ?? process.env.SANITY_SHARDS) || (picksTests ? 1 : Math.min(2, Math.max(1, Math.floor(os.availableParallelism() / 2))));
 const shardCount = Math.min(MAX_SHARDS, Math.max(1, wanted));
 if (wanted > MAX_SHARDS) console.log(`--shards=${wanted} clamped to ${MAX_SHARDS}: more dev servers overload the machine.`);
@@ -146,16 +147,35 @@ function readReport(file) {
     for (const c of suite.suites ?? []) walk(c, [...titles, c.title]);
   };
   for (const f of JSON.parse(readFileSync(file, "utf8")).suites) walk(f, []);
-  return out;
+  // The setup test runs once per shard, so the same name can repeat.
+  return { failed: [...new Set(out.failed)], flaky: [...new Set(out.flaky)] };
 }
 
 // Runs one shard; its output lines get a "[s<i>] " prefix, on the terminal or (--brief) in the log.
+// `info` collects what the summary needs when a shard dies without a failed test of its own (e.g. webServer timeout).
+const children = new Set();
+const deadShards = []; // { tag, tail } of shards that exited non-zero without printing a failed test
+// A killed parent must not leave `next dev` servers holding ports: forward the signal to each shard's process group.
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => {
+    for (const c of children) try { process.kill(-c.pid, sig); } catch {}
+    process.exit(1);
+  });
+}
+
 function runShard(args, env, tag) {
   return new Promise((resolve) => {
-    const child = spawn("npx", args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("npx", args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    children.add(child);
+    const info = { tag, tail: [], sawFailure: false };
     for (const stream of [child.stdout, child.stderr]) {
       let rest = "";
-      const emit = (l) => (logFd ? writeSync(logFd, `${tag} ${l}\n`) : console.log(`${tag} ${l}`));
+      const emit = (l) => {
+        info.tail = [...info.tail.slice(-29), l];
+        if (/^\s+\d+\) \[/.test(l)) info.sawFailure = true;
+        if (logFd) writeSync(logFd, `${tag} ${l}\n`);
+        else console.log(`${tag} ${l}`);
+      };
       stream.on("data", (d) => {
         const lines = (rest + d).split("\n");
         rest = lines.pop();
@@ -163,7 +183,11 @@ function runShard(args, env, tag) {
       });
       stream.on("end", () => rest && emit(rest));
     }
-    child.on("exit", (code) => resolve(code === 0));
+    child.on("exit", (code) => {
+      children.delete(child);
+      if (code !== 0 && !info.sawFailure) deadShards.push(info);
+      resolve(code === 0);
+    });
   });
 }
 
@@ -193,8 +217,9 @@ async function playwright() {
   // Staggered: the next shard starts once this one's server answers, so the first (heavy) compiles do not overlap.
   const runs = [];
   for (const s of shards) {
-    runs.push(runShard([...args, `--shard=${s.i + 1}/${shards.length}`], envFor(s), `[s${s.i}]`));
-    if (s.i < shards.length - 1) await serverUp(s.port);
+    const shardRun = runShard([...args, `--shard=${s.i + 1}/${shards.length}`], envFor(s), `[s${s.i}]`);
+    runs.push(shardRun);
+    if (s.i < shards.length - 1) await Promise.race([serverUp(s.port), shardRun]); // a dead shard must not cost 3 minutes
   }
   const oks = await Promise.all(runs);
   // One HTML report and one JSON from every shard's blob, so `npm run sanity:ui` and the summary cover all tests.
@@ -231,7 +256,7 @@ for (const s of lintOnly ? [] : shards) {
 
 // Next writes route types into the dist dir that `tsc` also reads; stale ones from another branch fail the typecheck.
 // Every shard dist dir goes, whatever the shard count of the last run.
-if (!has("--e2e") && !lintOnly) for (const d of [DIST, ...Array.from({ length: 16 }, (_, i) => `${DIST}-s${i}`)]) rmSync(path.join(root, d), { recursive: true, force: true });
+if (!has("--e2e") && !lintOnly) for (const d of [DIST, ...Array.from({ length: MAX_SHARDS }, (_, i) => `${DIST}-s${i}`)]) rmSync(path.join(root, d), { recursive: true, force: true });
 
 const results = [];
 for (const step of steps) {
@@ -266,6 +291,7 @@ if (failed) {
       ? pwReport.failed
       : [...new Set(log.filter((l) => /^(\[s\d+\])?\s+\d+\) \[/.test(l)).map((l) => l.trim().replace(/ ─+$/, "")))];
     console.log(tests.length ? `\n${tests.map((t, i) => `${i + 1}) ${t}`).join("\n")}` : `\n${log.slice(-30).join("\n")}`);
+    for (const d of deadShards) console.log(`\n${d.tag} exited with an error and no failed test (setup or server problem), last lines:\n${d.tail.join("\n")}`);
     console.log(`\nFull output: ${LOG}`);
   } else if (pwReport?.failed.length) {
     console.log(`\n${pwReport.failed.map((t, i) => `${i + 1}) ${t}`).join("\n")}`);

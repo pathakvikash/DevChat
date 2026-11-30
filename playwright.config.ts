@@ -26,7 +26,14 @@ const DIST = process.env.SANITY_DIST_DIR_OVERRIDE || ".next-sanity";
 if (!/^\.next-sanity[\w-]*$/.test(DIST)) throw new Error(`SANITY_DIST_DIR_OVERRIDE must look like ".next-sanity-3215", got "${DIST}"`);
 // SANITY_DB picks one shard's file; only a plain `sanity….db` name inside prisma/ is accepted, so dev.db is out of reach.
 const DB_FILE = process.env.SANITY_DB || "sanity.db";
-if (!/^sanity[\w-]*\.db$/.test(DB_FILE)) throw new Error(`SANITY_DB must look like "sanity-s1.db", got "${DB_FILE}"`);
+if (!/^sanity(-s\d+)?\.db$/.test(DB_FILE)) throw new Error(`SANITY_DB must look like "sanity-s1.db", got "${DB_FILE}"`);
+// Where the shard's blob and the summary's JSON go: fixed shapes, so a stray env var cannot make Playwright write elsewhere.
+const BLOB_DIR = process.env.SANITY_BLOB_DIR;
+if (BLOB_DIR && !/^blob-report\/s\d+$/.test(BLOB_DIR)) throw new Error(`SANITY_BLOB_DIR must look like "blob-report/s1", got "${BLOB_DIR}"`);
+const JSON_FILE = process.env.SANITY_JSON;
+if (JSON_FILE && (path.dirname(JSON_FILE) !== __dirname || !/^\.next-sanity[\w-]*-report\.json$/.test(path.basename(JSON_FILE)))) {
+  throw new Error(`SANITY_JSON must be "<repo>/.next-sanity…-report.json", got "${JSON_FILE}"`);
+}
 const DB_URL = `file:${path.join(__dirname, "prisma", DB_FILE)}`;
 
 export default defineConfig({
@@ -39,9 +46,9 @@ export default defineConfig({
   grepInvert: live ? undefined : /@live/,
   outputDir: OUTPUT_DIR,
   // Shards write blobs that scripts/sanity.mjs merges into one HTML report; SANITY_JSON feeds its failed/flaky summary.
-  reporter: process.env.SANITY_BLOB_DIR
-    ? [["list"], ["blob", { outputDir: process.env.SANITY_BLOB_DIR }]]
-    : [["list"], ["html", { open: "never" }], ...(process.env.SANITY_JSON ? [["json", { outputFile: process.env.SANITY_JSON }] as const] : [])],
+  reporter: BLOB_DIR
+    ? [["list"], ["blob", { outputDir: BLOB_DIR }]]
+    : [["list"], ["html", { open: "never" }], ...(JSON_FILE ? [["json", { outputFile: JSON_FILE }] as const] : [])],
   expect: {
     timeout: 10_000,
     toHaveScreenshot: { animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.01 },
