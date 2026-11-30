@@ -92,6 +92,13 @@ export function useVoiceDictation(
     }
   }, []);
 
+  /** Stops listening but lets the recognizer deliver what it already heard (stop(), not abort()). */
+  const finish = useCallback(() => {
+    isListeningRef.current = false;
+    setIsListening(false);
+    try { recognitionRef.current?.stop() } catch { }
+  }, []);
+
   const start = useCallback(() => {
     if (!SpeechRecognition) return;
 
@@ -166,5 +173,5 @@ export function useVoiceDictation(
     };
   }, []);
 
-  return { isListening, toggle, start, stop, isSupported };
+  return { isListening, toggle, start, stop, finish, isSupported };
 }

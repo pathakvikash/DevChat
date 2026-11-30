@@ -228,3 +228,7 @@ export const BARGE_RATIO = 0.8;
 export const BARGE_MS = 250;
 export const shouldBargeIn = (mic: number, play: number, msAbove: number): boolean =>
   mic > Math.max(BARGE_FLOOR, play * BARGE_RATIO) && msAbove >= BARGE_MS;
+
+/** Mic button: a press longer than this is hold-to-talk (released = stop); a shorter one is a click (toggle). */
+export const HOLD_MS = 300;
+export const isHoldPress = (pressedMs: number): boolean => pressedMs > HOLD_MS;

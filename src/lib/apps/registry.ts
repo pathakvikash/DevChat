@@ -79,8 +79,25 @@ function toRecord(row: AppRow): AppRecord {
     status: row.status === "unreachable" ? "unreachable" : "ok",
     tools: parseTools(row.toolsJson),
     toolsCachedAt: row.toolsCachedAt?.toISOString(),
+    ...(m.suggest ? { suggest: m.suggest } : {}),
   };
 }
+
+/** Why the manifest's `suggest` cannot be used with these tools, or null when it can (or there is none). */
+export function suggestProblem(m: Pick<AppManifest, "suggest">, tools: AppTool[]): string | null {
+  if (!m.suggest) return null;
+  const t = tools.find((x) => x.name === m.suggest!.tool);
+  if (!t) return `suggest.tool ${m.suggest.tool} is not one of the listed tools; composer suggestions are off`;
+  if (!t.readOnly) return `suggest.tool ${m.suggest.tool} is not marked read-only; composer suggestions are off`;
+  return null;
+}
+
+/** The manifest as stored: `suggest` is dropped when its tool is missing or not read-only. */
+const withValidSuggest = (m: AppManifest, tools: AppTool[]): AppManifest => {
+  if (!suggestProblem(m, tools)) return m;
+  const { suggest: _s, ...rest } = m;
+  return rest;
+};
 
 export async function listApps(userId: string, opts: { includeUnapproved?: boolean } = {}): Promise<AppRecord[]> {
   void userId; // apps are global; the argument keeps the AppRegistry shape
@@ -117,8 +134,10 @@ async function listLive(mcpUrl: string, headers: Record<string, string>): Promis
   });
 }
 
-export function toolWarnings(m: Pick<AppManifest, "permission" | "auth">, tools: AppTool[]): string[] {
+export function toolWarnings(m: Pick<AppManifest, "permission" | "auth" | "suggest">, tools: AppTool[]): string[] {
   const w: string[] = [];
+  const s = suggestProblem(m, tools);
+  if (s) w.push(s);
   if (m.permission === "read") for (const t of tools) if (!t.readOnly) w.push(`permission is "read" but tool ${t.name} is not marked read-only`);
   if (m.auth === "none") w.push("auth is none: the app will not know which user is calling");
   if (tools.length === 0) w.push("no tools were listed");
@@ -185,7 +204,7 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
     name: manifest.name,
     baseUrl: manifest.baseUrl,
     mcpUrl: manifest.mcp.url,
-    manifestJson: JSON.stringify(manifest),
+    manifestJson: JSON.stringify(withValidSuggest(manifest, tools ?? parseTools(existing?.toolsJson ?? "[]"))),
     auth: manifest.auth,
     permission: manifest.permission,
     approved: true,
@@ -217,7 +236,7 @@ const toolsChanged = (fresh: AppTool[], stored: AppTool[]) =>
 
 const linksKey = (l: Record<string, string> | undefined) => JSON.stringify(Object.entries(l ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
 
-/** Re-fetch manifest and tools. A changed origin, permission, auth, sso path, deep links, goodFor or tool set (name, readOnly, description, schema) sets approved=false until the owner re-approves. */
+/** Re-fetch manifest and tools. A changed origin, permission, auth, sso path, deep links, goodFor, suggest or tool set (name, readOnly, description, schema) sets approved=false until the owner re-approves. */
 export async function refreshApp(id: string, ownerEmail: string): Promise<{ app: AppRecord; changed: string[] } | null> {
   const row: AppRow | null = await db.app.findUnique({ where: { id } });
   if (!row) return null;
@@ -236,13 +255,15 @@ export async function refreshApp(id: string, ownerEmail: string): Promise<{ app:
   const stored = parseTools(row.toolsJson);
   if (tools && toolsChanged(tools, stored)) changed.push("tools");
   if (manifest.goodFor !== old.goodFor) changed.push("goodFor"); // goodFor goes into the system prompt
+  const effective = withValidSuggest(manifest, tools ?? stored);
+  if (stable(effective.suggest ?? null) !== stable(old.suggest ?? null)) changed.push("suggest"); // compared after the read-only check drops a bad one
   const updated: AppRow = await db.app.update({
     where: { id },
     data: {
       name: manifest.name,
       baseUrl: manifest.baseUrl,
       mcpUrl: manifest.mcp.url,
-      manifestJson: JSON.stringify(manifest),
+      manifestJson: JSON.stringify(effective),
       auth: manifest.auth,
       permission: manifest.permission,
       status: tools ? "ok" : "unreachable",
@@ -263,6 +284,8 @@ export interface AppCallResult {
   structured?: OrreryResult;
   /** Only with `opts.job`: the validated job status (structuredContent, or JSON in the text). */
   job?: JobStatus;
+  /** Only with `opts.suggest`: the unvalidated structuredContent (up to 1 MB), for the suggestions parser. */
+  raw?: unknown;
   isError?: boolean;
 }
 
@@ -327,6 +350,12 @@ async function setStatus(row: AppRow, status: "ok" | "unreachable") {
  * code or an MCP error result means the app answered, so it is reachable. A message is read as an HTTP status only
  * in an explicit "HTTP ... 502" / "status 502" form, never from a stray number.
  */
+/** A timeout or abort (DOMException TimeoutError / AbortError, MCP RequestTimeout -32001). */
+export const isTimeout = (e: unknown): boolean => {
+  const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
+  return name === "TimeoutError" || name === "AbortError" || code === -32001;
+};
+
 const isDown = (e: unknown): boolean => {
   const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
   if (name === "TimeoutError" || code === -32001) return true;
@@ -341,7 +370,9 @@ export async function callAppTool(
   appId: string,
   toolName: string,
   args: Record<string, unknown>,
-  opts: { signal?: AbortSignal; timeoutMs?: number; job?: boolean } = {},
+  /** `suggest`: composer suggest/fill calls. The tool must be read-only whatever the app's permission, the raw
+   *  structuredContent comes back in `raw`, and a timeout or abort never marks the app unreachable (short timeouts). */
+  opts: { signal?: AbortSignal; timeoutMs?: number; job?: boolean; suggest?: boolean } = {},
 ): Promise<AppCallResult> {
   const t0 = Date.now();
   let ok = false;
@@ -351,6 +382,7 @@ export async function callAppTool(
     const tool = parseTools(row.toolsJson).find((t) => t.name === toolName);
     if (!tool) throw new Error(`App "${appId}" has no tool "${toolName}"`);
     if (row.permission === "read" && !tool.readOnly) throw new Error(`Tool "${toolName}" is not read-only and app "${appId}" only has read permission`);
+    if (opts.suggest && !tool.readOnly) throw new Error(`Tool "${toolName}" is not read-only`);
     const m = manifestSchema.parse(JSON.parse(row.manifestJson));
     const headers = await authHeaders(m, email, decryptSecret(row.secretEnc));
     let result;
@@ -359,13 +391,15 @@ export async function callAppTool(
         client.callTool({ name: toolName, arguments: args }, undefined, req),
       );
     } catch (e) {
-      if (!opts.signal?.aborted && isDown(e)) await setStatus(row, "unreachable");
+      if (!opts.signal?.aborted && isDown(e) && !(opts.suggest && isTimeout(e))) await setStatus(row, "unreachable");
       throw e;
     }
     await setStatus(row, "ok");
-    const shaped = shapeResult(appId, toolName, result as any, opts.job);
+    const shaped = shapeResult(appId, toolName, result as any, opts.job || opts.suggest);
     ok = !shaped.isError;
     if (opts.job && ok) shaped.job = parseJob(shaped, (result as any).structuredContent);
+    const sc = (result as any).structuredContent;
+    if (opts.suggest && ok && sc !== undefined && Buffer.byteLength(JSON.stringify(sc)) <= MAX_STRUCTURED_BYTES) shaped.raw = sc;
     return shaped;
   } finally {
     console.info(JSON.stringify({ evt: "app_call", userId, appId, tool: toolName, ms: Date.now() - t0, ok }));

@@ -7,6 +7,8 @@ function installFakes() {
   w.__spoken = [];
   w.__cancels = 0;
   w.__recStarts = 0;
+  w.__recStops = 0;
+  w.__recAborts = 0;
   class FakeRecognition {
     onresult: ((e: unknown) => void) | null = null;
     onerror: ((e: unknown) => void) | null = null;
@@ -18,8 +20,12 @@ function installFakes() {
       w.__recStarts++;
       w.__rec = this;
     }
-    stop() {}
-    abort() {}
+    stop() {
+      w.__recStops++;
+    }
+    abort() {
+      w.__recAborts++;
+    }
   }
   w.SpeechRecognition = FakeRecognition;
   w.webkitSpeechRecognition = FakeRecognition;
@@ -73,6 +79,7 @@ function installFakes() {
 
 const spoken = (page: Page) => page.evaluate(() => ((window as any).__spoken as string[]).join(" | "));
 const recStarts = (page: Page) => page.evaluate(() => (window as any).__recStarts as number);
+const recCount = (page: Page, k: "__recStops" | "__recAborts") => page.evaluate((key) => (window as any)[key] as number, k);
 const panel = (page: Page) => page.getByRole("region", { name: "Voice conversation" });
 const confirmEach = async (page: Page) => {
   const options = page.getByRole("button", { name: "Mode options" }).first();
@@ -105,6 +112,59 @@ test("dictation fills the composer, a blocked mic shows a toast, and no speech A
   await expect(bpage.getByRole("button", { name: "Voice dictation" })).toHaveCount(0);
   await expect(bpage.getByRole("button", { name: "Talk mode" })).toHaveCount(0);
   await bare.close();
+});
+
+/** The dictation mic; its name is "Release to stop" while a hold is on. */
+const micButton = (page: Page) => page.getByRole("button", { name: /^(Voice dictation|Release to stop)$/ });
+
+test("a quick click on the mic still toggles dictation on and a second click toggles it off", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  await openChat(page, await createChat(request, { title: "Mic click" }));
+  const mic = micButton(page);
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(500);
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await mic.click();
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+  expect(await recStarts(page)).toBe(1);
+});
+
+test("hold the mic: dictates while pressed, stops once on release, keeps the last words, sends nothing", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  await openChat(page, await createChat(request, { title: "Mic hold" }));
+  const mic = micButton(page);
+  const box = (await mic.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(500);
+  await expect(mic).toHaveAccessibleName("Release to stop");
+  await page.evaluate(() => (window as any).__final("said while holding"));
+  await page.mouse.up();
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+  await expect(mic).toHaveAccessibleName("Voice dictation");
+  await expect(composer(page)).toHaveValue("said while holding");
+  expect(await recStarts(page)).toBe(1);
+  expect(await recCount(page, "__recStops")).toBe(1);
+  expect(await recCount(page, "__recAborts")).toBe(0);
+  await expect(messages(page)).toHaveCount(0);
+});
+
+test("hold the mic and move off the button: dictation stops", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  await openChat(page, await createChat(request, { title: "Mic leave" }));
+  const mic = micButton(page);
+  const box = (await mic.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(mic).toHaveAttribute("aria-pressed", "true");
+  await page.waitForTimeout(500);
+  await page.mouse.move(box.x + box.width / 2, box.y - 200, { steps: 4 });
+  await expect(mic).toHaveAttribute("aria-pressed", "false");
+  expect(await recCount(page, "__recStops")).toBe(1);
+  await page.mouse.up();
+  expect(await recCount(page, "__recStops")).toBe(1);
 });
 
 test("Talk mode in Ask: your words are sent, the reply is spoken, listening resumes, Esc closes", async ({ page, request }) => {

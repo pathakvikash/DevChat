@@ -131,7 +131,7 @@ export function calculateDetailedContextUsage(
   compressedSummary?: string | null,
   toolSpecs = "",
 ): TokenCountResult & { breakdown: DetailedTokenBreakdown } {
-  const base = countTokens(sections.base);
+  const base = countTokens([sections.base, sections.style].filter(Boolean).join("\n\n"));
   const instructions = sections.instructions ? countTokens(sections.instructions) : 0;
   const persona = sections.persona ? countTokens(sections.persona) : 0;
   const skills = sections.skills ? countTokens(sections.skills) : 0;

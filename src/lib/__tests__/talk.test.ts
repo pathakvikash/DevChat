@@ -6,6 +6,8 @@ import {
   shouldBargeIn,
   CHUNK_MAX,
   hasPendingTool,
+  HOLD_MS,
+  isHoldPress,
   pendingWork,
   CUE_CODE,
   CUE_DETAILS,
@@ -229,5 +231,13 @@ describe("shouldBargeIn", () => {
     expect(shouldBargeIn(BARGE_FLOOR, 0, 1000)).toBe(false);
     expect(shouldBargeIn(0.5, 0.7, 1000)).toBe(false); // the speaker leaking into the mic
     expect(shouldBargeIn(0.9, 0.7, 1000)).toBe(true);
+  });
+});
+
+describe("isHoldPress", () => {
+  it("a press longer than HOLD_MS is a hold, anything up to it is a click", () => {
+    expect(isHoldPress(0)).toBe(false);
+    expect(isHoldPress(HOLD_MS)).toBe(false);
+    expect(isHoldPress(HOLD_MS + 1)).toBe(true);
   });
 });

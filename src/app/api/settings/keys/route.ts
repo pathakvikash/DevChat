@@ -3,13 +3,14 @@ import { getSettingsKeys, setSettingsKey, deleteSettingsKey, maskKey } from "@/l
 import { PROVIDERS } from "@/lib/providers";
 import { detectionAvailable } from "@/lib/providerDetect";
 import { requireUserId } from "@/lib/auth";
+import { ANSWER_STYLES } from "@/lib/answerStyle";
 import { canUseHostTools, hostToolsReason } from "@/lib/hostAccess";
 
 const PROVIDER_KEYS = PROVIDERS.flatMap((p) =>
   p.baseUrlSettingKey ? [p.settingKey, p.baseUrlSettingKey] : [p.settingKey],
 );
 
-const ALL_KEYS = [...PROVIDER_KEYS, "defaultModel", "searchProvider", "customInstructions"];
+const ALL_KEYS = [...PROVIDER_KEYS, "defaultModel", "searchProvider", "customInstructions", "answerStyle"];
 
 function isSecret(name: string) {
   return name.endsWith("ApiKey");
@@ -42,6 +43,7 @@ export async function PUT(req: NextRequest) {
   const body = await req.json();
   const updated: string[] = [];
   for (const name of ALL_KEYS) {
+    if (name === "answerStyle" && !(ANSWER_STYLES as readonly string[]).includes(body[name])) continue;
     if (typeof body[name] === "string") {
       await setSettingsKey(userId, name, body[name]);
       updated.push(name);

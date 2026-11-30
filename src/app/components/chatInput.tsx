@@ -3,7 +3,7 @@
 import type { ChatMode } from "@/app/components/conversation/types";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useToast } from "./Toast";
-import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText } from "lucide-react";
+import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText, MessageSquareText } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
 import QuoteCards from "./QuoteCards";
@@ -22,8 +22,11 @@ import {
   type SlashCommand,
 } from "@/lib/commands";
 import { useVoiceDictation } from "@/lib/useVoiceDictation";
+import { HOLD_MS, isHoldPress } from "@/lib/talk";
 import type { QuoteCard } from "@/lib/utils/quoteReply";
 import { findMentionQuery, formatSize, matchMentionFiles } from "@/lib/utils/fileMentions";
+import { useApps } from "@/app/hooks/useApps";
+import AppSuggestPopover, { suggestLabel } from "./AppSuggestPopover";
 
 /** Max composer height before it starts scrolling. */
 const MAX_INPUT_HEIGHT = 200;
@@ -167,7 +170,7 @@ export default function ChatInput({
   });
   const targetRef = useRef<string | null>(null);
   const { toast } = useToast();
-  const { isListening, start: startVoice, stop: stopVoice, isSupported: voiceSupported } =
+  const { isListening, start: startVoice, stop: stopVoice, finish: finishVoice, isSupported: voiceSupported } =
     useVoiceDictation(
       useCallback((text: string) => {
         const add = (current: string) => current + (current && !current.endsWith(" ") ? " " : "") + text;
@@ -197,6 +200,63 @@ export default function ChatInput({
     startVoice();
   }
 
+  // Hold-to-talk. A press starts dictation at once; at release a press over HOLD_MS stops it (finish keeps the last words),
+  // a shorter one is a click and leaves it on. Pressing while already on is a click that stops it.
+  const press = useRef<{ at: number; wasOn: boolean } | null>(null);
+  const [holding, setHolding] = useState(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const micRef = useRef<HTMLButtonElement>(null);
+  const micOn = isListening && voiceTarget === null;
+  const latest = useRef({ dictateTo, stopVoice, finishVoice, micOn });
+  useEffect(() => {
+    latest.current = { dictateTo, stopVoice, finishVoice, micOn };
+  });
+  /** `up`: the pointer was released on the button. Otherwise it left, was cancelled, or the window lost focus. */
+  const endPress = useCallback((up: boolean, pointerId?: number) => {
+    const p = press.current;
+    if (!p) return;
+    press.current = null;
+    clearTimeout(holdTimer.current);
+    setHolding(false);
+    if (pointerId !== undefined) {
+      try { micRef.current?.releasePointerCapture(pointerId) } catch { }
+    }
+    const { stopVoice, finishVoice } = latest.current;
+    if (p.wasOn) {
+      if (up) stopVoice();
+    } else if (!up || isHoldPress(Date.now() - p.at)) finishVoice();
+  }, []);
+  useEffect(() => {
+    const blur = () => endPress(false);
+    window.addEventListener("blur", blur);
+    return () => window.removeEventListener("blur", blur);
+  }, [endPress]);
+
+  // Ctrl+Shift+Space held while focus is in this composer: the same hold-to-talk. Key repeat is ignored.
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!voiceSupported || talkOpen || isLoading) return;
+    let held = false;
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !e.ctrlKey || !e.shiftKey || e.metaKey || e.altKey || !formRef.current?.contains(document.activeElement)) return;
+      e.preventDefault();
+      if (e.repeat || held || latest.current.micOn) return;
+      held = true;
+      latest.current.dictateTo(null);
+    };
+    const up = (e: KeyboardEvent) => {
+      if (!held || (e.code !== "Space" && e.key !== "Control" && e.key !== "Shift")) return;
+      held = false;
+      latest.current.finishVoice();
+    };
+    document.addEventListener("keydown", down);
+    document.addEventListener("keyup", up);
+    return () => {
+      document.removeEventListener("keydown", down);
+      document.removeEventListener("keyup", up);
+    };
+  }, [voiceSupported, talkOpen, isLoading]);
+
   // The target card was removed or sent: stop listening.
   useEffect(() => {
     if (isListening && voiceTarget !== null && !quotes.some((q) => q.id === voiceTarget)) {
@@ -214,11 +274,20 @@ export default function ChatInput({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dictateQuoteId, quotes]);
 
+  // Prompts from apps that declare `suggest`. While the popover is open the slash and @ menus stay closed.
+  const suggestApps = useApps().apps.filter((a) => a.suggest);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  function closeSuggest(refocus: boolean) {
+    setSuggestOpen(false);
+    if (refocus) textareaRef.current?.focus();
+  }
+
   const cmdQuery = activeCommandQuery(input);
   const cmdMatches: SlashCommand[] = cmdQuery !== null ? matchCommands(cmdQuery) : [];
   const [cmdIndex, setCmdIndex] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState<string | null>(null);
   const showCommands =
+    !suggestOpen &&
     cmdQuery !== null &&
     cmdQuery !== cmdDismissed &&
     cmdMatches.length > 0;
@@ -233,7 +302,7 @@ export default function ChatInput({
   const mentionKey = mentionQuery ? `${mentionQuery.start}:${mentionQuery.query}` : null;
   const [mentionDismissed, setMentionDismissed] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
-  const showMentions = mentionQuery !== null && mentionKey !== mentionDismissed && !showCommands;
+  const showMentions = !suggestOpen && mentionQuery !== null && mentionKey !== mentionDismissed && !showCommands;
   // The list belongs to one chat and folder. It is fetched when the picker first opens, and again after a failure.
   const listKey = `${conversationId}|${workingFolder ?? ""}`;
   const [folderList, setFolderList] = useState<{ key: string; status: "ready" | "error"; files: { path: string; size: number }[] } | null>(null);
@@ -272,6 +341,20 @@ export default function ChatInput({
     setMentions((prev) => (prev.includes(path) ? prev : [...prev, path]));
     caretAfterPick.current = pos;
     textareaRef.current?.focus();
+  }
+
+  /** A prompt from an app goes in at the caret (replacing a selection). It is only inserted, never sent. */
+  function insertSuggestion(text: string) {
+    // The latest text and caret, not this render's: a fill resolves later, and the user may have typed since.
+    const current = inputRef.current;
+    const el = textareaRef.current;
+    const start = Math.min(el ? el.selectionStart : current.length, current.length);
+    const end = Math.min(el ? el.selectionEnd : start, current.length);
+    setInput(current.slice(0, start) + text + current.slice(end));
+    setCaret(start + text.length);
+    caretAfterPick.current = start + text.length;
+    closeSuggest(false);
+    focusTextarea();
   }
 
   const applyCommand = useCallback(
@@ -513,7 +596,15 @@ export default function ChatInput({
           </div>
         )}
 
+        {/* Outside the form (its inputs must never submit it); the 0-height anchor sits on the form's top edge. */}
+        {suggestOpen && suggestApps.length > 0 && (
+          <div className="relative">
+            <AppSuggestPopover apps={suggestApps} label={suggestLabel(suggestApps)} onInsert={insertSuggestion} onClose={closeSuggest} />
+          </div>
+        )}
+
         <form
+          ref={formRef}
           onSubmit={onSubmit}
           onDragEnter={handleDragEnter}
           onDragLeave={handleDragLeave}
@@ -606,6 +697,7 @@ export default function ChatInput({
                 setInput(e.target.value);
                 setCaret(e.target.selectionStart);
                 setMentionIndex(0);
+                setSuggestOpen(false);
               }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               placeholder={
@@ -815,6 +907,21 @@ export default function ChatInput({
             </AnimatePresence>
           </div>
 
+          {suggestApps.length > 0 && (
+            <button
+              type="button"
+              data-suggest-trigger
+              onClick={() => setSuggestOpen((o) => !o)}
+              disabled={isLoading}
+              aria-expanded={suggestOpen}
+              title={`${suggestLabel(suggestApps)} from your apps`}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)] disabled:opacity-50 disabled:pointer-events-none"
+            >
+              <MessageSquareText size={14} aria-hidden />
+              {suggestLabel(suggestApps)}
+            </button>
+          )}
+
           <input
             ref={fileInputRef}
             type="file"
@@ -868,18 +975,40 @@ export default function ChatInput({
 
             {voiceSupported && (
               <button
+                ref={micRef}
                 type="button"
-                onClick={() => dictateTo(null)}
+                // Mouse and touch go through the pointer events; a keyboard click (detail 0) just toggles.
+                onClick={(e) => {
+                  if (e.detail === 0) dictateTo(null);
+                }}
+                onPointerDown={(e) => {
+                  if (e.button !== 0 || press.current) return;
+                  press.current = { at: Date.now(), wasOn: micOn };
+                  try { e.currentTarget.setPointerCapture(e.pointerId) } catch { }
+                  if (!micOn) {
+                    dictateTo(null);
+                    holdTimer.current = setTimeout(() => setHolding(true), HOLD_MS);
+                  }
+                }}
+                onPointerUp={(e) => endPress(true, e.pointerId)}
+                onPointerCancel={(e) => endPress(false, e.pointerId)}
+                onPointerLeave={(e) => endPress(false, e.pointerId)}
+                // Pointer capture keeps pointerleave from firing, so check the bounds while the pointer moves.
+                onPointerMove={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) endPress(false, e.pointerId);
+                }}
+                onContextMenu={(e) => e.preventDefault()}
                 disabled={isLoading || talkOpen}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all ${
-                  isListening && voiceTarget === null
+                className={`flex h-8 w-8 shrink-0 touch-none select-none items-center justify-center rounded-full transition-all [-webkit-touch-callout:none] ${
+                  micOn
                     ? "glass-button-primary text-white"
                     : "text-zinc-400 hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
                 } disabled:opacity-50`}
-                style={isListening && voiceTarget === null ? { animation: "mic-pulse 2s ease-in-out infinite" } : undefined}
-                title={isListening && voiceTarget === null ? "Stop dictation" : "Voice dictation"}
-                aria-label="Voice dictation"
-                aria-pressed={isListening && voiceTarget === null}
+                style={micOn ? { animation: "mic-pulse 2s ease-in-out infinite" } : undefined}
+                title={holding ? "Release to stop" : micOn ? "Stop dictation" : "Voice dictation"}
+                aria-label={holding ? "Release to stop" : "Voice dictation"}
+                aria-pressed={micOn}
               >
                 {isListening && voiceTarget === null ? (
                   <Mic size={16} className="animate-pulse" />

@@ -14,6 +14,7 @@ import { loadParentContext, type MainContext } from "./loadParentContext";
 import type { AgentTarget } from "./agentMessages";
 import { appsPromptSection } from "@/lib/apps/chatTools";
 import type { AppRecord } from "@/lib/apps/types";
+import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
 
 const VAS_TODO_SECTION = `TASK TRACKING — \`createTodos\` / \`createTodo\` / \`updateTodo\`
 You MUST use todos for ANY request with multiple steps. Call \`createTodos\` ONCE at the start with ALL steps listed, then update each with \`updateTodo\` as you complete it. This gives the user real-time progress — they can see exactly what you're doing. \`createTodo\` (singular) is for adding one-off items mid-task. This is mandatory.`;
@@ -99,6 +100,21 @@ export function honestyBase({ modelId, useTools, fetchUrl, mayFallBack, cli }: H
     .join("\n");
 }
 
+/** The default "clear answers" style; null when off. Honesty rules (no invented facts) live in honestyBase. */
+export function styleSection(level: AnswerStyle): string | null {
+  if (level === "off") return null;
+  return [
+    "Lead with the answer in the first sentence, then the reasons.",
+    level === "expert"
+      ? "Be terse; field terms are fine."
+      : "Use plain words; define a technical term in a few words the first time you use it.",
+    "Give numbers with units and say where they come from. Mark anything you are unsure of or could not check as unverified instead of filling the gap. If the user, a persona or an active skill asks for a different format, follow that.",
+    level === "plain" ? "Short sentences; one concrete example when it helps." : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** The chats a model can message with sendToChat. Empty when none is open or the model has no tools. */
 export function openChatsSection(targets: AgentTarget[]): string | null {
   if (!targets.length) return null;
@@ -149,6 +165,8 @@ export interface BuildSystemPromptOptions {
  *  `null` when the section wasn't generated. */
 export interface SystemPromptSections {
   base: string;
+  /** The answer-style block; null when the user turned it off. */
+  style?: string | null;
   instructions: string | null;
   persona: string | null;
   skills: string | null;
@@ -208,6 +226,8 @@ export async function buildSystemPrompt(
   ]
     .filter(Boolean)
     .join("\n\n");
+
+  const style = styleSection(parseAnswerStyle(await getSettingsKey(opts.userId, "answerStyle")));
 
   const customInstructions = await getSettingsKey(opts.userId, "customInstructions");
   const instructions =
@@ -277,8 +297,8 @@ export async function buildSystemPrompt(
 
   const apps = useTools ? appsPromptSection(opts.apps ?? []) : null;
 
-  const sections: SystemPromptSections = { base, instructions, persona, skills, tools, folder, memory, compressed, main, kb, generativeUi, apps };
-  const text = [base, instructions, persona, skills, tools, folder, memory, compressed, main, kb, generativeUi, apps]
+  const sections: SystemPromptSections = { base, style, instructions, persona, skills, tools, folder, memory, compressed, main, kb, generativeUi, apps };
+  const text = [base, style, instructions, persona, skills, tools, folder, memory, compressed, main, kb, generativeUi, apps]
     .filter((s): s is string => Boolean(s))
     .join("\n\n");
 
