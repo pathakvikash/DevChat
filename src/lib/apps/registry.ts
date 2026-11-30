@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withMcpClient } from "@/lib/mcp/client";
 import { appFetch } from "@/lib/net/safeFetch";
-import { decryptValue, encryptValue } from "@/lib/settings";
+import { decryptValue, encryptValue, SettingsDecryptError } from "@/lib/settings";
 import { fetchManifest } from "./manifest";
 import { signAppToken } from "./token";
 import {
@@ -17,6 +17,15 @@ import {
   type JobStatus,
   type OrreryResult,
 } from "./types";
+
+const decryptSecret = (enc: string): string => {
+  try {
+    return decryptValue(enc);
+  } catch (e) {
+    if (e instanceof SettingsDecryptError) throw new SettingsDecryptError(undefined, "This app's saved secret can't be read. Register the app again in Settings > Apps.", e);
+    throw e;
+  }
+};
 
 export const LIST_TIMEOUT_MS = 5000;
 export const CALL_TIMEOUT_MS = 30_000;
@@ -89,7 +98,7 @@ export const appRegistry: AppRegistry = { listApps: (u) => listApps(u), getApp }
 
 export async function getAppSecret(id: string): Promise<string | null> {
   const row: Pick<AppRow, "secretEnc"> | null = await db.app.findUnique({ where: { id }, select: { secretEnc: true } });
-  return row ? decryptValue(row.secretEnc) : null;
+  return row ? decryptSecret(row.secretEnc) : null;
 }
 
 const authHeaders = async (m: { auth: string; id: string }, email: string, secret: string): Promise<Record<string, string>> =>
@@ -137,7 +146,7 @@ export async function previewApp(url: string, ownerEmail: string) {
   if (existing && new URL(existing.baseUrl).origin === new URL(manifest.baseUrl).origin) {
     // A secret that cannot be decrypted falls back to the unsigned preview instead of failing the whole preview.
     try {
-      headers = await authHeaders(manifest, ownerEmail, decryptValue(existing.secretEnc));
+      headers = await authHeaders(manifest, ownerEmail, decryptSecret(existing.secretEnc));
     } catch {
       headers = {};
     }
@@ -170,7 +179,7 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
   const existing: AppRow | null = await db.app.findUnique({ where: { id: manifest.id } });
   if (existing && new URL(existing.baseUrl).origin !== new URL(manifest.baseUrl).origin)
     throw new ConflictError(`App "${manifest.id}" is already registered at ${new URL(existing.baseUrl).origin}. Remove it first to register it at a different origin.`);
-  const secret = existing ? decryptValue(existing.secretEnc) : randomBytes(32).toString("base64url");
+  const secret = existing ? decryptSecret(existing.secretEnc) : randomBytes(32).toString("base64url");
   const tools = await liveToolsOrEmpty(manifest, ownerEmail, secret);
   const data = {
     name: manifest.name,
@@ -199,7 +208,7 @@ export async function refreshApp(id: string, ownerEmail: string): Promise<{ app:
   if (!row) return null;
   const { manifest } = await fetchManifest(row.baseUrl);
   if (manifest.id !== id) throw new Error(`The manifest at ${row.baseUrl} now has id "${manifest.id}", not "${id}"`);
-  const secret = decryptValue(row.secretEnc);
+  const secret = decryptSecret(row.secretEnc);
   const tools = await liveToolsOrEmpty(manifest, ownerEmail, secret);
   const changed: string[] = [];
   if (new URL(manifest.baseUrl).origin !== new URL(row.baseUrl).origin || new URL(manifest.mcp.url).origin !== new URL(row.mcpUrl).origin) changed.push("origin");
@@ -239,7 +248,7 @@ export async function listAppTools(userId: string, email: string, appId: string)
   if (!row || !row.approved) throw new Error(`App "${appId}" is not available`);
   const m = manifestSchema.parse(JSON.parse(row.manifestJson));
   try {
-    const tools = await listLive(row.mcpUrl, await authHeaders(m, email, decryptValue(row.secretEnc)));
+    const tools = await listLive(row.mcpUrl, await authHeaders(m, email, decryptSecret(row.secretEnc)));
     await db.app.update({ where: { id: appId }, data: { toolsJson: JSON.stringify(tools), toolsCachedAt: new Date(), status: "ok" } });
     return tools;
   } catch (e) {
@@ -280,7 +289,7 @@ export async function openAppFile(appId: string, email: string, name: string, si
   const m = manifestSchema.parse(JSON.parse(row.manifestJson));
   const url = new URL("/api/orrery/file", row.baseUrl);
   url.searchParams.set("name", name);
-  const headers = await authHeaders(m, email, decryptValue(row.secretEnc));
+  const headers = await authHeaders(m, email, decryptSecret(row.secretEnc));
   // appFetch: redirect "error" keeps the signed bearer on the app's origin; production also blocks private hosts.
   return appFetch(url, { headers, signal: AbortSignal.any([AbortSignal.timeout(CALL_TIMEOUT_MS), ...(signal ? [signal] : [])]) });
 }
@@ -324,7 +333,7 @@ export async function callAppTool(
     if (!tool) throw new Error(`App "${appId}" has no tool "${toolName}"`);
     if (row.permission === "read" && !tool.readOnly) throw new Error(`Tool "${toolName}" is not read-only and app "${appId}" only has read permission`);
     const m = manifestSchema.parse(JSON.parse(row.manifestJson));
-    const headers = await authHeaders(m, email, decryptValue(row.secretEnc));
+    const headers = await authHeaders(m, email, decryptSecret(row.secretEnc));
     const result = await withMcpClient(row.mcpUrl, { headers, timeoutMs: opts.timeoutMs ?? CALL_TIMEOUT_MS, signal: opts.signal }, (client, req) =>
       client.callTool({ name: toolName, arguments: args }, undefined, req),
     );

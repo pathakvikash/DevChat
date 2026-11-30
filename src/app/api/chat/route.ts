@@ -66,6 +66,7 @@ import {
 import { requireUserId } from "@/lib/auth";
 import { activeToolNames, appToolIds } from "@/lib/apps/chatTools";
 import { listApps } from "@/lib/apps/registry";
+import { SettingsDecryptError } from "@/lib/settings";
 import { canUseHostTools, HOST_TOOLS_REFUSED } from "@/lib/hostAccess";
 import { effectiveToolMode, isChatMode, MODE_POLICY, toolsWithAnsweredApproval } from "@/lib/chat/modes";
 
@@ -833,7 +834,7 @@ export async function POST(req: Request) {
     return new Response(
       JSON.stringify({ error: msg }),
       {
-        status: 500,
+        status: error instanceof SettingsDecryptError ? error.status : 500,
         headers: { "Content-Type": "application/json" },
       },
     );

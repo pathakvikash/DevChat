@@ -133,10 +133,10 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
     }
   }, [refused, lastAssistant, idle, spoken, speak]);
 
-  // An error is announced once, then the mic stays off until the user resumes.
+  // A mic error is announced once, then the mic stays off until the user resumes.
   useEffect(() => {
-    if (!refused && error) speak(CUE_ERROR);
-  }, [refused, error, speak]);
+    if (!refused && micError !== null && !chatError) speak(CUE_ERROR);
+  }, [refused, micError, chatError, speak]);
 
   const { isListening, start, stop } = useVoiceDictation(
     useCallback((text: string) => {
@@ -168,6 +168,14 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
       },
     },
   );
+
+  // A failed turn ends Talk: mic and speech off, and the chat view shows the error.
+  useEffect(() => {
+    if (refused || !chatError) return;
+    cancel();
+    stop();
+    live.current.onClose();
+  }, [refused, chatError, cancel, stop]);
 
   // Half-duplex: the mic is on only while listening, 300 ms after the phase settles (longer after empty rounds).
   useEffect(() => {

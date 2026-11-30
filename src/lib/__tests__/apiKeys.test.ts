@@ -72,4 +72,15 @@ describe("LM Studio", () => {
     saved.mockResolvedValue({ lmstudioApiKey: "my-key" });
     expect((await resolveProviderCreds("u1")).lmstudio?.apiKey).toBe("my-key");
   });
+
+  it("drops the provider when the saved base URL is unreadable, so a key entered again never goes to the server's endpoint", async () => {
+    vi.stubEnv("LMSTUDIO_BASE_URL", "http://gpu-box:1234/v1");
+    saved.mockImplementation(async (_u, _k, unreadable) => {
+      unreadable?.push("lmstudioBaseUrl");
+      return { lmstudioApiKey: "user-key" };
+    });
+    const names: string[] = [];
+    expect((await resolveProviderCreds("u1", names)).lmstudio).toBeUndefined();
+    expect(names).toEqual(["lmstudioBaseUrl"]);
+  });
 });

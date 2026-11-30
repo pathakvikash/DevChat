@@ -17,12 +17,14 @@ function isSecret(name: string) {
 
 export async function GET() {
   const userId = await requireUserId();
-  const saved = await getSettingsKeys(userId, ALL_KEYS);
+  const unreadable: string[] = [];
+  const saved = await getSettingsKeys(userId, ALL_KEYS, unreadable);
   const keys: Record<string, string | null | string[] | boolean> = {};
   for (const name of ALL_KEYS) {
     const raw = saved[name];
     keys[name] = raw ? (isSecret(name) ? maskKey(raw) : raw) : null;
   }
+  keys.unreadable = unreadable;
   // Providers already usable through the server's env vars, so the UI can
   // say "configured by this deployment" instead of "not configured".
   keys.envProviders = PROVIDERS.filter(
