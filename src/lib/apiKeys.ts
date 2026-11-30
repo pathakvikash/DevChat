@@ -9,10 +9,14 @@ export async function resolveProviderCreds(userId: string, unreadable?: string[]
   const wanted = PROVIDERS.flatMap((p) =>
     p.baseUrlSettingKey ? [p.settingKey, p.baseUrlSettingKey] : [p.settingKey],
   );
-  const saved = await getSettingsKeys(userId, wanted, unreadable);
+  const bad: string[] = [];
+  const saved = await getSettingsKeys(userId, wanted, bad);
+  unreadable?.push(...bad);
 
   const creds: ProviderCreds = {};
   for (const p of PROVIDERS) {
+    // The user's base URL is unreadable: with it gone, a key they enter again would be sent to the server's own endpoint.
+    if (p.baseUrlSettingKey && bad.includes(p.baseUrlSettingKey)) continue;
     const env = envCredsFor(p);
     const userBaseUrl = (p.baseUrlSettingKey && saved[p.baseUrlSettingKey]) || "";
     const apiKey = saved[p.settingKey] || (userBaseUrl ? "" : env?.apiKey) || p.fallbackKey || "";

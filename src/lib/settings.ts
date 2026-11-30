@@ -29,12 +29,14 @@ export function encryptValue(value: string): string {
 /** A stored value that no longer decrypts (AUTH_SECRET changed since it was saved). Message is safe to show the user. */
 export class SettingsDecryptError extends Error {
   readonly status = 409;
-  constructor(settingKey?: string) {
+  constructor(settingKey?: string, message?: string, cause?: unknown) {
     const what = PROVIDERS.find((p) => p.settingKey === settingKey)?.label;
     super(
-      what
+      message ??
+        (what
         ? `Your saved API key for ${what} can't be read. Open Settings and enter it again.`
-        : "A saved setting can't be read. Open Settings and enter it again.",
+        : "A saved setting can't be read. Open Settings and enter it again."),
+      { cause },
     );
   }
 }
@@ -50,8 +52,8 @@ export function decryptValue(stored: string, settingKey?: string): string {
     const decipher = createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(authTag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
-  } catch {
-    throw new SettingsDecryptError(settingKey);
+  } catch (e) {
+    throw new SettingsDecryptError(settingKey, undefined, e); // the crypto error stays server-side, in `cause`
   }
 }
 

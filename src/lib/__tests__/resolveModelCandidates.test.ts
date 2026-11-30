@@ -1,12 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const models = vi.hoisted(() => ({ list: [] as { id: string; supportsTools?: boolean }[], saved: null as string | null }));
-vi.mock("@/lib/apiKeys", () => ({ resolveProviderCreds: vi.fn(async () => ({ ollama: {}, anthropic: {}, openrouter: {}, openai: {} })) }));
+const keys = vi.hoisted(() => ({
+  unreadable: [] as string[],
+  creds: { ollama: {}, anthropic: {}, openrouter: {}, openai: {} } as Record<string, object>,
+}));
+vi.mock("@/lib/apiKeys", () => ({
+  resolveProviderCreds: vi.fn(async (_u: string, unreadable?: string[]) => {
+    unreadable?.push(...keys.unreadable);
+    return keys.creds;
+  }),
+}));
 vi.mock("@/lib/hostAccess", () => ({ canUseHostTools: vi.fn(async () => false) }));
-vi.mock("@/lib/settings", () => ({ getSettingsKey: vi.fn(async () => models.saved) }));
+vi.mock("@/lib/settings", () => ({
+  getSettingsKey: vi.fn(async () => models.saved),
+  SettingsDecryptError: class SettingsDecryptError extends Error {
+    status = 409;
+  },
+}));
 vi.mock("@/lib/models", () => ({ listModels: vi.fn(async () => ({ models: models.list, status: [] })), initializeOllamaModels: vi.fn() }));
 
 import { resolveModelCandidates } from "@/lib/chat/resolveModelCandidates";
+import { SettingsDecryptError } from "@/lib/settings";
+import { PROVIDERS } from "@/lib/providers";
 
 const run = (requestedModel?: string, fallbackModel?: string, autoPicked?: boolean) => resolveModelCandidates({ requestedModel, fallbackModel, userId: "u", autoPicked });
 const HAIKU_OR = "openrouter/anthropic/claude-haiku-5.5";
@@ -67,5 +83,20 @@ describe("resolveModelCandidates default model", () => {
     models.list = [{ id: "openai/gpt-big" }, { id: "openai/gpt-pricey" }];
     const r = await run();
     expect(r.ok && r.candidateModels).toEqual(["openai/gpt-big"]);
+  });
+});
+
+describe("resolveModelCandidates with an unreadable saved key", () => {
+  it("throws SettingsDecryptError (409) when the provider has no other creds", async () => {
+    keys.unreadable = [PROVIDERS.find((p) => p.id === "openai")!.settingKey];
+    keys.creds = { ollama: {} };
+    try {
+      const err = await run("openai/gpt-x").catch((e) => e);
+      expect(err).toBeInstanceOf(SettingsDecryptError);
+      expect(err.status).toBe(409);
+    } finally {
+      keys.unreadable = [];
+      keys.creds = { ollama: {}, anthropic: {}, openrouter: {}, openai: {} };
+    }
   });
 });

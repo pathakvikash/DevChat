@@ -350,7 +350,7 @@ export default function SettingsPage() {
                     provider={p}
                     display={keyDisplay[p.id] ?? null}
                     fromEnv={envProviders.includes(p.id)}
-                    unreadable={unreadable.includes(p.settingKey)}
+                    unreadable={unreadable.includes(p.settingKey) || (!!p.baseUrlSettingKey && unreadable.includes(p.baseUrlSettingKey))}
                     status={providerStatus.find((st) => st.id === p.id)}
                     editing={editingKey === p.id}
                     draft={keyDraft}
