@@ -265,7 +265,12 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
   const layout: { col?: Column; first?: boolean }[] = [...columns.slice(0, 1).map((col) => ({ col, first: true })), {}, ...columns.slice(1).map((col) => ({ col }))];
   const first = columns[0]?.key;
   const titleOf = (r: TableRow) => (first ? cellText(r.data[first]) : "").slice(0, 60) || "row";
-  const visible = useMemo(() => (pick?.w.sortBy ? [...(rows ?? [])].sort(bySortColumn(pick.w.sortBy)) : (rows ?? [])), [rows, pick]);
+  // A card with `onlyRows` offers just this run's rows: the others are hidden until "Show all rows" (and never tickable).
+  const onlyIds = pick?.w.onlyIds;
+  const visible = useMemo(() => {
+    const base = onlyIds && !showAll ? (rows ?? []).filter((r) => onlyIds.includes(r.id)) : (rows ?? []);
+    return pick?.w.sortBy ? [...base].sort(bySortColumn(pick.w.sortBy)) : base;
+  }, [rows, pick, onlyIds, showAll]);
   const allPicked = visible.length > 0 && visible.every((r) => picked.has(r.id));
   const maxPick = pick?.w.maxPick ?? MAX_PICK;
   const tick = (id: string, on: boolean) => {
@@ -482,7 +487,7 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
                   {visible.map((r) => (
                     <tr key={r.id} className="border-b border-[var(--glass-border)] last:border-b-0">
                       <td className={`${stickyCell} left-0 px-3 py-2`}>
-                        <Tick label={`Select ${titleOf(r)}`} checked={picked.has(r.id)} disabled={!!pick && !pick.w.statuses.includes(r.status)} onChange={(on) => tick(r.id, on)} />
+                        <Tick label={`Select ${titleOf(r)}`} checked={picked.has(r.id)} disabled={!!pick && (!pick.w.statuses.includes(r.status) || (!!onlyIds && !onlyIds.includes(r.id)))} onChange={(on) => tick(r.id, on)} />
                       </td>
                       {layout.map((l) => {
                         if (!l.col) {

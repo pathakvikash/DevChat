@@ -6,7 +6,7 @@ import { withUser } from "@/lib/workflows/http";
 import { sweepOrphans } from "@/lib/workflows/runner";
 import { buildTemplate, isTemplateKind } from "@/lib/workflows/templates";
 import { parseGraph } from "@/lib/workflows/graph";
-import { JOB_COLUMNS, JOB_STATUSES, NEWS_COLUMNS, NEWS_STATUSES } from "@/lib/workflows/tables";
+import { GTM_ACCOUNT_COLUMNS, GTM_ACCOUNT_STATUSES, GTM_OUTREACH_COLUMNS, GTM_OUTREACH_STATUSES, JOB_COLUMNS, JOB_STATUSES, NEWS_COLUMNS, NEWS_STATUSES } from "@/lib/workflows/tables";
 
 const newsTable = (userId: string) =>
   prisma.dataTable.upsert({
@@ -23,6 +23,22 @@ const jobsTable = (userId: string) =>
     create: { userId, name: "Job leads", columns: JSON.stringify(JOB_COLUMNS), statuses: JSON.stringify(JOB_STATUSES) },
     select: { id: true },
   });
+
+const gtmTable = (userId: string, name: string, columns: unknown, statuses: unknown) =>
+  prisma.dataTable.upsert({
+    where: { userId_name: { userId, name } },
+    update: {},
+    create: { userId, name, columns: JSON.stringify(columns), statuses: JSON.stringify(statuses) },
+    select: { id: true },
+  });
+
+const GTM_CHAT_TITLE = "GTM campaign";
+/** The one chat the GTM templates post approved drafts to: made on the first creation, found by its title after that. */
+async function gtmChat(userId: string, model: string): Promise<string> {
+  const have = await prisma.conversation.findFirst({ where: { userId, title: GTM_CHAT_TITLE }, orderBy: { createdAt: "asc" }, select: { id: true } });
+  if (have) return have.id;
+  return (await prisma.conversation.create({ data: { userId, title: GTM_CHAT_TITLE, model: model || undefined }, select: { id: true } })).id;
+}
 
 export async function GET() {
   return withUser(async (userId) => {
@@ -65,7 +81,12 @@ export async function POST(req: NextRequest) {
     // The News template saves into the user's "News" table, which is made here the first time.
     // The Jobs template saves into "Job leads", made the same way.
     const table = kind === "news" ? await newsTable(userId) : kind === "jobs" ? await jobsTable(userId) : null;
-    const { name, graph } = buildTemplate(kind, defaultModel, table?.id);
+    // The GTM templates save into "GTM accounts" and "GTM outreach" and post to one "GTM campaign" chat, all made the first time.
+    const gtm = kind === "gtm" || kind === "gtm-followups";
+    const accounts = gtm ? await gtmTable(userId, "GTM accounts", GTM_ACCOUNT_COLUMNS, GTM_ACCOUNT_STATUSES) : null;
+    const outreach = gtm ? await gtmTable(userId, "GTM outreach", GTM_OUTREACH_COLUMNS, GTM_OUTREACH_STATUSES) : null;
+    const chatId = gtm ? await gtmChat(userId, defaultModel) : "";
+    const { name, graph } = buildTemplate(kind, defaultModel, table?.id ?? accounts?.id, outreach?.id, chatId);
     const given = typeof body.name === "string" ? body.name.trim().slice(0, 120) : "";
     const row = await prisma.workflow.create({ data: { userId, name: given || name, graph: JSON.stringify(graph) } });
     return NextResponse.json({ id: row.id, name: row.name }, { status: 201 });

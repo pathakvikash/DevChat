@@ -293,7 +293,7 @@ export interface CardRun {
   usage?: { inputTokens: number; outputTokens: number };
   log?: CardStep[];
   /** A Pick rows card that is waiting: what the banner and the table's pick mode show. */
-  waiting?: { tableId: string; tableName: string; statuses: string[]; maxPick: number; message: string; sortBy: string; setStatus: string; offered: number };
+  waiting?: { tableId: string; tableName: string; statuses: string[]; maxPick: number; message: string; sortBy: string; setStatus: string; offered: number; /** Set when the card offers only the rows of this run (`onlyRows`). */ onlyIds?: string[] };
   /** A per-item card's finished items, kept so a resume runs only the rest. Gone once the card ends. */
   partial?: { total: number; results: Record<string, Record<string, unknown>>; usage: { inputTokens: number; outputTokens: number } };
 }

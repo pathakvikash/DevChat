@@ -69,6 +69,23 @@ const isWorkflowStep = ({ prompt }: CallOptions): boolean =>
 // Slow enough (about 4 s a card) for the editor's 1.5 s poll to catch the card while it is Running, with margin.
 const STEP_MS = 800;
 
+// The GTM template (docs/design/workflows.md 5.5): the account-finding card answers three fixed organisations (two clear the
+// headcount bar, one does not) and the contact card one fixed person per account, at that account's domain, so a spec can
+// suppress a company by domain and watch it never reach the drafts. Every other field keeps its "mock <name>" text.
+const MOCK_ACCOUNTS = [
+  { company: "Greenfield Academy", domain: "greenfield.example.in", companyCountry: "IN", industry: "Education", employees: 120, segmentId: "s1", description: "A K-12 school" },
+  { company: "Lakeview School", domain: "lakeview.example.in", companyCountry: "IN", industry: "Education", employees: 60, segmentId: "s1", description: "A K-12 school" },
+  { company: "Tiny Tutors", domain: "tinytutors.example.in", companyCountry: "IN", industry: "Education", employees: 8, segmentId: "s1", description: "A tuition centre" },
+];
+function gtmCanned(value: Record<string, unknown>, userText: string) {
+  if ("accounts" in value) value.accounts = MOCK_ACCOUNTS;
+  if ("firstName" in value) {
+    const domain = /"domain":\s*"([^"]+)"/.exec(userText)?.[1] ?? "unknown.example.in";
+    const slug = domain.split(".")[0]!;
+    Object.assign(value, { firstName: "Asha", lastName: slug, title: "Principal", country: "IN", linkedinUrl: `https://www.linkedin.com/in/asha-${slug}`, email: `asha@${domain}` });
+  }
+}
+
 function workflowTurn(o: CallOptions): Turn {
   if (!isWorkflowStep(o)) return echo(o);
   const system = textOf(o.prompt.find((m) => m.role === "system")!);
@@ -80,6 +97,7 @@ function workflowTurn(o: CallOptions): Turn {
       if (!m) continue;
       value[m[1]] = m[2] === "number" ? 72 : m[2] === "yes or no" ? true : m[2] === "list" ? [`mock ${m[1]}`] : m[3] ? m[3].split(",")[0].trim() : `mock ${m[1]}`;
     }
+    gtmCanned(value, lastUserText(o));
     return { chunks: [`Mock result (deterministic).\n\`\`\`json\n${JSON.stringify(value)}\n\`\`\``], delayMs: STEP_MS };
   }
   // The "Explain a project or feature" sample flows: a small overview with a diagram.
