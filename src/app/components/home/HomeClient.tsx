@@ -76,6 +76,7 @@ function HomeView({ children, showClaude, signedOut }: { children?: React.ReactN
       const draft = sessionStorage.getItem(DRAFT_KEY);
       if (draft === null) return;
       sessionStorage.removeItem(DRAFT_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reads sessionStorage after mount (SSR-safe)
       setInput(draft);
     } catch {}
   }, [signedOut]);
