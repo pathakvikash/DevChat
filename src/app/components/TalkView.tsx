@@ -34,7 +34,8 @@ const PHASE: Record<TalkPhase, { label: string; Icon: typeof Mic }> = {
 };
 
 const NOTICE_KEY = "orrery:talk-notice-seen";
-const NOTICE = "Your browser's speech service turns your voice into text; Orrery stores only the text. Replies are voiced with your OpenAI or Google key.";
+const NOTICE = "Your browser's speech service turns your voice into text; Orrery stores only the text."
+const NEURAL_NOTICE = "Replies are voiced with your OpenAI or Google key. The microphone stays on while a reply plays so you can interrupt.";
 /** After a round with nothing heard, wait this long before listening again; the third empty round pauses the mic. */
 const BACKOFF = [300, 1000, 3000];
 const NO_SPACE = "input, textarea, select, button, a, [role=button], [role=menuitem], [role=option], [contenteditable]:not([contenteditable=false])";
@@ -206,7 +207,7 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
 
   // The blue level: the real mic (not on iOS, where recognition keeps it) or recognition events.
   // While a neural voice speaks the mic stays open too, to hear the user talk over it.
-  const mic = useMicLevel((phase === "listening" || (phase === "speaking" && speech.neural)) && !isIOS() && !refused);
+  const mic = useMicLevel((phase === "listening" || (phase === "speaking" && speech.neuralActive)) && !isIOS() && !refused);
   const talking = phase === "listening" || phase === "speaking";
   useEffect(() => {
     const el = panelRef.current;
@@ -227,9 +228,10 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
     return () => cancelAnimationFrame(raf);
   }, [phase, talking, reduceMotion, mic, speech.level]);
 
-  // Barge-in: talking over a neural reply stops it. Browser voices cannot be metered, so they keep Space/click only.
+  // Barge-in: talking over a neural reply stops it. Runs only while a neural buffer is really playing; after a fallback to
+  // the browser voice (which cannot be metered) only Space/click interrupt.
   useEffect(() => {
-    if (refused || phase !== "speaking" || !speech.neural) return;
+    if (refused || phase !== "speaking" || !speech.neuralActive || isIOS()) return;
     let raf = 0;
     let since = 0;
     const tick = (now: number) => {
@@ -243,7 +245,7 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [refused, phase, speech.neural, speech.level, mic]);
+  }, [refused, phase, speech.neuralActive, speech.level, mic]);
 
   /** Silence this reply for good, so what has not been read yet is not read later. */
   function silence() {
@@ -331,6 +333,7 @@ export default function TalkView({ messages, status, isLoading, stoppedId, onSen
               {phase === "listening" ? interim : ""}
             </p>
             {notice && <p className="mt-1 text-xs text-zinc-400">{NOTICE}</p>}
+            {speech.neural && <p className="mt-1 text-xs text-zinc-400">{NEURAL_NOTICE}</p>}
           </div>
           <button type="button" onClick={onClose} className={btn} aria-label="Close voice conversation" aria-keyshortcuts="Escape">
             <X size={14} aria-hidden /> Close <kbd className="text-[10px] opacity-70">Esc</kbd>

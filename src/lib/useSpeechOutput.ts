@@ -61,6 +61,8 @@ export function primeSpeech() {
  */
 export function useSpeechOutput({ providers, onNotice }: { providers: TtsProvider[] | null; onNotice?: (msg: string) => void } = { providers: null }) {
   const [speaking, setSpeaking] = useState(false);
+  // True only while a neural buffer is really playing (not on the saved choice): gates the barge-in mic.
+  const [neuralActive, setNeuralActive] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   // Saved choices. Only rendered after a click, never on the server, so reading storage here is safe.
   const [voiceName, setVoiceNameState] = useState(() => read(VOICE_KEY) ?? "");
@@ -133,7 +135,10 @@ export function useSpeechOutput({ providers, onNotice }: { providers: TtsProvide
     const finish = () => {
       if (mine !== gen.current) return;
       pending.current = Math.max(0, pending.current - 1);
-      if (pending.current === 0 && !neuralBusy.current) setSpeaking(false);
+      if (pending.current === 0 && !neuralBusy.current) {
+        setSpeaking(false);
+        player.current?.reset(); // the reply is over: the next one tries the neural voice again
+      }
     };
     u.onboundary = () => {
       if (mine === gen.current) level.current = 0.9;
@@ -153,12 +158,16 @@ export function useSpeechOutput({ providers, onNotice }: { providers: TtsProvide
         if (busy) setSpeaking(true);
         else if (pending.current === 0) setSpeaking(false);
       },
+      onActive: setNeuralActive,
       onFallback: (texts) => {
         noticeRef.current?.("Neural voice unavailable, using the browser voice");
         texts.forEach(speakBrowser);
       },
     });
-    return () => player.current?.cancel();
+    return () => {
+      player.current?.dispose();
+      player.current = null;
+    };
   }, [speakBrowser]);
 
   const speak = useCallback(
@@ -172,9 +181,10 @@ export function useSpeechOutput({ providers, onNotice }: { providers: TtsProvide
   );
 
   const setVoiceName = useCallback((name: string) => {
+    cancel(); // no neural and browser audio at once, and no fallback carried over to the new voice
     setVoiceNameState(name);
     write(VOICE_KEY, name);
-  }, []);
+  }, [cancel]);
   const setRate = useCallback((r: number) => {
     const v = Math.min(RATE_MAX, Math.max(RATE_MIN, r));
     rateRef.current = v;
@@ -184,5 +194,5 @@ export function useSpeechOutput({ providers, onNotice }: { providers: TtsProvide
 
   useEffect(() => cancel, [cancel]);
 
-  return { speaking, neural: neural !== null, level, speak, cancel, voices, voiceName, setVoiceName, rate, setRate };
+  return { speaking, neural: neural !== null, neuralActive, level, speak, cancel, voices, voiceName, setVoiceName, rate, setRate };
 }

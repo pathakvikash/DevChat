@@ -271,9 +271,9 @@ test("Escape inside the slash menu closes the menu, not Talk", async ({ page, re
   await expect(panel(page)).toHaveCount(0);
 });
 
-/** A 50 ms silent mono 8 kHz 16-bit WAV, small enough to inline. */
+/** A silent mono 8 kHz 16-bit WAV, 4 s long: playback is still running when the test presses Space. */
 const WAV = (() => {
-  const data = 800;
+  const data = 8000 * 2 * 4;
   const b = Buffer.alloc(44 + data);
   b.write("RIFF", 0);
   b.writeUInt32LE(36 + data, 4);
@@ -336,6 +336,7 @@ test("Talk with a neural voice: Space stops playback", async ({ page, request })
   await expect.poll(() => recStarts(page)).toBe(1);
   await page.evaluate(() => (window as any).__say("hello"));
   await expect.poll(() => posts.length).toBeGreaterThan(0);
+  await expect(panel(page)).toHaveAttribute("data-phase", "speaking");
   await page.keyboard.press("Space");
   await expect(panel(page)).toHaveAttribute("data-phase", "listening");
   await expect.poll(() => recStarts(page)).toBeGreaterThan(1);

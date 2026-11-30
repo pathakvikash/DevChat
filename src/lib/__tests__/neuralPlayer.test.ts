@@ -2,20 +2,22 @@ import { describe, it, expect, vi } from "vitest";
 import { createNeuralPlayer } from "@/lib/neuralPlayer";
 
 /** A fake AudioContext: a decoded "buffer" is the response text; a source plays until the test ends it. */
-function setup(respond: (text: string, signal: AbortSignal) => Promise<Response>) {
+function setup(respond: (text: string, signal: AbortSignal) => Promise<Response>, o: { state?: string; startThrows?: boolean } = {}) {
   const played: string[] = [];
+  const disconnected = vi.fn();
   const ends: (() => void)[] = [];
   const ctx = {
-    state: "running",
+    state: o.state ?? "running",
     destination: {},
-    resume: vi.fn(),
-    createAnalyser: () => ({ fftSize: 0, connect() {}, getByteTimeDomainData() {} }),
+    resume: vi.fn(async () => {}),
+    createAnalyser: () => ({ fftSize: 0, connect() {}, disconnect: disconnected, getByteTimeDomainData() {} }),
     decodeAudioData: async (b: ArrayBuffer) => new TextDecoder().decode(b),
     createBufferSource() {
       const s: any = {
         buffer: "",
         connect() {},
         start() {
+          if (o.startThrows) throw new Error("boom");
           played.push(s.buffer);
           ends.push(() => s.onended?.());
         },
@@ -28,6 +30,7 @@ function setup(respond: (text: string, signal: AbortSignal) => Promise<Response>
   };
   const fetched: { text: string; signal: AbortSignal }[] = [];
   const onBusy = vi.fn();
+  const onActive = vi.fn();
   const onFallback = vi.fn();
   const p = createNeuralPlayer({
     makeCtx: () => ctx as any,
@@ -37,9 +40,10 @@ function setup(respond: (text: string, signal: AbortSignal) => Promise<Response>
       return respond(text, init.signal as AbortSignal);
     }) as any,
     onBusy,
+    onActive,
     onFallback,
   });
-  return { p, played, ends, fetched, onBusy, onFallback };
+  return { p, played, ends, fetched, onBusy, onActive, onFallback, disconnected };
 }
 const ok = (t: string) => Promise.resolve(new Response(t));
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -90,5 +94,45 @@ describe("neural player", () => {
     expect(p.enqueue("four", "openai", "marin")).toBe(false);
     p.cancel();
     expect(p.enqueue("five", "openai", "marin")).toBe(true);
+  });
+
+  it("neuralActive is true only while a buffer plays", async () => {
+    const { p, ends, onActive } = setup(ok);
+    p.enqueue("one", "openai", "marin");
+    await tick();
+    expect(onActive).toHaveBeenLastCalledWith(true);
+    ends[0]();
+    await tick();
+    expect(onActive).toHaveBeenLastCalledWith(false);
+  });
+
+  it("a source that cannot start, or a context that will not run, falls back and still ends not busy", async () => {
+    for (const o of [{ startThrows: true }, { state: "suspended" }]) {
+      const { p, onFallback, onBusy, onActive } = setup(ok, o);
+      p.enqueue("one", "openai", "marin");
+      await tick();
+      await tick();
+      expect(onFallback).toHaveBeenCalledWith(["one"]);
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      expect(onActive).not.toHaveBeenLastCalledWith(true);
+    }
+  });
+
+  it("reset lets the next reply try the neural voice again after a failure", async () => {
+    const { p } = setup(() => Promise.resolve(new Response("", { status: 500 })));
+    p.enqueue("one", "openai", "marin");
+    await tick();
+    expect(p.enqueue("two", "openai", "marin")).toBe(false);
+    p.reset();
+    expect(p.enqueue("three", "openai", "marin")).toBe(true);
+  });
+
+  it("dispose stops playback and disconnects the analyser", async () => {
+    const { p, disconnected } = setup(ok);
+    p.enqueue("one", "openai", "marin");
+    await tick();
+    p.dispose();
+    expect(p.playing()).toBe(false);
+    expect(disconnected).toHaveBeenCalled();
   });
 });
