@@ -270,3 +270,74 @@ test("Escape inside the slash menu closes the menu, not Talk", async ({ page, re
   await composer(page).press("Escape");
   await expect(panel(page)).toHaveCount(0);
 });
+
+/** A silent mono 8 kHz 16-bit WAV, 4 s long: playback is still running when the test presses Space. */
+const WAV = (() => {
+  const data = 8000 * 2 * 4;
+  const b = Buffer.alloc(44 + data);
+  b.write("RIFF", 0);
+  b.writeUInt32LE(36 + data, 4);
+  b.write("WAVEfmt ", 8);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24);
+  b.writeUInt32LE(16000, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write("data", 36);
+  b.writeUInt32LE(data, 40);
+  return b;
+})();
+
+async function fakeTts(page: Page, post: "wav" | 404) {
+  const posts: string[] = [];
+  await page.route("**/api/tts", async (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { providers: ["openai", "google"] } });
+    posts.push(route.request().postData() ?? "");
+    return post === 404
+      ? route.fulfill({ status: 404, json: { error: "No key for this provider" } })
+      : route.fulfill({ status: 200, contentType: "audio/wav", body: WAV });
+  });
+  return posts;
+}
+
+test("Talk voices: the browser voice is the default, neural groups appear with a key, a 404 falls back to the browser voice", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  const posts = await fakeTts(page, 404);
+  await openChat(page, await createChat(request, { title: "Talk neural" }));
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  const voice = page.getByRole("combobox", { name: "Voice" });
+  await expect(voice.locator("optgroup")).toHaveCount(3);
+  await expect(voice.locator("optgroup").nth(1)).toHaveAttribute("label", "OpenAI");
+  await expect(voice.locator("optgroup").nth(2)).toHaveAttribute("label", "Google");
+
+  // Nothing is requested while a browser voice is selected.
+  await page.evaluate(() => (window as any).__say("hello"));
+  await expect.poll(() => spoken(page)).toContain("You said: hello");
+  expect(posts).toEqual([]);
+
+  // Picking a neural voice sends the reply through /api/tts; its 404 falls back to the browser voice.
+  await voice.selectOption("openai:marin");
+  const before = (await spoken(page)).length;
+  await page.evaluate(() => (window as any).__say("again"));
+  await expect.poll(() => posts.length).toBeGreaterThan(0);
+  expect(JSON.parse(posts[0])).toMatchObject({ provider: "openai", voice: "marin" });
+  await expect.poll(async () => (await spoken(page)).length).toBeGreaterThan(before);
+  await expect(page.getByText("Neural voice unavailable, using the browser voice")).toBeVisible();
+});
+
+test("Talk with a neural voice: Space stops playback", async ({ page, request }) => {
+  await page.addInitScript(installFakes);
+  await page.addInitScript(() => localStorage.setItem("orrery:talk-voice", "openai:marin"));
+  const posts = await fakeTts(page, "wav");
+  await openChat(page, await createChat(request, { title: "Talk neural stop" }));
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect.poll(() => recStarts(page)).toBe(1);
+  await page.evaluate(() => (window as any).__say("hello"));
+  await expect.poll(() => posts.length).toBeGreaterThan(0);
+  await expect(panel(page)).toHaveAttribute("data-phase", "speaking");
+  await page.keyboard.press("Space");
+  await expect(panel(page)).toHaveAttribute("data-phase", "listening");
+  await expect.poll(() => recStarts(page)).toBeGreaterThan(1);
+});
