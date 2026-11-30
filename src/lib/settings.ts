@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypto";
 import { prisma } from "./db";
+import { PROVIDERS } from "./providers";
 
 // Every AppSetting value (API keys, custom instructions, etc.) is encrypted
 // at rest with AES-256-GCM. The key is derived from AUTH_SECRET (already a
@@ -25,23 +26,39 @@ export function encryptValue(value: string): string {
   return ENC_PREFIX + Buffer.concat([iv, authTag, ciphertext]).toString("base64");
 }
 
-export function decryptValue(stored: string): string {
+/** A stored value that no longer decrypts (AUTH_SECRET changed since it was saved). Message is safe to show the user. */
+export class SettingsDecryptError extends Error {
+  readonly status = 409;
+  constructor(settingKey?: string) {
+    const what = PROVIDERS.find((p) => p.settingKey === settingKey)?.label;
+    super(
+      what
+        ? `Your saved API key for ${what} can't be read. Open Settings and enter it again.`
+        : "A saved setting can't be read. Open Settings and enter it again.",
+    );
+  }
+}
+
+export function decryptValue(stored: string, settingKey?: string): string {
   if (!stored.startsWith(ENC_PREFIX)) return stored;
   const key = getEncryptionKey();
   const raw = Buffer.from(stored.slice(ENC_PREFIX.length), "base64");
   const iv = raw.subarray(0, 12);
   const authTag = raw.subarray(12, 28);
   const ciphertext = raw.subarray(28);
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAuthTag(authTag);
-  const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
-  return plaintext.toString("utf8");
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(authTag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+  } catch {
+    throw new SettingsDecryptError(settingKey);
+  }
 }
 
 export async function getSettingsKey(userId: string, key: string): Promise<string | null> {
   const row = await prisma.appSetting.findUnique({ where: { userId_key: { userId, key } } });
   if (!row?.value) return null;
-  return decryptValue(row.value);
+  return decryptValue(row.value, key);
 }
 
 export async function setSettingsKey(userId: string, key: string, value: string): Promise<void> {
@@ -78,6 +95,6 @@ export async function getSettingsKeys(
     select: { key: true, value: true },
   });
   const out: Record<string, string> = {};
-  for (const row of rows) if (row.value) out[row.key] = decryptValue(row.value);
+  for (const row of rows) if (row.value) out[row.key] = decryptValue(row.value, row.key);
   return out;
 }
