@@ -51,8 +51,10 @@ next-env.d.ts
 /.next-sanity*.log
 /e2e/.auth/
 /playwright-report/
-/test-results/
-/prisma/sanity.db-*
+/test-results*/
+/blob-report/
+/.next-sanity*.json
+/prisma/sanity*.db*
 
 # debug
 .pnpm-debug.log*

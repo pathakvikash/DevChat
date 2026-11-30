@@ -13,13 +13,28 @@ const providerEnv = Object.fromEntries(
     .filter((name): name is string => Boolean(name))
     .map((name) => [name, ""]),
 );
-const storageState = path.join(__dirname, "e2e/.auth/user.json");
+// Sharded runs (scripts/sanity.mjs) give every shard its own auth file, report and output folder.
+const AUTH_FILE = process.env.SANITY_AUTH_FILE || "e2e/.auth/user.json";
+if (!/^e2e\/\.auth\/user[\w-]*\.json$/.test(AUTH_FILE)) throw new Error(`SANITY_AUTH_FILE must look like "e2e/.auth/user-s1.json", got "${AUTH_FILE}"`);
+const storageState = path.join(__dirname, AUTH_FILE);
+const OUTPUT_DIR = process.env.SANITY_OUTPUT_DIR || "test-results";
+if (!/^test-results[\w-]*$/.test(OUTPUT_DIR)) throw new Error(`SANITY_OUTPUT_DIR must look like "test-results-s1", got "${OUTPUT_DIR}"`);
 // An absolute path keeps Prisma from resolving it against the schema folder, and keeps dev.db out of reach.
 // SANITY_DIST_DIR_OVERRIDE lets suites in separate worktrees (or beside a stuck server) use their own Next dist dir.
 // It is also deleted by scripts/sanity.mjs, so only a plain `.next-sanity…` folder name is accepted (never "", "." or "..").
 const DIST = process.env.SANITY_DIST_DIR_OVERRIDE || ".next-sanity";
 if (!/^\.next-sanity[\w-]*$/.test(DIST)) throw new Error(`SANITY_DIST_DIR_OVERRIDE must look like ".next-sanity-3215", got "${DIST}"`);
-const DB_URL = `file:${path.join(__dirname, "prisma/sanity.db")}`;
+// SANITY_DB picks one shard's file; only a plain `sanity….db` name inside prisma/ is accepted, so dev.db is out of reach.
+const DB_FILE = process.env.SANITY_DB || "sanity.db";
+if (!/^sanity(-s\d+)?\.db$/.test(DB_FILE)) throw new Error(`SANITY_DB must look like "sanity-s1.db", got "${DB_FILE}"`);
+// Where the shard's blob and the summary's JSON go: fixed shapes, so a stray env var cannot make Playwright write elsewhere.
+const BLOB_DIR = process.env.SANITY_BLOB_DIR;
+if (BLOB_DIR && !/^blob-report\/s\d+$/.test(BLOB_DIR)) throw new Error(`SANITY_BLOB_DIR must look like "blob-report/s1", got "${BLOB_DIR}"`);
+const JSON_FILE = process.env.SANITY_JSON;
+if (JSON_FILE && (path.dirname(JSON_FILE) !== __dirname || !/^\.next-sanity[\w-]*-report\.json$/.test(path.basename(JSON_FILE)))) {
+  throw new Error(`SANITY_JSON must be "<repo>/.next-sanity…-report.json", got "${JSON_FILE}"`);
+}
+const DB_URL = `file:${path.join(__dirname, "prisma", DB_FILE)}`;
 
 export default defineConfig({
   testDir: "e2e",
@@ -29,7 +44,11 @@ export default defineConfig({
   retries: 1,
   timeout: 60_000,
   grepInvert: live ? undefined : /@live/,
-  reporter: [["list"], ["html", { open: "never" }]],
+  outputDir: OUTPUT_DIR,
+  // Shards write blobs that scripts/sanity.mjs merges into one HTML report; SANITY_JSON feeds its failed/flaky summary.
+  reporter: BLOB_DIR
+    ? [["list"], ["blob", { outputDir: BLOB_DIR }]]
+    : [["list"], ["html", { open: "never" }], ...(JSON_FILE ? [["json", { outputFile: JSON_FILE }] as const] : [])],
   expect: {
     timeout: 10_000,
     toHaveScreenshot: { animations: "disabled", caret: "hide", maxDiffPixelRatio: 0.01 },

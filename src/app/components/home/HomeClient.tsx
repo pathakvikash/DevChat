@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useScroll, useTransform } from "framer-motion";
 import {
@@ -47,7 +47,7 @@ function ScrollHint() {
  * `signedOut` skips the folders request, which needs an account and would log a 401 on the public page.
  */
 export default function HomeClient({ children, signedOut }: { children?: React.ReactNode; signedOut?: boolean }) {
-  return signedOut ? <HomeView showClaude>{children}</HomeView> : <SignedInHome>{children}</SignedInHome>;
+  return signedOut ? <HomeView showClaude signedOut>{children}</HomeView> : <SignedInHome>{children}</SignedInHome>;
 }
 
 function SignedInHome({ children }: { children?: React.ReactNode }) {
@@ -56,7 +56,11 @@ function SignedInHome({ children }: { children?: React.ReactNode }) {
   return <HomeView showClaude={!loaded || !!error || hostTools}>{children}</HomeView>;
 }
 
-function HomeView({ children, showClaude }: { children?: React.ReactNode; showClaude: boolean }) {
+// A question typed before signing in survives the Google round trip here (same tab) and is prefilled, never sent.
+const DRAFT_KEY = "orrery:home-draft";
+const DRAFT_MAX = 4000;
+
+function HomeView({ children, showClaude, signedOut }: { children?: React.ReactNode; showClaude: boolean; signedOut?: boolean }) {
   const router = useRouter();
   const [input, setInput] = useState("");
   const heroRef = useRef<HTMLElement>(null);
@@ -66,14 +70,32 @@ function HomeView({ children, showClaude }: { children?: React.ReactNode; showCl
   const heroY = useTransform(scrollYProgress, [0, 0.6], [0, -40]);
   const heroPointer = useTransform(scrollYProgress, (v) => (v > 0.5 ? "none" : "auto"));
 
+  useEffect(() => {
+    if (signedOut) return;
+    try {
+      const draft = sessionStorage.getItem(DRAFT_KEY);
+      if (draft === null) return;
+      sessionStorage.removeItem(DRAFT_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reads sessionStorage after mount (SSR-safe)
+      setInput(draft);
+    } catch {}
+  }, [signedOut]);
+
   const handleSubmit = useCallback(() => {
     const q = input.trim();
     if (!q) {
       router.push("/c/new");
       return;
     }
+    if (signedOut) {
+      try {
+        sessionStorage.setItem(DRAFT_KEY, q.slice(0, DRAFT_MAX));
+      } catch {}
+      router.push("/login?callbackUrl=%2F");
+      return;
+    }
     router.push(`/c/new?q=${encodeURIComponent(q)}`);
-  }, [input, router]);
+  }, [input, router, signedOut]);
 
   return (
     <SmoothScroll>
