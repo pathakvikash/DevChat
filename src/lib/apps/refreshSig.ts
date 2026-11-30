@@ -11,19 +11,34 @@ export function refreshSig(artifactId: string, app: string, refresh: unknown): s
   return secret ? createHmac("sha256", secret).update(`${artifactId}|${app}|${stable(refresh)}`).digest("hex") : null;
 }
 
-export function verifyRefreshSig(artifactId: string, app: string, refresh: unknown, sig: unknown): boolean {
-  const want = refreshSig(artifactId, app, refresh);
+const sameSig = (want: string | null, sig: unknown): boolean => {
   if (!want || typeof sig !== "string") return false;
   const a = Buffer.from(sig);
   const b = Buffer.from(want);
   return a.length === b.length && timingSafeEqual(a, b);
+};
+
+export function verifyRefreshSig(artifactId: string, app: string, refresh: unknown, sig: unknown): boolean {
+  return sameSig(refreshSig(artifactId, app, refresh), sig);
 }
 
-/** A composer suggestion's `fill` ({ tool, args }) as the suggest route got it from the app, bound to the user. The
- *  `suggest:` prefix can never be an artifact id (cuid), so a fill signature never passes as a refresh one, or back. */
-export const fillSig = (userId: string, appId: string, fill: { tool: string; args: unknown }) => refreshSig(`suggest:${userId}`, appId, { tool: fill.tool, args: fill.args });
-export const verifyFillSig = (userId: string, appId: string, fill: { tool: string; args: unknown }, sig: unknown) =>
-  verifyRefreshSig(`suggest:${userId}`, appId, { tool: fill.tool, args: fill.args }, sig);
+/** A composer suggestion's fill as the suggest route got it from the app: tool, args and the declared variable names. */
+export interface SignedFill { tool: string; args: unknown; variables: string[] }
+
+/**
+ * HMAC-SHA256(K, "fill|" + stableJSON({userId, appId, tool, args, variables})) with K = HMAC-SHA256(AUTH_SECRET, "orrery fill
+ * signature v1"). The derived key keeps fill and refresh signatures apart by construction (no message of one format can
+ * verify under the other's key), and leaves stored refresh signatures valid. Null without AUTH_SECRET. No expiry: the
+ * fill route re-checks approval, `suggest` and read-only on every call; rotating AUTH_SECRET revokes them all.
+ */
+export function fillSig(userId: string, appId: string, fill: SignedFill): string | null {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) return null;
+  const key = createHmac("sha256", secret).update("orrery fill signature v1").digest();
+  return createHmac("sha256", key).update(`fill|${stable({ userId, appId, tool: fill.tool, args: fill.args, variables: fill.variables })}`).digest("hex");
+}
+
+export const verifyFillSig = (userId: string, appId: string, fill: SignedFill, sig: unknown) => sameSig(fillSig(userId, appId, fill), sig);
 
 /** Model- or code-written JSON content must not carry the keys Orrery adds to a saved app result. */
 export function stripRefreshKeys(content: string): string {

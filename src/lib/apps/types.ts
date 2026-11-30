@@ -1,5 +1,6 @@
 // Shared types for the apps integration. The contract is documented in docs/design/apps-integration.md.
 import { z } from "zod";
+import { FILL_ARGS_MAX_BYTES, FILL_MAX_VARIABLES, SUGGEST_INSERT_MAX_BYTES } from "./suggest";
 
 export const RESULT_TYPES = ["table", "timeseries", "ohlc", "model3d", "job", "link"] as const;
 export type ResultType = (typeof RESULT_TYPES)[number];
@@ -28,7 +29,7 @@ export const manifestSchema = z.object({
   suggest: z
     .object({
       tool: z.string().min(1).max(128),
-      label: z.string().trim().min(1).max(24).regex(/^[^\u0000-\u001f\u007f<>]+$/, "plain text only"),
+      label: z.string().trim().min(1).max(24).regex(/^[^\u0000-\u001f\u007f-\u009f<>\p{Cf}︀-️]+$/u, "plain text only"),
       minChars: z.number().int().min(0).max(10).default(0),
     })
     .optional(),
@@ -36,20 +37,29 @@ export const manifestSchema = z.object({
 export type AppManifest = z.infer<typeof manifestSchema>;
 export type AppSuggest = NonNullable<AppManifest["suggest"]>;
 
-export const SUGGEST_INSERT_MAX_BYTES = 16 * 1024;
+export const SUGGEST_VAR_NAME = /^[A-Za-z0-9_ -]{1,64}$/;
 const fits = (max: number) => (s: string) => Buffer.byteLength(s) <= max;
 const suggestionSchema = z
   .object({
-    id: z.string().min(1).max(120),
+    id: z.string().min(1).max(120).optional(),
     title: z.string().min(1).max(120),
     subtitle: z.string().max(200).optional(),
-    variables: z.array(z.string().regex(/^[A-Za-z0-9_ -]{1,64}$/)).max(10).optional(),
+    variables: z
+      .array(z.string().regex(SUGGEST_VAR_NAME))
+      .max(FILL_MAX_VARIABLES)
+      .refine((v) => new Set(v).size === v.length, "variables must be unique")
+      .optional(),
     insert: z.string().refine(fits(SUGGEST_INSERT_MAX_BYTES), "insert is over 16 KB").optional(),
-    fill: z.object({ tool: z.string().min(1).max(128), args: z.record(z.string(), z.unknown()).default({}) }).strict().optional(),
+    fill: z
+      .object({
+        tool: z.string().min(1).max(128),
+        args: z.record(z.string(), z.unknown()).default({}).refine((a) => fits(FILL_ARGS_MAX_BYTES)(JSON.stringify(a)), "fill.args is over 2 KB"),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((i) => (i.insert === undefined) !== (i.fill === undefined), "exactly one of insert or fill");
-export type Suggestion = z.infer<typeof suggestionSchema>;
 
 /** What a `suggest` tool returns as structuredContent. Strict: an unknown key or a broken cap rejects the whole reply. */
 export const suggestionsSchema = z

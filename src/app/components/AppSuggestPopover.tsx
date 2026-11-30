@@ -3,17 +3,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, Clock, ExternalLink, Loader2, MessageSquareText, XCircle } from "lucide-react";
 import { appHomeHref } from "@/lib/apps/ui";
+import { FILL_VALUE_MAX } from "@/lib/apps/suggest";
 
 interface Item {
-  id: string;
   title: string;
   subtitle?: string;
   variables?: string[];
   insert?: string;
   fill?: { tool: string; args: Record<string, unknown> };
-  sig?: string | null;
+  sig?: string;
 }
-interface Group { appId: string; appName: string; label: string; items: Item[]; error?: "timeout" | "unavailable" }
+interface Group { appId: string; appName: string; items: Item[]; error?: "timeout" | "unavailable" }
 interface Row { item: Item; group: Group }
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)]";
@@ -56,6 +56,10 @@ export default function AppSuggestPopover({
   const searchRef = useRef<HTMLInputElement>(null);
   const fieldRefs = useRef<(HTMLInputElement | null)[]>([]);
   const loaded = useRef(false);
+  const fillCtrl = useRef<AbortController | null>(null);
+
+  // Closing the popover (typing in the composer, Esc, an outside click) drops a fill still in flight: it never inserts.
+  useEffect(() => () => fillCtrl.current?.abort(), []);
 
   // The first list loads at once; after that 250 ms after typing stops. Each keystroke aborts the request before it.
   useEffect(() => {
@@ -101,21 +105,37 @@ export default function AppSuggestPopover({
 
   async function fill(row: Row, variables: Record<string, string>) {
     if (!row.item.fill) return;
+    fillCtrl.current?.abort();
+    const ctrl = new AbortController();
+    fillCtrl.current = ctrl;
     setBusy(true);
     setFillError(null);
     try {
       const res = await fetch("/api/apps/suggest/fill", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ appId: row.group.appId, tool: row.item.fill.tool, args: row.item.fill.args, variables, sig: row.item.sig }),
+        body: JSON.stringify({
+          appId: row.group.appId,
+          tool: row.item.fill.tool,
+          args: row.item.fill.args,
+          declared: row.item.variables ?? [],
+          variables,
+          sig: row.item.sig,
+        }),
+        signal: ctrl.signal,
       });
       const data = await res.json().catch(() => ({}));
+      if (ctrl.signal.aborted) return;
       if (!res.ok || typeof data.text !== "string") throw new Error(typeof data.error === "string" ? data.error : "");
       onInsert(data.text);
     } catch (e) {
+      if (ctrl.signal.aborted) return;
       setFillError((e instanceof Error && e.message) || "Couldn't get the prompt. Try again.");
     } finally {
-      setBusy(false);
+      if (fillCtrl.current === ctrl) {
+        fillCtrl.current = null;
+        if (!ctrl.signal.aborted) setBusy(false);
+      }
     }
   }
 
@@ -126,6 +146,14 @@ export default function AppSuggestPopover({
       setForm(row);
     } else if (row.item.insert !== undefined) onInsert(row.item.insert);
     else void fill(row, {});
+  }
+
+  /** Back to the list; a fill still in flight is dropped. */
+  function back() {
+    fillCtrl.current?.abort();
+    fillCtrl.current = null;
+    setBusy(false);
+    setForm(null);
   }
 
   function submitForm() {
@@ -147,11 +175,20 @@ export default function AppSuggestPopover({
     >
       <div aria-live="polite" className="sr-only">{announce}</div>
       {form ? (
-        <div className="flex min-h-0 flex-col">
+        // Esc anywhere in the form (fields, Back, Insert) goes back to the list.
+        <div
+          className="flex min-h-0 flex-col"
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            back();
+          }}
+        >
           <div className="flex items-center gap-1.5 border-b border-[var(--glass-border)] px-3 py-1.5 text-[11px] text-zinc-400">
             <button
               type="button"
-              onClick={() => setForm(null)}
+              onClick={back}
               aria-label={`Back to ${label.toLowerCase()}`}
               title="Back (Esc)"
               className={`flex h-6 w-6 items-center justify-center rounded-[var(--glass-radius-sm)] text-zinc-500 hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] ${FOCUS}`}
@@ -169,17 +206,13 @@ export default function AppSuggestPopover({
                   id={`${uid}-var-${i}`}
                   ref={(el) => { fieldRefs.current[i] = el; }}
                   value={values[i] ?? ""}
-                  maxLength={8000}
+                  maxLength={FILL_VALUE_MAX}
                   onChange={(e) => setValues((v) => v.map((x, j) => (j === i ? e.target.value : x)))}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       if (i === all.length - 1) submitForm();
                       else fieldRefs.current[i + 1]?.focus();
-                    } else if (e.key === "Escape") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setForm(null);
                     }
                   }}
                   className="glass-input w-full rounded-[var(--glass-radius-sm)] px-2.5 py-1.5 text-sm text-[var(--foreground)]"

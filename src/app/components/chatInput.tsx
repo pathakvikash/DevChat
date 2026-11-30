@@ -345,10 +345,12 @@ export default function ChatInput({
 
   /** A prompt from an app goes in at the caret (replacing a selection). It is only inserted, never sent. */
   function insertSuggestion(text: string) {
+    // The latest text and caret, not this render's: a fill resolves later, and the user may have typed since.
+    const current = inputRef.current;
     const el = textareaRef.current;
-    const start = el ? el.selectionStart : input.length;
-    const end = el ? el.selectionEnd : start;
-    setInput(input.slice(0, start) + text + input.slice(end));
+    const start = Math.min(el ? el.selectionStart : current.length, current.length);
+    const end = Math.min(el ? el.selectionEnd : start, current.length);
+    setInput(current.slice(0, start) + text + current.slice(end));
     setCaret(start + text.length);
     caretAfterPick.current = start + text.length;
     closeSuggest(false);
@@ -910,9 +912,10 @@ export default function ChatInput({
               type="button"
               data-suggest-trigger
               onClick={() => setSuggestOpen((o) => !o)}
+              disabled={isLoading}
               aria-expanded={suggestOpen}
               title={`${suggestLabel(suggestApps)} from your apps`}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)]"
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)] disabled:opacity-50 disabled:pointer-events-none"
             >
               <MessageSquareText size={14} aria-hidden />
               {suggestLabel(suggestApps)}

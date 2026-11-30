@@ -14,8 +14,9 @@ const PROMPTS = [
 
 // Stub sibling app on localhost (no prompt_manager needed): a manifest with `suggest` plus a stateless MCP endpoint
 // with two read-only tools, suggest_prompts and render_prompt. It records every query it receives.
-async function startPromptsApp(): Promise<{ server: Server; url: string; queries: string[] }> {
+async function startPromptsApp(): Promise<{ server: Server; url: string; queries: string[]; renders: unknown[] }> {
   const queries: string[] = [];
+  const renders: unknown[] = [];
   const server = createServer(async (req, res) => {
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     if (req.url === "/.well-known/orrery-app.json") {
@@ -33,9 +34,11 @@ async function startPromptsApp(): Promise<{ server: Server; url: string; queries
         const items = PROMPTS.filter((p) => p.title.toLowerCase().includes(query.toLowerCase())).slice(0, limit);
         return { content: [{ type: "text", text: `${items.length} prompts` }], structuredContent: { orrery: 1, type: "suggestions", items } };
       });
-      mcp.registerTool("render_prompt", { description: "Render a prompt", inputSchema: { name: z.string(), variables: z.record(z.string()).optional() }, annotations: { readOnlyHint: true } }, async ({ variables }) => ({
-        content: [{ type: "text", text: `Review this ${variables?.lang ?? "?"} code` }],
-      }));
+      mcp.registerTool("render_prompt", { description: "Render a prompt", inputSchema: { name: z.string(), variables: z.record(z.string()).optional() }, annotations: { readOnlyHint: true } }, async (args) => {
+        renders.push(args);
+        if (args.variables?.lang === "slow") await new Promise((r) => setTimeout(r, 1500)); // for the stale-fill test
+        return { content: [{ type: "text", text: `Review this ${args.variables?.lang ?? "?"} code` }] };
+      });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on("close", () => { void transport.close(); void mcp.close(); });
       await mcp.connect(transport);
@@ -47,7 +50,7 @@ async function startPromptsApp(): Promise<{ server: Server; url: string; queries
     res.end();
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, queries };
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, queries, renders };
 }
 
 test("composer prompts from an app: search, arrow keys, fill a variable, insert without sending", async ({ page, request }) => {
@@ -58,7 +61,11 @@ test("composer prompts from an app: search, arrow keys, fill a variable, insert 
     expect((await reg.json()).app.suggest).toMatchObject({ tool: "suggest_prompts", label: "Prompts" });
 
     const urls: string[] = [];
-    page.on("request", (r) => urls.push(r.url()));
+    const fillBodies: string[] = [];
+    page.on("request", (r) => {
+      urls.push(r.url());
+      if (new URL(r.url()).pathname === "/api/apps/suggest/fill") fillBodies.push(r.postData() ?? "");
+    });
     await openChat(page, await createChat(request, { title: "Prompts from apps" }));
 
     const DRAFT = "DRAFTSECRET42 ";
@@ -113,6 +120,23 @@ test("composer prompts from an app: search, arrow keys, fill a variable, insert 
     expect(suggestUrls.length).toBeGreaterThan(0);
     for (const u of suggestUrls) expect(u).not.toContain("DRAFTSECRET42");
     expect(stub.queries.some((q) => q.includes("DRAFTSECRET42"))).toBe(false);
+    expect(fillBodies.length).toBe(1);
+    expect(fillBodies[0]).not.toContain("DRAFTSECRET42");
+    expect(stub.renders).toEqual([{ name: "Code review", variables: { lang: "TypeScript" } }]);
+
+    // A fill still in flight when the user types in the composer is dropped: the typed text stays, nothing is inserted.
+    await composer(page).fill("");
+    await page.getByRole("button", { name: "Prompts", exact: true }).click();
+    await expect(pop.getByRole("option")).toHaveCount(2);
+    await pop.getByRole("combobox").press("Enter");
+    await pop.getByLabel("lang", { exact: true }).fill("slow");
+    await pop.getByLabel("lang", { exact: true }).press("Enter");
+    await expect.poll(() => stub.renders.length).toBe(2); // the slow fill reached the app
+    await composer(page).click();
+    await page.keyboard.type("typed meanwhile");
+    await expect(pop).toHaveCount(0);
+    await page.waitForTimeout(2000); // past the stub's 1.5 s delay
+    await expect(composer(page)).toHaveValue("typed meanwhile");
   } finally {
     await request.delete(`/api/apps/${APP_ID}`);
     stub.server.close();

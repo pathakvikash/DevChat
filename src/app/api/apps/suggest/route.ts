@@ -7,8 +7,9 @@ import { cleanSuggestText, SUGGEST_MAX_QUERY, SUGGEST_PER_APP, SUGGEST_TIMEOUT_M
 
 /**
  * `GET ?q=` Composer suggestions from every approved app that declares `suggest`. Only `q` (the popover's own search
- * text, never the composer draft) goes to the apps. Each `fill` comes back signed, so the fill route only runs a
- * `{tool, args}` an app really offered. A failed app gets `error: "timeout" | "unavailable"`, never its own error text.
+ * text, never the composer draft) goes to the apps. Each `fill` comes back signed with its declared variable names, so
+ * the fill route only runs a `{tool, args}` an app really offered; without AUTH_SECRET nothing can be signed and fill
+ * items are left out. A failed app gets `error: "timeout" | "unavailable"`, never its own error text.
  */
 export async function GET(req: NextRequest) {
   return withUser(async ({ userId, email }) => {
@@ -29,14 +30,15 @@ export async function GET(req: NextRequest) {
       if (s.status === "rejected") return { ...base, items: [], error: isTimeout(s.reason) || signal.aborted ? "timeout" : "unavailable" };
       const parsed = s.value.isError ? null : suggestionsSchema.safeParse(s.value.raw);
       if (!parsed?.success) return { ...base, items: [], error: "unavailable" };
-      const items = parsed.data.items.slice(0, Math.min(SUGGEST_PER_APP, room)).map((it) => ({
-        id: it.id,
-        title: it.title,
-        ...(it.subtitle ? { subtitle: it.subtitle } : {}),
-        ...(it.fill
-          ? { ...(it.variables?.length ? { variables: it.variables } : {}), fill: it.fill, sig: fillSig(userId, a.id, it.fill) }
-          : { insert: cleanSuggestText(it.insert!) }),
-      }));
+      const items = parsed.data.items
+        .flatMap((it): Record<string, unknown>[] => {
+          const shown = { ...(it.id ? { id: it.id } : {}), title: cleanSuggestText(it.title), ...(it.subtitle ? { subtitle: cleanSuggestText(it.subtitle) } : {}) };
+          if (!it.fill) return [{ ...shown, insert: cleanSuggestText(it.insert!) }];
+          const variables = it.variables ?? [];
+          const sig = fillSig(userId, a.id, { ...it.fill, variables });
+          return sig ? [{ ...shown, ...(variables.length ? { variables } : {}), fill: it.fill, sig }] : [];
+        })
+        .slice(0, Math.min(SUGGEST_PER_APP, room));
       room -= items.length;
       return { ...base, items };
     });
