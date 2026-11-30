@@ -37,4 +37,22 @@ describe("provider errors shown to the client", () => {
     });
     expect(await customError("https://c.example/v1")).toBe("Could not reach this provider");
   });
+
+  it("does not ask a provider that just timed out again", async () => {
+    const reply = vi.fn(async () => {
+      throw new DOMException("timed out", "TimeoutError");
+    });
+    stubFetch(reply);
+    expect(await customError("https://d.example/v1")).toBe("Could not reach this provider");
+    expect(await customError("https://d.example/v1")).toBe("Could not reach this provider");
+    expect(reply).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again after a fast failure", async () => {
+    const reply = vi.fn(async () => new Response(LEAK, { status: 502 }));
+    stubFetch(reply);
+    await customError("https://e.example/v1");
+    await customError("https://e.example/v1");
+    expect(reply).toHaveBeenCalledTimes(2);
+  });
 });
