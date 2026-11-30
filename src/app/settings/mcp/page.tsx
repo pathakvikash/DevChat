@@ -98,10 +98,10 @@ export default function McpSettingsPage() {
     const reason = searchParams.get("reason");
     if (oauth === "success") {
       toast("OAuth2 authorization successful", "success");
-      window.history.replaceState({}, "", "/settings/mcp");
+      window.history.replaceState({}, "", searchParams.get("embed") === "1" ? "/settings/mcp?embed=1" : "/settings/mcp");
     } else if (oauth === "error") {
       toast(reason ? `Authorization failed: ${reason}` : "Authorization failed", "error");
-      window.history.replaceState({}, "", "/settings/mcp");
+      window.history.replaceState({}, "", searchParams.get("embed") === "1" ? "/settings/mcp?embed=1" : "/settings/mcp");
     }
   }, [searchParams, toast]);
 

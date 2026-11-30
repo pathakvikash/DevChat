@@ -296,6 +296,8 @@ export default function SettingsPage() {
     }
   }
 
+  // In the Settings dialog this page runs in an iframe with ?embed=1. Links to other settings pages keep the flag,
+  // or the linked page would draw the whole app (sidebar included) inside the dialog.
   const embed = useSearchParams().get("embed") === "1";
 
   const content = (
@@ -580,7 +582,7 @@ export default function SettingsPage() {
                   </p>
                 </div>
                 <Link
-                  href="/settings/mcp"
+                  href={embed ? "/settings/mcp?embed=1" : "/settings/mcp"}
                   className="flex items-center gap-2 px-4 py-2 glass-button-primary text-white rounded-[var(--glass-radius-md)]"
                 >
                   <Cable size={18} />
@@ -599,7 +601,7 @@ export default function SettingsPage() {
                   </p>
                 </div>
                 <Link
-                  href="/settings/apps"
+                  href={embed ? "/settings/apps?embed=1" : "/settings/apps"}
                   className="flex items-center gap-2 px-4 py-2 glass-button-primary text-white rounded-[var(--glass-radius-md)]"
                 >
                   <AppWindow size={18} />
