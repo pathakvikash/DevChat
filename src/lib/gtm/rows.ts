@@ -15,7 +15,7 @@ const CHANNELS: ReadonlySet<string> = new Set<Channel>([
   "linkedin", "email", "whatsapp", "x", "instagram", "webform", "phone",
 ]);
 
-/** Columns: company, domain, companyCountry, industry, employees, roleEmail, webFormUrl, companyWhatsapp. */
+/** Columns: company, domain, companyCountry, industry, employees, roleEmail, webFormUrl, companyWhatsapp, companyX, companyInstagram. */
 export function rowToCompany(r: RowItem): Company {
   const domain = normaliseDomain(str(r, "domain"));
   const employees = Number(r["employees"]);

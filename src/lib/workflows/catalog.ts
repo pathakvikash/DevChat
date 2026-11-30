@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { FILTER_OPS } from "./filterRules";
 
-export type CardType = "trigger" | "webSearch" | "agent" | "chatMessage" | "mcpTool" | "fetch" | "filter" | "table" | "jobBoards" | "pickRows" | "sheetSync";
+export type CardType = "trigger" | "webSearch" | "agent" | "chatMessage" | "mcpTool" | "fetch" | "filter" | "table" | "jobBoards" | "pickRows" | "sheetSync" | "gtmRules";
 export type CardCategory = "Start" | "Get data" | "AI" | "Logic" | "Table" | "Output";
 
 export interface FieldSpec {
@@ -475,9 +475,38 @@ const pickRows: CardDef = {
 /** The statuses a Pick rows card offers, from its comma-separated field. */
 export const pickStatuses = (c: Record<string, unknown>): string[] => [...new Set(String(c.statuses ?? "").split(",").map((s) => s.trim()).filter(Boolean))];
 
-export const CATALOG: Record<CardType, CardDef> = { trigger, webSearch, agent, chatMessage, mcpTool, fetch: fetchCard, filter: filterCard, table: tableCard, jobBoards, pickRows, sheetSync: sheetSyncCard };
+// GTM rules: market, fit score, compliance, channel, follow-up timing and the scoreboard are code (src/lib/gtm), never a model.
+export const GTM_RULES = { accounts: "Qualify accounts", outreach: "Screen and route contacts", followups: "Who is due a follow-up", scoreboard: "Score segments" } as const;
+const gtmRules: CardDef = {
+  type: "gtmRules",
+  label: "GTM rules",
+  category: "Logic",
+  icon: "Funnel",
+  description: "Applies fixed go-to-market rules to rows: the market, fit score, compliance screen, suppression, channel, follow-up timing. Never a model. Sends nothing.",
+  schema: z.object({
+    rule: z.enum(["accounts", "outreach", "followups", "scoreboard"]).default("accounts"),
+    list: z.string().default(""),
+    tableId: z.string().default(""),
+    market: z.string().default("{{vars.market}}"),
+    suppress: z.string().default(""),
+  }),
+  defaults: () => ({ rule: "accounts", list: "", tableId: "", market: "{{vars.market}}", suppress: "" }),
+  fields: [
+    { key: "rule", label: "Rule", kind: "select", options: Object.entries(GTM_RULES).map(([value, label]) => ({ value, label })) },
+    { key: "tableId", label: "Table", kind: "table", help: "The rows to apply the rule to. Empty uses the list below." },
+    { key: "list", label: "List", kind: "template", rows: 1, help: "Used when no table is picked: one reference to a list of rows, for example {{accounts.items}}." },
+    { key: "market", label: "Markets", kind: "template", rows: 1, help: "Country codes, comma separated, for example IN or IN, GB. Rows elsewhere are taken out." },
+    { key: "suppress", label: "Never contact", kind: "template", rows: 3, help: "Emails, domains and LinkedIn addresses, one per line. Rows marked suppressed or replied count too." },
+  ],
+  perItem: false,
+  itemFields: [],
+  outputs: () => ["items", "count", "removed"],
+  summary: (c) => `${GTM_RULES[c.rule as keyof typeof GTM_RULES] ?? GTM_RULES.accounts}${c.tableId ? " · from a table" : ""}`,
+};
+
+export const CATALOG: Record<CardType, CardDef> = { trigger, webSearch, agent, chatMessage, mcpTool, fetch: fetchCard, filter: filterCard, table: tableCard, jobBoards, pickRows, sheetSync: sheetSyncCard, gtmRules };
 /** Cards the user can add (the trigger is created with the workflow). */
-export const ADDABLE_TYPES: CardType[] = ["webSearch", "fetch", "agent", "filter", "table", "mcpTool", "chatMessage", "jobBoards", "pickRows", "sheetSync"];
+export const ADDABLE_TYPES: CardType[] = ["webSearch", "fetch", "agent", "filter", "table", "mcpTool", "chatMessage", "jobBoards", "pickRows", "sheetSync", "gtmRules"];
 
 /** The template whose list gives a card its {{item}}: the Items field of a per-item card, or the List field of a card (Filter,
  *  Save to table) that reads {{item}} in its rules and columns. Undefined when the card has no item. */

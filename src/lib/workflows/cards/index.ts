@@ -12,6 +12,7 @@ import { mcpToolCard } from "./mcpTool";
 import { jobBoardsCard } from "./jobBoards";
 import { pickRowsCard } from "./pickRows";
 import { sheetSyncCard } from "./sheetSync";
+import { gtmRulesCard } from "./gtmRules";
 
 /** What a card gets when it runs. For a per-item card the runner calls `run` once per item, with `tctx.item` set. */
 export interface CardCtx {
@@ -64,4 +65,5 @@ export const CARDS: Record<CardType, CardImpl> = {
   jobBoards: jobBoardsCard,
   pickRows: pickRowsCard,
   sheetSync: sheetSyncCard,
+  gtmRules: gtmRulesCard,
 };
