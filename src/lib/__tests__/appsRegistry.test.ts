@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { jwtVerify } from "jose";
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 
 process.env.AUTH_SECRET = "test-auth-secret";
 
@@ -264,6 +265,16 @@ describe("refreshApp re-approval detail", () => {
     expect(data.approved).toBeUndefined();
   });
 
+  it("a tool without a stored schema does not disable the check for the other tools", async () => {
+    const stored = cached.map((t, i) => (i === 0 ? { name: t.name, readOnly: t.readOnly, description: t.description } : t));
+    const { changed, data } = await refresh([wireTools[0], { ...wireTools[1], description: "changed" }], {}, stored);
+    expect(changed).toEqual(["tools"]);
+    expect(data.approved).toBe(false);
+    const same = await refresh(wireTools, {}, stored);
+    expect(same.changed).toEqual([]);
+    expect(JSON.parse(same.data.toolsJson)[0]).toMatchObject({ inputSchema: { type: "object" } });
+  });
+
   it("a legacy row without description/schema stays approved and stores the new values", async () => {
     const legacy = cached.map((t) => ({ name: t.name, readOnly: t.readOnly }));
     const { changed, data } = await refresh(wireTools, {}, legacy);
@@ -277,18 +288,35 @@ describe("callAppTool status", () => {
   const call = () => callAppTool("u1", "a@b.co", "printpro3d", "search", {});
   const statusWrites = () => app.update.mock.calls.map((c) => c[0].data);
 
-  it.each([["network", "fetch failed: ECONNREFUSED"], ["timeout", "The operation was aborted due to timeout"], ["5xx", "Streamable HTTP error: 502 Bad Gateway"]])(
-    "a %s failure marks the app unreachable",
-    async (_n, msg) => {
-      app.findUnique.mockResolvedValue(row());
-      withMcpClient.mockRejectedValue(new Error(msg));
-      await expect(call()).rejects.toThrow();
-      expect(statusWrites()).toEqual([{ status: "unreachable" }]);
-    },
-  );
+  it.each<[string, () => unknown]>([
+    ["network TypeError", () => new TypeError("fetch failed")],
+    ["DOMException TimeoutError", () => new DOMException("The operation timed out.", "TimeoutError")],
+    ["MCP request timeout", () => new McpError(ErrorCode.RequestTimeout, "Request timed out")],
+    ["5xx", () => Object.assign(new Error("Streamable HTTP error: 503 Service Unavailable"), { code: 503 })],
+    ["5xx in the message only", () => new Error("Streamable HTTP error: 502 Bad Gateway")],
+  ])("a %s failure marks the app unreachable", async (_n, make) => {
+    app.findUnique.mockResolvedValue(row());
+    withMcpClient.mockRejectedValue(make());
+    await expect(call()).rejects.toBeDefined();
+    expect(statusWrites()).toEqual([{ status: "unreachable" }]);
+  });
+
+  it("a number in a message is not read as an HTTP status, and an MCP error code is not down", async () => {
+    app.findUnique.mockResolvedValue(row());
+    for (const e of [new McpError(ErrorCode.InvalidParams, "bad input"), Object.assign(new Error("x"), { code: 404 })]) {
+      withMcpClient.mockRejectedValue(e);
+      await expect(call()).rejects.toBeDefined();
+    }
+    expect(app.update).not.toHaveBeenCalled();
+    withMcpClient.mockRejectedValue(new Error("connect ECONNREFUSED 10.0.0.1:443 after 420 ms"));
+    await expect(call()).rejects.toBeDefined();
+    expect(statusWrites()).toEqual([{ status: "unreachable" }]);
+  });
 
   it("a 4xx or an MCP error result does not mark it unreachable", async () => {
     app.findUnique.mockResolvedValue(row());
+    withMcpClient.mockRejectedValue(Object.assign(new Error("Streamable HTTP error: 404 Not Found"), { code: 404 }));
+    await expect(call()).rejects.toThrow();
     withMcpClient.mockRejectedValue(new Error("Streamable HTTP error: 404 Not Found"));
     await expect(call()).rejects.toThrow();
     mcp({ call: () => ({ content: [{ type: "text", text: "bad input" }], isError: true }) });

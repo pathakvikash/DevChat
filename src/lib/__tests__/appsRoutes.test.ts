@@ -139,6 +139,14 @@ describe("buildGoUrl", () => {
     const url = await buildGoUrl({ ...app, ssoPath: undefined }, "quote", JSON.stringify({ file: "../../x?y#z" }), token);
     expect(url).toBe("https://pp.example.com/quote?file=..%2F..%2Fx%3Fy%23z");
   });
+  it("enforces param rules server-side: string, non-empty, at most 200 chars, not . or ..", async () => {
+    const build = (v: unknown) => buildGoUrl({ ...app, ssoPath: undefined }, "quote", JSON.stringify({ file: v }), token);
+    for (const v of [".", "..", "", "x".repeat(201), 5, null, ["a"]]) await expect(build(v)).rejects.toBeInstanceOf(GoError);
+    await expect(build("x".repeat(200))).resolves.toContain("quote?file=");
+    await expect(build("a.b")).resolves.toContain("a.b");
+    const res = await go(req(`/x?link=quote&params=${encodeURIComponent(JSON.stringify({ file: ".." }))}`), ctx());
+    expect(res.status).toBe(400);
+  });
   it("rejects a template that would leave the origin", async () => {
     await expect(buildGoUrl({ ...app, ssoPath: undefined, deepLinks: { x: "//evil.example.com/p" } }, "x", null, token)).rejects.toBeInstanceOf(GoError);
   });

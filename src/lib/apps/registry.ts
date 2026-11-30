@@ -202,9 +202,18 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
 const stable = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
-/** Name and readOnly always count; description and inputSchema count only when the stored list has them (legacy rows do not). */
-const toolKey = (tools: AppTool[], withDetail: boolean) =>
-  tools.map((t) => `${t.name}:${t.readOnly}${withDetail ? `:${stable([t.description, t.inputSchema])}` : ""}`).sort().join(",");
+const toolKey = (tools: AppTool[]) => tools.map((t) => `${t.name}:${t.readOnly}`).sort().join(",");
+
+/**
+ * Name and readOnly always count. Description and inputSchema count per tool, and only when the stored tool has the
+ * field (legacy rows lack it; one such tool never disables the check for the others).
+ */
+const toolsChanged = (fresh: AppTool[], stored: AppTool[]) =>
+  toolKey(fresh) !== toolKey(stored) ||
+  fresh.some((t) => {
+    const s = stored.find((x) => x.name === t.name);
+    return !!s && ((s.description !== undefined && stable(t.description) !== stable(s.description)) || (s.inputSchema !== undefined && stable(t.inputSchema) !== stable(s.inputSchema)));
+  });
 
 const linksKey = (l: Record<string, string> | undefined) => JSON.stringify(Object.entries(l ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
 
@@ -225,8 +234,7 @@ export async function refreshApp(id: string, ownerEmail: string): Promise<{ app:
   if (manifest.sso?.path !== old.sso?.path) changed.push("sso");
   if (linksKey(manifest.deepLinks) !== linksKey(old.deepLinks)) changed.push("deepLinks");
   const stored = parseTools(row.toolsJson);
-  const detailed = stored.every((t) => t.description !== undefined && t.inputSchema !== undefined);
-  if (tools && toolKey(tools, detailed) !== toolKey(stored, detailed)) changed.push("tools");
+  if (tools && toolsChanged(tools, stored)) changed.push("tools");
   if (manifest.goodFor !== old.goodFor) changed.push("goodFor"); // goodFor goes into the system prompt
   const updated: AppRow = await db.app.update({
     where: { id },
@@ -314,12 +322,17 @@ async function setStatus(row: AppRow, status: "ok" | "unreachable") {
   await db.app.update({ where: { id: row.id }, data: { status } }).catch(() => {});
 }
 
-/** Network, timeout or 5xx. A 4xx or an MCP error result means the app answered, so it is reachable. */
+/**
+ * Network failure, timeout (DOMException TimeoutError, or MCP RequestTimeout -32001) or HTTP 5xx. A 4xx, an MCP error
+ * code or an MCP error result means the app answered, so it is reachable. A message is read as an HTTP status only
+ * in an explicit "HTTP ... 502" / "status 502" form, never from a stray number.
+ */
 const isDown = (e: unknown): boolean => {
-  const code = (e as { code?: unknown })?.code;
-  if (typeof code === "number") return code >= 500;
-  const msg = e instanceof Error ? e.message : String(e);
-  return !/\b4\d\d\b/.test(msg);
+  const { name, code } = (e ?? {}) as { name?: unknown; code?: unknown };
+  if (name === "TimeoutError" || code === -32001) return true;
+  if (typeof code === "number") return code >= 100 && code <= 599 ? code >= 500 : false;
+  const status = /\b(?:HTTP(?: error)?|status)\b\D{0,3}([1-5]\d\d)\b/i.exec(e instanceof Error ? e.message : String(e));
+  return status ? Number(status[1]) >= 500 : true;
 };
 
 export async function callAppTool(

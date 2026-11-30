@@ -26,6 +26,15 @@ const nextConfig: NextConfig = {
         source: `/(${PRIVATE_SEGMENTS.join("|")})/:path*`,
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
+      // App icons can be SVG, which can carry script. Same reason as the entry below: Next only keeps a route
+      // handler's own header when none was set here, so the sandbox CSP must come after the global one.
+      {
+        source: "/api/apps/:id/icon",
+        headers: [
+          { key: "Content-Security-Policy", value: "default-src 'none'; style-src 'unsafe-inline'; sandbox" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
       // After the entry above, so it wins for this path (the last matching entry does). A model-written page
       // runs with no origin, no network and no frames.
       {

@@ -35,6 +35,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
           "Content-Type": type,
           "X-Content-Type-Options": "nosniff",
           "Content-Security-Policy": type === "image/svg+xml" ? "default-src 'none'; style-src 'unsafe-inline'; sandbox" : "default-src 'none'",
+          // An <img> ignores this; opening the URL directly downloads the SVG instead of rendering it.
+          ...(type === "image/svg+xml" ? { "Content-Disposition": 'attachment; filename="icon.svg"' } : {}),
           "Cache-Control": "private, max-age=86400",
         },
       });

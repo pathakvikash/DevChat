@@ -15,9 +15,8 @@ const cls = "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[var(--glass-r
 
 /** Opens an app page through Orrery's /go handoff. Checked against the app's declared deep links (GET /api/apps). */
 export default function AppLink({ appId, link, params, label }: Props) {
-  // ponytail: every AppLink fetches the app list itself; share it through a context if a page shows many.
-  const { apps, loading } = useApps();
-  const v = loading ? ({ ok: false, reason: "Loading…" } as const) : validateAppLink(apps, { appId, link, params, label });
+  const { apps, pending } = useApps();
+  const v = pending ? ({ ok: false, reason: "Loading…" } as const) : validateAppLink(apps, { appId, link, params, label });
   if (v.ok)
     return (
       <a href={v.href} target="_blank" rel="noopener noreferrer" className={`${cls} glass-button-primary text-white`}>

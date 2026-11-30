@@ -125,5 +125,7 @@ test("a table with refresh shows the Live badge and updates in place", async ({ 
   await expect(page.getByText("old", { exact: true })).toBeVisible();
   await expect(page.getByText("Live", { exact: true })).toBeVisible();
   await expect(page.getByText("fresh", { exact: true })).toBeVisible();
+  await expect(page.getByText("old", { exact: true })).toHaveCount(0); // replaced in place, not appended
+  await expect.poll(() => bodies.length).toBeGreaterThan(0);
   expect(bodies[0]).toEqual({ artifactId });
 });
