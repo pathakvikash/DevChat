@@ -4,22 +4,30 @@
 // --brief sends every step's output to .next-sanity.log and prints one line per step plus the failed tests
 // (what an agent or CI needs). --changed runs only the specs that differ from main.
 // Anything else is passed to Playwright, e.g. `npm run sanity -- --e2e -g "Stop"`.
-import { spawnSync } from "node:child_process";
-import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// Playwright runs as N parallel shards (default min(4, half the cores); --shards=N or SANITY_SHARDS), each with its own
+// port, dist dir, DB, auth file and output folder. Explicit spec files, -g or --shard run one shard; --shards=1 is the old run.
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.SANITY_PORT ?? 3210); // must match playwright.config.ts
-const SANITY_DB = path.join(root, "prisma", "sanity.db");
 const LINT_BASELINE = path.join(root, "scripts", "eslint-baseline.json");
 
 const flags = new Set(["--quick", "--live", "--update", "--e2e", "--update-lint-baseline", "--brief", "--changed"]);
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
 const lintOnly = has("--update-lint-baseline");
-const passthrough = argv.filter((a) => !flags.has(a));
+const shardsFlag = argv.find((a) => a.startsWith("--shards="))?.slice(9);
+const passthrough = argv.filter((a) => !flags.has(a) && !a.startsWith("--shards="));
+// Spec files, -g and --shard pick tests by hand: one shard, as before.
+const picksTests = passthrough.some((a) => !a.startsWith("-") || /^(-g|--grep|--shard)(=|$)/.test(a));
+const shardCount = picksTests
+  ? 1
+  : Math.max(1, Number(shardsFlag ?? process.env.SANITY_SHARDS) || Math.min(4, Math.max(1, Math.floor(os.availableParallelism() / 2))));
 
 // Next's dist dir for the suite (must match playwright.config.ts). It gets deleted below, so refuse anything but a
 // plain `.next-sanity…` folder name: "", "." and ".." would resolve to the repo itself.
@@ -29,7 +37,15 @@ if (!/^\.next-sanity[\w-]*$/.test(DIST)) {
   process.exit(1);
 }
 
+// One entry per Playwright process. A single shard keeps the names of the old single run.
+const shards = Array.from({ length: shardCount }, (_, i) =>
+  shardCount === 1
+    ? { i, port: PORT, dist: DIST, db: "sanity.db", auth: "e2e/.auth/user.json", out: "test-results" }
+    : { i, port: PORT + i, dist: `${DIST}-s${i}`, db: `sanity-s${i}.db`, auth: `e2e/.auth/user-s${i}.json`, out: `test-results-s${i}`, blob: `blob-report/s${i}` },
+);
+
 const LOG = path.join(root, `${DIST}.log`);
+const JSON_REPORT = path.join(root, `${DIST}-report.json`);
 const logFd = has("--brief") ? openSync(LOG, "w") : null;
 const run = (cmd, args, env = process.env) =>
   spawnSync(cmd, args, { cwd: root, stdio: logFd ? ["ignore", logFd, logFd] : "inherit", env }).status === 0;
@@ -85,8 +101,9 @@ function lint() {
   return offenders.length === 0;
 }
 
-// The ONLY database this suite may touch. The server and the CLI both get it explicitly.
-function resetTestDb() {
+// The ONLY databases this suite may touch (prisma/sanity*.db). The server and the CLI both get one explicitly.
+function resetTestDb(dbFile) {
+  const SANITY_DB = path.join(root, "prisma", dbFile);
   const env = { ...process.env, DATABASE_URL: `file:${SANITY_DB}` };
   for (const suffix of ["", "-journal", "-wal", "-shm"]) rmSync(SANITY_DB + suffix, { force: true });
   // Worktrees can share one node_modules: a client generated from another branch's schema fails every chat load.
@@ -96,21 +113,90 @@ function resetTestDb() {
   return run("npx", ["prisma", "migrate", "deploy"], env);
 }
 
-function portInUse() {
+function portInUse(port) {
   return new Promise((resolve) => {
-    const s = net.connect({ port: PORT, host: "127.0.0.1" });
+    const s = net.connect({ port, host: "127.0.0.1" });
     s.once("connect", () => (s.destroy(), resolve(true)));
     s.once("error", () => resolve(false));
   });
 }
 
-function playwright() {
+let pwReport = null; // { failed, flaky } test names from Playwright's JSON report, for the summary
+
+// "unexpected" = failed, "flaky" = passed only on a retry. Top-level suites are files; deeper ones are describe blocks.
+function readReport(file) {
+  const out = { failed: [], flaky: [] };
+  const walk = (suite, titles) => {
+    for (const sp of suite.specs ?? []) {
+      for (const t of sp.tests) {
+        const name = `[${t.projectName}] › ${sp.file}:${sp.line}:${sp.column} › ${[...titles, sp.title].join(" › ")}`;
+        if (t.status === "unexpected") out.failed.push(name);
+        else if (t.status === "flaky") out.flaky.push(name);
+      }
+    }
+    for (const c of suite.suites ?? []) walk(c, [...titles, c.title]);
+  };
+  for (const f of JSON.parse(readFileSync(file, "utf8")).suites) walk(f, []);
+  return out;
+}
+
+// Runs one shard; its output lines get a "[s<i>] " prefix, on the terminal or (--brief) in the log.
+function runShard(args, env, tag) {
+  return new Promise((resolve) => {
+    const child = spawn("npx", args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
+    for (const stream of [child.stdout, child.stderr]) {
+      let rest = "";
+      const emit = (l) => (logFd ? writeSync(logFd, `${tag} ${l}\n`) : console.log(`${tag} ${l}`));
+      stream.on("data", (d) => {
+        const lines = (rest + d).split("\n");
+        rest = lines.pop();
+        lines.forEach(emit);
+      });
+      stream.on("end", () => rest && emit(rest));
+    }
+    child.on("exit", (code) => resolve(code === 0));
+  });
+}
+
+async function playwright() {
   const args = ["playwright", "test", ...passthrough];
   if (has("--update")) args.push("--update-snapshots=changed");
   if (has("--changed")) args.push("--only-changed=main");
   // A broken setup fails everything: stop after 10 instead of running the whole suite for an hour.
   if (!passthrough.some((a) => a.startsWith("--max-failures") || a === "-x")) args.push("--max-failures=10");
-  return run("npx", args, { ...process.env, SANITY_LIVE: has("--live") ? "1" : "" });
+  const envFor = (s) => ({
+    ...process.env,
+    SANITY_LIVE: has("--live") ? "1" : "",
+    SANITY_PORT: String(s.port),
+    SANITY_DIST_DIR_OVERRIDE: s.dist,
+    SANITY_DB: s.db,
+    SANITY_AUTH_FILE: s.auth,
+    SANITY_OUTPUT_DIR: s.out,
+    ...(s.blob ? { SANITY_BLOB_DIR: s.blob } : { SANITY_JSON: JSON_REPORT }),
+  });
+  if (shards.length === 1) {
+    rmSync(JSON_REPORT, { force: true });
+    const ok = run("npx", args, envFor(shards[0]));
+    if (existsSync(JSON_REPORT)) pwReport = readReport(JSON_REPORT);
+    return ok;
+  }
+  rmSync(path.join(root, "blob-report"), { recursive: true, force: true });
+  const oks = await Promise.all(
+    shards.map((s) => runShard([...args, `--shard=${s.i + 1}/${shards.length}`], envFor(s), `[s${s.i}]`)),
+  );
+  // One HTML report and one JSON from every shard's blob, so `npm run sanity:ui` and the summary cover all tests.
+  const all = path.join(root, "blob-report", "all");
+  mkdirSync(all, { recursive: true });
+  for (const s of shards) {
+    const dir = path.join(root, s.blob);
+    for (const f of existsSync(dir) ? readdirSync(dir) : []) cpSync(path.join(dir, f), path.join(all, `s${s.i}-${f}`));
+  }
+  rmSync(JSON_REPORT, { force: true });
+  const env = { ...process.env, PLAYWRIGHT_HTML_OPEN: "never", PLAYWRIGHT_JSON_OUTPUT_NAME: JSON_REPORT };
+  const merged = spawnSync("npx", ["playwright", "merge-reports", "--reporter=html,json", all], { cwd: root, env, stdio: "ignore" });
+  if (merged.status === 0 && existsSync(JSON_REPORT)) pwReport = readReport(JSON_REPORT);
+  else console.log("merge-reports failed: no combined report or failed/flaky list; see each shard's output above.");
+  return oks.every(Boolean);
 }
 
 const steps = [
@@ -118,18 +204,21 @@ const steps = [
   { name: "eslint (changed files)", run: lint, skip: has("--e2e") },
   { name: "vitest", run: () => run("npx", ["vitest", "run"]), skip: has("--e2e") },
   { name: "next build", run: () => run("npx", ["next", "build"]), skip: has("--e2e") || has("--quick") },
-  { name: "reset test DB", run: resetTestDb },
+  { name: "reset test DB", run: () => shards.every((s) => resetTestDb(s.db)) },
   { name: "playwright", run: playwright },
 ];
 
 // A leftover server on the port could run stale code against a DB we are about to rebuild.
-if (!lintOnly && (await portInUse())) {
-  console.error(`Port ${PORT} is already in use. Stop that server (it may be an old sanity server) and re-run.`);
-  process.exit(1);
+for (const s of lintOnly ? [] : shards) {
+  if (await portInUse(s.port)) {
+    console.error(`Port ${s.port} is already in use. Stop that server (it may be an old sanity server) and re-run.`);
+    process.exit(1);
+  }
 }
 
 // Next writes route types into the dist dir that `tsc` also reads; stale ones from another branch fail the typecheck.
-if (!has("--e2e") && !lintOnly) rmSync(path.join(root, DIST), { recursive: true, force: true });
+// Every shard dist dir goes, whatever the shard count of the last run.
+if (!has("--e2e") && !lintOnly) for (const d of [DIST, ...Array.from({ length: 16 }, (_, i) => `${DIST}-s${i}`)]) rmSync(path.join(root, d), { recursive: true, force: true });
 
 const results = [];
 for (const step of steps) {
@@ -156,12 +245,17 @@ const failed = results.find((r) => r.status === "FAIL");
 for (const s of steps.slice(results.length)) console.log(`${s.name.padEnd(width)}  not run`);
 const total = results.reduce((n, r) => n + r.secs, 0);
 console.log(`total ${total.toFixed(1)}s`);
+if (pwReport?.flaky.length) console.log(`\nflaky (passed only on retry):\n${pwReport.flaky.map((t, i) => `${i + 1}) ${t}`).join("\n")}`);
 if (failed) {
   if (logFd) {
     const log = readFileSync(LOG, "utf8").split("\n");
-    const tests = [...new Set(log.filter((l) => /^\s+\d+\) \[/.test(l)).map((l) => l.trim().replace(/ ─+$/, "")))];
-    console.log(tests.length ? `\n${tests.join("\n")}` : `\n${log.slice(-30).join("\n")}`);
+    const tests = pwReport?.failed.length
+      ? pwReport.failed
+      : [...new Set(log.filter((l) => /^(\[s\d+\])?\s+\d+\) \[/.test(l)).map((l) => l.trim().replace(/ ─+$/, "")))];
+    console.log(tests.length ? `\n${tests.map((t, i) => `${i + 1}) ${t}`).join("\n")}` : `\n${log.slice(-30).join("\n")}`);
     console.log(`\nFull output: ${LOG}`);
+  } else if (pwReport?.failed.length) {
+    console.log(`\n${pwReport.failed.map((t, i) => `${i + 1}) ${t}`).join("\n")}`);
   }
   console.log(`\nFAILED at "${failed.name}". For Playwright failures: npm run sanity:ui (report + traces).`);
   process.exit(1);

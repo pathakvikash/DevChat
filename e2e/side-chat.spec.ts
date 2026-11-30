@@ -92,6 +92,10 @@ test("switching to another chat from the sidebar closes the old chat's side chat
 
   await page.getByRole("link", { name: /Alpha plan/ }).click();
   await expect(page).toHaveURL(new RegExp(`/c/${a}$`));
+  // Chat a is the one on screen again (the old pane is gone, a's is loaded) before asserting the side chat stays closed
+  // and before opening it; a count of 0 right after the URL change would pass whatever state the page is in.
+  await expect(pane(page, b)).toHaveCount(0);
+  await expect(composerIn(page, a)).toBeVisible();
   await expect(pane(page, side)).toHaveCount(0);
 
   await toggleSideFromLauncher(page, a);

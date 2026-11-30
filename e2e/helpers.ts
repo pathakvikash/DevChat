@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
-export const AUTH_FILE = path.join(__dirname, ".auth/user.json");
+export const AUTH_FILE = path.join(__dirname, "..", process.env.SANITY_AUTH_FILE || "e2e/.auth/user.json");
 
 /** Creates a chat through the API (fast, and the sidebar title is set up front). Defaults to mock/echo. */
 export async function createChat(

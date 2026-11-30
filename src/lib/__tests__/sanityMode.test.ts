@@ -47,6 +47,12 @@ describe("sanity mode gate", () => {
     expect(isSanityMode({ ...ON, DATABASE_URL: url })).toBe(false);
   });
 
+  it("is on for a shard's sanity-s1.db, off for dev.db lookalikes", () => {
+    expect(isSanityMode({ ...ON, DATABASE_URL: "file:/repo/prisma/sanity-s1.db" })).toBe(true);
+    expect(isSanityMode({ ...ON, DATABASE_URL: "file:/repo/prisma/sanity-s1.db.bak" })).toBe(false);
+    expect(isSanityMode({ ...ON, DATABASE_URL: "file:/repo/prisma/sanity/../dev.db" })).toBe(false);
+  });
+
   it("is off when DATABASE_URL is unset", () => {
     expect(isSanityMode({ ...ON, DATABASE_URL: undefined })).toBe(false);
   });
