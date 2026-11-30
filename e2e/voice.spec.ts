@@ -322,8 +322,11 @@ test("Talk voices: the browser voice is the default, neural groups appear with a
   await voice.selectOption("openai:marin");
   const before = (await spoken(page)).length;
   await expect(panel(page)).toHaveAttribute("data-phase", "listening");
-  await page.evaluate(() => (window as any).__say("again"));
-  await expect.poll(() => posts.length).toBeGreaterThan(0);
+  // Recognition may still be restarting after the voice change, so say it again until the turn is taken.
+  await expect(async () => {
+    await page.evaluate(() => (window as any).__say("again"));
+    await expect.poll(() => posts.length, { timeout: 3000 }).toBeGreaterThan(0);
+  }).toPass({ timeout: 20000 });
   expect(JSON.parse(posts[0])).toMatchObject({ provider: "openai", voice: "marin" });
   await expect.poll(async () => (await spoken(page)).length).toBeGreaterThan(before);
   await expect(page.getByText("Neural voice unavailable, using the browser voice")).toBeVisible();
