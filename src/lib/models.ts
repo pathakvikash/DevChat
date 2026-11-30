@@ -327,6 +327,9 @@ export function envCredsFor(def: ProviderDef): { apiKey: string; baseUrl: string
 // never sit in a Map and a chat turn doesn't re-download a ~1 MB catalog.
 const catalogCache = new Map<string, { at: number; entries: ModelCatalogEntry[] }>();
 const CATALOG_TTL = 5 * 60_000;
+// A provider that failed is not asked again for a while: new chats list every provider, and one that times out (10 s) would hold up each of them.
+const catalogFailures = new Map<string, { at: number; error: Error }>();
+const CATALOG_FAILURE_TTL = 30_000;
 
 function cacheKey(def: ProviderDef, cred: { apiKey: string; baseUrl: string }): string {
   const digest = createHash("sha256").update(cred.apiKey).digest("hex").slice(0, 16);
@@ -380,16 +383,25 @@ async function fetchCatalog(
   const key = cacheKey(def, cred);
   const hit = catalogCache.get(key);
   if (hit && Date.now() - hit.at < CATALOG_TTL) return hit.entries;
+  const failed = catalogFailures.get(key);
+  if (failed && Date.now() - failed.at < CATALOG_FAILURE_TTL) throw failed.error;
 
-  const res = await fetch(`${cred.baseUrl.replace(/\/$/, "")}/models`, {
-    headers: requestHeaders(def, cred.apiKey),
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) throw new CatalogError(`HTTP ${res.status}`);
-  // A JSON parse error quotes the start of the body, so it must not reach the client as is.
-  const data = await res.json().catch(() => {
-    throw new CatalogError("Invalid response");
-  });
+  let data: any;
+  try {
+    const res = await fetch(`${cred.baseUrl.replace(/\/$/, "")}/models`, {
+      headers: requestHeaders(def, cred.apiKey),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) throw new CatalogError(`HTTP ${res.status}`);
+    // A JSON parse error quotes the start of the body, so it must not reach the client as is.
+    data = await res.json().catch(() => {
+      throw new CatalogError("Invalid response");
+    });
+  } catch (e) {
+    catalogFailures.set(key, { at: Date.now(), error: e instanceof Error ? e : new Error(String(e)) });
+    throw e;
+  }
+  catalogFailures.delete(key);
   // OpenAI-style `{ data: [...] }`; a few servers return a bare array.
   const items: UpstreamModel[] = Array.isArray(data) ? data : data.data || [];
   const entries = items

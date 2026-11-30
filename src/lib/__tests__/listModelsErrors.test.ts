@@ -37,4 +37,12 @@ describe("provider errors shown to the client", () => {
     });
     expect(await customError("https://c.example/v1")).toBe("Could not reach this provider");
   });
+
+  it("does not ask a provider that just failed again", async () => {
+    const reply = vi.fn(async () => new Response(LEAK, { status: 502 }));
+    stubFetch(reply);
+    expect(await customError("https://d.example/v1")).toBe("HTTP 502");
+    expect(await customError("https://d.example/v1")).toBe("HTTP 502");
+    expect(reply).toHaveBeenCalledTimes(1);
+  });
 });
