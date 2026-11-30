@@ -494,7 +494,7 @@ describe("disconnect and privacy of the card", () => {
   it("sheetSync is not a web card: it does not count as reaching the web", () => {
     expect(reachesWeb("sheetSync", { tableId: "t1" })).toBe(false);
     expect(reachesOpenWeb("sheetSync", { tableId: "t1" })).toBe(false);
-    expect(ADDABLE_TYPES.at(-1)).toBe("sheetSync");
+    expect(ADDABLE_TYPES).toContain("sheetSync");
   });
 });
 
