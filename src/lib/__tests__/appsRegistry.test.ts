@@ -10,7 +10,7 @@ vi.mock("@/lib/mcp/client", () => ({ withMcpClient: (...a: unknown[]) => withMcp
 const fetchManifest = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/apps/manifest", () => ({ fetchManifest: (...a: unknown[]) => fetchManifest(...a) }));
 
-import { callAppTool, listAppTools, previewApp, refreshApp, registerApp, shapeResult, MAX_TEXT_BYTES } from "@/lib/apps/registry";
+import { callAppTool, previewApp, refreshApp, registerApp, shapeResult, MAX_TEXT_BYTES } from "@/lib/apps/registry";
 import { ConflictError } from "@/lib/apps/types";
 import { decryptValue, encryptValue } from "@/lib/settings";
 
@@ -32,8 +32,8 @@ const wireTools = [
   { name: "order", description: "o", inputSchema: { type: "object" } },
 ];
 const cached = [
-  { name: "search", description: "s", inputSchema: {}, readOnly: true },
-  { name: "order", description: "o", inputSchema: {}, readOnly: false },
+  { name: "search", description: "s", inputSchema: { type: "object" }, readOnly: true },
+  { name: "order", description: "o", inputSchema: { type: "object" }, readOnly: false },
 ];
 const SECRET = "app-secret-app-secret-app-secret";
 const row = (over: Record<string, unknown> = {}) => ({
@@ -224,13 +224,87 @@ describe("refreshApp", () => {
   });
 });
 
-describe("listAppTools", () => {
-  it("falls back to the cached list and marks the app unreachable", async () => {
+describe("refreshApp re-approval detail", () => {
+  const refresh = async (tools: unknown[], over: Record<string, unknown> = {}, stored: unknown = cached) => {
+    app.findUnique.mockResolvedValue(row({ toolsJson: JSON.stringify(stored) }));
+    mcp({ list: () => ({ tools }) });
+    fetchManifest.mockResolvedValue({ manifest: { ...manifest, ...over }, origin: manifest.baseUrl });
+    const r = await refreshApp("printpro3d", "o@x.co");
+    return { changed: r!.changed, data: app.update.mock.calls[0][0].data };
+  };
+
+  it("un-approves when a tool description changes", async () => {
+    const { changed, data } = await refresh([{ ...wireTools[0], description: "now does more" }, wireTools[1]]);
+    expect(changed).toEqual(["tools"]);
+    expect(data.approved).toBe(false);
+  });
+
+  it("stays approved when only the schema key order changes", async () => {
+    const reordered = { type: "object", properties: { b: 1, a: { y: 1, x: 2 } } };
+    const stored = cached.map((t) => ({ ...t, inputSchema: { properties: { a: { x: 2, y: 1 }, b: 1 }, type: "object" } }));
+    const { changed, data } = await refresh(wireTools.map((t) => ({ ...t, inputSchema: reordered })), {}, stored);
+    expect(changed).toEqual([]);
+    expect(data.approved).toBeUndefined();
+  });
+
+  it("un-approves when a schema changes", async () => {
+    const { changed } = await refresh([{ ...wireTools[0], inputSchema: { type: "object", required: ["q"] } }, wireTools[1]]);
+    expect(changed).toEqual(["tools"]);
+  });
+
+  it("un-approves when goodFor changes", async () => {
+    const { changed, data } = await refresh(wireTools, { goodFor: "new prompt text" });
+    expect(changed).toEqual(["goodFor"]);
+    expect(data.approved).toBe(false);
+  });
+
+  it("stays approved for icon and name changes", async () => {
+    const { changed, data } = await refresh(wireTools, { icon: "https://pp.example.com/new.svg", name: "Renamed" });
+    expect(changed).toEqual([]);
+    expect(data.approved).toBeUndefined();
+  });
+
+  it("a legacy row without description/schema stays approved and stores the new values", async () => {
+    const legacy = cached.map((t) => ({ name: t.name, readOnly: t.readOnly }));
+    const { changed, data } = await refresh(wireTools, {}, legacy);
+    expect(changed).toEqual([]);
+    expect(data.approved).toBeUndefined();
+    expect(JSON.parse(data.toolsJson)[0]).toMatchObject({ description: "s", inputSchema: { type: "object" } });
+  });
+});
+
+describe("callAppTool status", () => {
+  const call = () => callAppTool("u1", "a@b.co", "printpro3d", "search", {});
+  const statusWrites = () => app.update.mock.calls.map((c) => c[0].data);
+
+  it.each([["network", "fetch failed: ECONNREFUSED"], ["timeout", "The operation was aborted due to timeout"], ["5xx", "Streamable HTTP error: 502 Bad Gateway"]])(
+    "a %s failure marks the app unreachable",
+    async (_n, msg) => {
+      app.findUnique.mockResolvedValue(row());
+      withMcpClient.mockRejectedValue(new Error(msg));
+      await expect(call()).rejects.toThrow();
+      expect(statusWrites()).toEqual([{ status: "unreachable" }]);
+    },
+  );
+
+  it("a 4xx or an MCP error result does not mark it unreachable", async () => {
     app.findUnique.mockResolvedValue(row());
-    mcp({ list: () => new Error("ECONNREFUSED") });
-    const tools = await listAppTools("u1", "a@b.co", "printpro3d");
-    expect(tools).toEqual(cached);
-    expect(app.update.mock.calls[0][0].data).toEqual({ status: "unreachable" });
+    withMcpClient.mockRejectedValue(new Error("Streamable HTTP error: 404 Not Found"));
+    await expect(call()).rejects.toThrow();
+    mcp({ call: () => ({ content: [{ type: "text", text: "bad input" }], isError: true }) });
+    expect((await call()).isError).toBe(true);
+    expect(app.update).not.toHaveBeenCalled();
+  });
+
+  it("success flips unreachable back to ok, and writes nothing when the status is unchanged", async () => {
+    mcp({ call: () => ({ content: [] }) });
+    app.findUnique.mockResolvedValue(row({ status: "unreachable" }));
+    await call();
+    expect(statusWrites()).toEqual([{ status: "ok" }]);
+    app.update.mockClear();
+    app.findUnique.mockResolvedValue(row());
+    await call();
+    expect(app.update).not.toHaveBeenCalled();
   });
 });
 

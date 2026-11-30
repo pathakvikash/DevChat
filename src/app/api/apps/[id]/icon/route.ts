@@ -4,7 +4,7 @@ import { withUser } from "@/lib/apps/http";
 import { appFetch } from "@/lib/net/safeFetch";
 
 const MAX_ICON_BYTES = 256 * 1024;
-const TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/x-icon", "image/vnd.microsoft.icon"]); // no SVG: it can carry script
+const TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml"]); // SVG can carry script: served with a sandboxing CSP
 const notFound = () => new NextResponse(null, { status: 404 });
 
 /** The app's manifest icon, fetched server-side so the CSP's img-src stays 'self'. Any problem is a 404 and the UI shows the letter tile. */
@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
         headers: {
           "Content-Type": type,
           "X-Content-Type-Options": "nosniff",
-          "Content-Security-Policy": "default-src 'none'",
+          "Content-Security-Policy": type === "image/svg+xml" ? "default-src 'none'; style-src 'unsafe-inline'; sandbox" : "default-src 'none'",
           "Cache-Control": "private, max-age=86400",
         },
       });

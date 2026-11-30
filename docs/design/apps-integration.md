@@ -27,11 +27,11 @@ Orrery talks to sibling apps (Print Pro 3D, StatMesh, Trade MVP, and future ones
   "sso": { "path": "/sso" },
   "capabilities": ["job", "model3d", "link"],
   "deepLinks": { "quote": "/quote?file={file}" },
-  "permission": "read"
+  "permission": "actions"
 }
 ```
 
-Rules: `id` is `[a-z0-9-]{2,32}`; `baseUrl`, `mcp.url`, `icon`, `sso.path` and every deep link must share the origin of the manifest URL (https only; http only for `localhost` in development). `permission: "read"` means every tool is read-only. `"actions"` means tools not marked `readOnly: true` always ask the user first. Unknown `manifestVersion` major: registration refused.
+Rules: `id` is `[a-z0-9-]{2,32}`; `baseUrl`, `mcp.url`, `icon`, `sso.path` and every deep link must share the origin of the manifest URL (https only; http only for `localhost` in development). Allowed `icon` types: png, jpeg, webp, x-icon (ico) and svg; an SVG is served sandboxed (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`), max 256 KB. `permission: "read"` means every tool is read-only. `"actions"` means tools not marked `readOnly: true` always ask the user first. Unknown `manifestVersion` major: registration refused.
 
 ## Service auth
 
@@ -74,10 +74,10 @@ Orrery never takes the tool or args from the browser or the model. A result with
 ## Orrery HTTP routes
 
 - `POST /api/apps/refresh-result` `{ artifactId }` signed-in user: re-runs the stored `refresh` of that user's data artifact. The signature must match, the app must be approved, the tool must be in its cached tool list with `readOnly: true` (else 400), and the response is validated against the result schema and must have the same `type` (else 502). At most one call per user and artifact every 2 s (else 429 with `Retry-After`).
-- `GET /api/apps` list approved apps for the signed-in user (no secrets): id, name, icon, baseUrl, goodFor, permission, capabilities, status (`ok` | `unreachable`).
+- `GET /api/apps` list approved apps for the signed-in user (no secrets): id, name, icon, baseUrl, goodFor, permission, capabilities, status (`ok` | `unreachable`; follows tool calls: a network, timeout or 5xx failure marks it unreachable, the next success marks it ok again, and a 4xx or MCP error result does not change it).
 - `POST /api/apps/preview` `{ url }` (owner): fetch + validate manifest (safeFetch, https), connect to `mcp.url` to list tools, return `{ manifest, origin, tools, warnings }`, store nothing.
 - `POST /api/apps` `{ url, approve: true }` (owner): store, generate secret, return `{ app, secret }` (secret only once). Re-registering an existing id at the same origin re-approves, keeps the secret and returns `secret: null`; at a different origin it is refused with 409 until the owner removes the app first.
-- `POST /api/apps/[id]/refresh` (owner): re-fetch manifest and tools; a changed origin, permission, `auth`, `sso` path, deep links or tool set sets `approved=false` until re-approved.
+- `POST /api/apps/[id]/refresh` (owner): re-fetch manifest and tools; a changed origin, permission, `auth`, `sso` path, deep links, `goodFor` or tool set (name, `readOnly`, description or input schema) sets `approved=false` until re-approved.
 - `DELETE /api/apps/[id]` (owner).
 - `GET /api/apps/[id]/go?link=<name>&params=<json>` any signed-in user: 302 to `{baseUrl}{sso.path}?token=<60 s single-use jwt>&next=<deep link path>` (or straight to the deep link when the app has no sso). A missing or `home` link opens the app's `baseUrl` root (through the SSO handoff when the app has `sso`) unless the manifest defines its own `home` deep link.
 - `GET /api/apps/[id]/jobs/[jobId]?tool=<statusTool>` calls the app's `statusTool` with the user token and returns the job status JSON. The named tool must be in the app's cached tool list and have `readOnly: true` (else 400), and the request must carry the header `X-Orrery-Job: 1` (else 400), so a plain cross-site link cannot trigger it.
