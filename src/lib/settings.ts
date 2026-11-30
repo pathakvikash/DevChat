@@ -58,7 +58,12 @@ export function decryptValue(stored: string, settingKey?: string): string {
 export async function getSettingsKey(userId: string, key: string): Promise<string | null> {
   const row = await prisma.appSetting.findUnique({ where: { userId_key: { userId, key } } });
   if (!row?.value) return null;
-  return decryptValue(row.value, key);
+  try {
+    return decryptValue(row.value, key);
+  } catch (e) {
+    if (e instanceof SettingsDecryptError) return null; // unreadable counts as not saved; saving again overwrites it
+    throw e;
+  }
 }
 
 export async function setSettingsKey(userId: string, key: string, value: string): Promise<void> {
@@ -85,16 +90,26 @@ export function maskKey(key: string): string {
   return key.slice(0, 3) + "•".repeat(key.length - 6) + key.slice(-3);
 }
 
-/** Batch read of several settings in one query. Missing keys are absent. */
+/** Batch read of several settings in one query. Missing keys are absent, and so are rows that no longer
+ *  decrypt (their names are pushed onto `unreadable` when given). */
 export async function getSettingsKeys(
   userId: string,
   keys: string[],
+  unreadable?: string[],
 ): Promise<Record<string, string>> {
   const rows = await prisma.appSetting.findMany({
     where: { userId, key: { in: keys } },
     select: { key: true, value: true },
   });
   const out: Record<string, string> = {};
-  for (const row of rows) if (row.value) out[row.key] = decryptValue(row.value, row.key);
+  for (const row of rows) {
+    if (!row.value) continue;
+    try {
+      out[row.key] = decryptValue(row.value, row.key);
+    } catch (e) {
+      if (!(e instanceof SettingsDecryptError)) throw e;
+      unreadable?.push(row.key);
+    }
+  }
   return out;
 }

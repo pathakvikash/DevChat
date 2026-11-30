@@ -52,6 +52,7 @@ export default function SettingsPage() {
   // Provider API keys (server-side, encrypted). Display values are masked.
   const [keyDisplay, setKeyDisplay] = useState<Record<string, string | null>>({});
   const [envProviders, setEnvProviders] = useState<string[]>([]);
+  const [unreadable, setUnreadable] = useState<string[]>([]);
   const [editingKey, setEditingKey] = useState<string | null>(null); // provider id
   const [keyDraft, setKeyDraft] = useState("");
   const [baseUrls, setBaseUrls] = useState<Record<string, string>>(defaultBaseUrls);
@@ -107,6 +108,7 @@ export default function SettingsPage() {
       for (const p of PROVIDERS) display[p.id] = (data[p.settingKey] as string | null) ?? null;
       setKeyDisplay(display);
       setEnvProviders(data.envProviders ?? []);
+      setUnreadable(data.unreadable ?? []);
       setDetectionAvailable(!!data.detectionAvailable);
       const defaults = defaultBaseUrls();
       const drafts: Record<string, string> = {};
@@ -348,6 +350,7 @@ export default function SettingsPage() {
                     provider={p}
                     display={keyDisplay[p.id] ?? null}
                     fromEnv={envProviders.includes(p.id)}
+                    unreadable={unreadable.includes(p.settingKey)}
                     status={providerStatus.find((st) => st.id === p.id)}
                     editing={editingKey === p.id}
                     draft={keyDraft}
@@ -726,6 +729,7 @@ function ProviderKeyRow({
   provider: p,
   display,
   fromEnv,
+  unreadable,
   status,
   editing,
   draft,
@@ -738,6 +742,7 @@ function ProviderKeyRow({
   provider: ProviderDef;
   display: string | null;
   fromEnv: boolean;
+  unreadable: boolean;
   status?: ProviderStatus;
   editing: boolean;
   draft: string;
@@ -811,6 +816,7 @@ function ProviderKeyRow({
           </button>
         </div>
       )}
+      {unreadable && <p className="text-xs text-amber-400 mt-1">This saved key can&apos;t be read. Enter it again.</p>}
       {p.docsUrl && (
         <a
           href={p.docsUrl}

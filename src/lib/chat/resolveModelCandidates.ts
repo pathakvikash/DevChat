@@ -1,6 +1,6 @@
 import { initializeOllamaModels, listModels, type ProviderCreds } from "@/lib/models";
 import { rankDefaultModels } from "@/lib/defaultModel";
-import { getSettingsKey } from "@/lib/settings";
+import { getSettingsKey, SettingsDecryptError } from "@/lib/settings";
 import { providerForModel } from "@/lib/providers";
 import { resolveProviderCreds } from "@/lib/apiKeys";
 import { canUseHostTools } from "@/lib/hostAccess";
@@ -22,7 +22,8 @@ export type ResolveModelCandidatesResult =
 export async function resolveModelCandidates(
   opts: ResolveModelCandidatesOptions,
 ): Promise<ResolveModelCandidatesResult> {
-  const creds = await resolveProviderCreds(opts.userId);
+  const unreadable: string[] = [];
+  const creds = await resolveProviderCreds(opts.userId, unreadable);
 
   let model = opts.requestedModel;
   const defaults: string[] = [];
@@ -51,6 +52,8 @@ export async function resolveModelCandidates(
 
   const def = providerForModel(model);
   if (def && !creds[def.id]) {
+    // The saved key exists but no longer decrypts, and nothing else supplies one: say so instead of "no key".
+    if (unreadable.includes(def.settingKey)) throw new SettingsDecryptError(def.settingKey);
     return { ok: false, missingKeyProvider: def.label };
   }
 
