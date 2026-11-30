@@ -327,7 +327,7 @@ export function envCredsFor(def: ProviderDef): { apiKey: string; baseUrl: string
 // never sit in a Map and a chat turn doesn't re-download a ~1 MB catalog.
 const catalogCache = new Map<string, { at: number; entries: ModelCatalogEntry[] }>();
 const CATALOG_TTL = 5 * 60_000;
-// A provider that failed is not asked again for a while: new chats list every provider, and one that times out (10 s) would hold up each of them.
+// A provider that timed out is not asked again for a while: new chats list every provider, and one that times out (10 s) would hold up each of them.
 const catalogFailures = new Map<string, { at: number; error: Error }>();
 const CATALOG_FAILURE_TTL = 30_000;
 
@@ -384,7 +384,10 @@ async function fetchCatalog(
   const hit = catalogCache.get(key);
   if (hit && Date.now() - hit.at < CATALOG_TTL) return hit.entries;
   const failed = catalogFailures.get(key);
-  if (failed && Date.now() - failed.at < CATALOG_FAILURE_TTL) throw failed.error;
+  if (failed) {
+    if (Date.now() - failed.at < CATALOG_FAILURE_TTL) throw failed.error;
+    catalogFailures.delete(key);
+  }
 
   let data: any;
   try {
@@ -398,7 +401,8 @@ async function fetchCatalog(
       throw new CatalogError("Invalid response");
     });
   } catch (e) {
-    catalogFailures.set(key, { at: Date.now(), error: e instanceof Error ? e : new Error(String(e)) });
+    // Only a timeout is remembered: refused connections and HTTP errors fail fast, and a provider just started should answer at once.
+    if (e instanceof Error && e.name === "TimeoutError") catalogFailures.set(key, { at: Date.now(), error: e });
     throw e;
   }
   catalogFailures.delete(key);

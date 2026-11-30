@@ -110,10 +110,13 @@ export default function Sidebar() {
     setData: setConversations,
     refetch,
   } = useResource<ConversationItem[]>(
-    async () => (lastConversations = await fetchConversations()),
+    fetchConversations,
     [],
     { onError: (e) => console.error("Failed to fetch conversations:", e) },
   );
+  useEffect(() => {
+    if (conversationsData) lastConversations = conversationsData;
+  }, [conversationsData]);
   const shown = conversationsData ?? lastConversations;
   const conversations = shown ?? [];
   const firstLoad = loading && shown === null; // refetches keep the rows on screen
@@ -166,6 +169,8 @@ export default function Sidebar() {
   async function createNewChat() {
     try {
       const newConv = await createConversation();
+      // This sidebar stays mounted when the route changes between chats, so the new row is added here.
+      setConversations((prev) => [{ ...newConv, _count: { messages: 0 } } as ConversationItem, ...(prev ?? [])]);
       if (split?.multi) {
         split.replaceFocused(newConv.id);
         return;
