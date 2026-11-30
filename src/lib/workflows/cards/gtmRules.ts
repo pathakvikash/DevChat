@@ -45,6 +45,9 @@ export const gtmRulesCard: CardImpl = {
     const context = rule === "release" && tableId ? await tableRows() : undefined;
     const market = renderText(String(config.market ?? ""), tctx).text;
     const suppress = renderText(String(config.suppress ?? ""), tctx).text;
-    return { output: applyGtmRule(rule, rows, { market, suppress, ...(context ? { context } : {}) }) };
+    const output = applyGtmRule(rule, rows, { market, suppress, draftField: String(config.draftField ?? ""), ...(context ? { context } : {}) });
+    // Nothing left to post: stop here with the reason rather than let the post card send an empty message.
+    const stop = rule === "release" && output.count === 0 ? `Nothing to post: ${output.removed.length ? `all ${output.removed.length} approved rows failed the last check` : "no rows were approved"}` : undefined;
+    return { output, ...(stop ? { stop } : {}) };
   },
 };

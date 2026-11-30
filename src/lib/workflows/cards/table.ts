@@ -17,10 +17,12 @@ export const tableCard: CardImpl = {
     const keyField = String(config.keyField || "url");
     const columns = ((config.fields as { column: string; value: string }[] | undefined) ?? []).filter((f) => f.column.trim());
     const empty = new Set<string>();
+    // The day at save time (UTC yyyy-mm-dd, as the daily caps compare it): a run paused overnight must not stamp yesterday.
+    const today = new Date().toISOString().slice(0, 10);
 
     const inputs: RowInput[] = listed.value.map((raw, i) => {
       const item: Record<string, unknown> = isObject(raw) ? raw : { value: raw };
-      const ic = { ...tctx, item: raw, index: i + 1 };
+      const ic = { ...tctx, run: { ...tctx.run, today }, item: raw, index: i + 1 };
       let data: Record<string, unknown>;
       if (columns.length > 0) {
         data = {};

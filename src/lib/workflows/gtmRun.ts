@@ -108,7 +108,8 @@ function accounts(rows: GtmRow[], markets: string[]): GtmResult {
  * address left is taken out. The items are the message and where it goes (`to`), and nothing else about the person: in
  * particular never their own email when only a role address was approved.
  */
-function release(candidates: GtmRow[], context: GtmRow[], suppress: string): GtmResult {
+function release(candidates: GtmRow[], context: GtmRow[], suppress: string, draftField: string): GtmResult {
+  const subjectField = draftField === "draft" ? "subject" : draftField.replace(/Draft$/, "Subject");
   const stop = suppressionSet(suppress, suppressionRows([...context, ...candidates]));
   const items: GtmItem[] = [];
   const removed: GtmItem[] = [];
@@ -120,13 +121,14 @@ function release(candidates: GtmRow[], context: GtmRow[], suppress: string): Gtm
     const channel = text(row, "channel") as Channel;
     const to = CHANNELS.includes(channel) ? targetFor(person, channel) : undefined;
     if (!to) { removed.push(tag(row, ["no address to send to"])); continue; }
-    const draft = text(row, "followUpDraft") || text(row, "draft");
-    if (!draft) { removed.push(tag(row, ["no draft"])); continue; }
+    // Only the field this template writes: an empty one drops the row, it is never replaced by the other message.
+    const draft = text(row, draftField);
+    if (!draft) { removed.push(tag(row, [`no ${draftField} to post`])); continue; }
     items.push({
       _rowId: row._rowId, id: text(row, "id"), company: text(row, "company"), domain: text(row, "domain"),
       name: `${text(row, "firstName")} ${text(row, "lastName")}`.trim(), title: text(row, "title"),
       channel, mode: text(row, "mode"), to,
-      subject: text(row, "followUpSubject") || text(row, "subject"), draft, checkNotes: text(row, "checkNotes"),
+      subject: text(row, subjectField), draft, checkNotes: text(row, "checkNotes"),
       reasons: ["still clear to contact"],
     });
   }
@@ -214,7 +216,7 @@ function scoreboard(rows: GtmRow[], markets: string[], suppress: string, now: Da
 }
 
 /** Runs one rule over the rows. `market` and `suppress` are the card's rendered text. */
-export function applyGtmRule(rule: GtmRule, rows: GtmRow[], opts: { market: string; suppress: string; now?: Date; context?: GtmRow[] }): GtmResult {
+export function applyGtmRule(rule: GtmRule, rows: GtmRow[], opts: { market: string; suppress: string; now?: Date; context?: GtmRow[]; draftField?: string }): GtmResult {
   const now = opts.now ?? new Date();
   const markets = parseMarkets(opts.market);
   switch (rule) {
@@ -222,6 +224,6 @@ export function applyGtmRule(rule: GtmRule, rows: GtmRow[], opts: { market: stri
     case "outreach": return outreach(rows, markets, opts.suppress, now);
     case "followups": return followups(rows, opts.suppress, now);
     case "scoreboard": return scoreboard(rows, markets, opts.suppress, now);
-    case "release": return release(rows, opts.context ?? [], opts.suppress);
+    case "release": return release(rows, opts.context ?? [], opts.suppress, opts.draftField || "draft");
   }
 }

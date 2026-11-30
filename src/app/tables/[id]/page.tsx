@@ -219,6 +219,8 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
   // In pick mode the grid shows the statuses on offer, until "Show all rows".
   const offered = pick && !showAll ? pick.w.statuses : null;
   const offeredKey = offered ? offered.join("\n") : "";
+  // A card with `onlyRows` offers this run's rows: the server filters by id, so they are not buried in pages of other rows.
+  const onlyKey = pick && !showAll && pick.w.onlyIds ? pick.w.onlyIds.join("\n") : "";
 
   /** One page of rows for the current search and status: the first, or the one after `after`. Null when the request failed. */
   const fetchPage = useCallback(
@@ -227,11 +229,12 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
       if (q) url.set("q", q);
       if (offeredKey) for (const s of offeredKey.split("\n")) url.append("status", s);
       else if (status) url.set("status", status);
+      if (onlyKey) for (const rowId of onlyKey.split("\n")) url.append("id", rowId);
       if (after) url.set("cursor", after);
       const res = await fetch(`/api/tables/${id}/rows?${url}`).catch(() => null);
       return res?.ok ? res.json() : null;
     },
-    [id, q, status, offeredKey],
+    [id, q, status, offeredKey, onlyKey],
   );
   useEffect(() => {
     if (!pickReady) return;

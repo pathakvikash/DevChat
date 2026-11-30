@@ -309,7 +309,8 @@ function gtm(defaultModel: string, accountsId: string, outreachId: string, chatI
       id: "check", type: "agent", fromIds: ["drafts"],
       config: agentCfg(
         "Check this draft against these rules and say which it breaks: under 120 words; one specific true point from the research; no flattery, pressure or unsupported claim; email has an opt-out line; nothing about private details. ok is yes only if it breaks none.",
-        "{{item}}", [], [field("ok", "yesno", "Whether the draft follows every rule"), field("checkNotes", "text", "Which rules it breaks, or empty")], "{{drafts.items}}",
+        // The same fields the drafts card got, plus the draft: never the person's own email, so the notes cannot repeat it.
+        "Person: {{item.firstName}} {{item.lastName}}, {{item.title}} at {{item.company}}\nChannel: {{item.channel}} ({{item.mode}})\nSend to: {{item.to}}\nResearch: {{item.research}}\nSubject: {{item.subject}}\nDraft: {{item.draft}}", [], [field("ok", "yesno", "Whether the draft follows every rule"), field("checkNotes", "text", "Which rules it breaks, or empty")], "{{drafts.items}}",
       ),
       ui: { label: "Check drafts", position: { x: 3360, y: 0 } },
     },
@@ -321,7 +322,7 @@ function gtm(defaultModel: string, accountsId: string, outreachId: string, chatI
     },
     {
       id: "save_drafts", type: "table", fromIds: ["ok_only"],
-      config: save("{{ok_only.items}}", outreachId, "id", [col("id"), col("channel"), col("mode"), col("to"), col("subject"), col("draft"), col("checkNotes"), { column: "draftedAt", value: "{{run.date}}" }], "update", "drafted"),
+      config: save("{{ok_only.items}}", outreachId, "id", [col("id"), col("channel"), col("mode"), col("to"), col("subject"), col("draft"), col("checkNotes"), { column: "draftedAt", value: "{{run.today}}" }], "update", "drafted"),
       ui: { label: "Save drafts", position: { x: 0, y: 0 } },
     },
     {
@@ -333,7 +334,7 @@ function gtm(defaultModel: string, accountsId: string, outreachId: string, chatI
     {
       // The last check, in code, on what was just approved: replied, suppressed or addressless contacts drop out.
       id: "release", type: "gtmRules", fromIds: ["approve"],
-      config: { rule: "release", list: "{{approve.items}}", tableId: outreachId, ...rules },
+      config: { rule: "release", list: "{{approve.items}}", tableId: outreachId, draftField: "draft", ...rules },
       ui: { label: "Re-check before sending", position: { x: 0, y: 0 } },
     },
     {
@@ -384,7 +385,7 @@ function gtmFollowups(defaultModel: string, outreachId: string, chatId: string):
     },
     {
       id: "release", type: "gtmRules", fromIds: ["approve"],
-      config: { rule: "release", list: "{{approve.items}}", tableId: outreachId, market: "{{vars.market}}", suppress: "{{vars.suppress}}" },
+      config: { rule: "release", list: "{{approve.items}}", tableId: outreachId, draftField: "followUpDraft", market: "{{vars.market}}", suppress: "{{vars.suppress}}" },
       ui: { label: "Re-check before sending", position: { x: 1400, y: 0 } },
     },
     {
