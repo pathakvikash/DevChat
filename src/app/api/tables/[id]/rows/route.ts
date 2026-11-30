@@ -23,10 +23,12 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const url = req.nextUrl.searchParams;
     // `status` can repeat: pick mode shows every status a Pick rows card offers.
     const status = url.getAll("status").filter(Boolean);
+    // `id` can repeat too: a Pick rows card with `onlyRows` lists just this run's rows. The table is already the user's (above).
+    const only = url.getAll("id").filter(Boolean).slice(0, MAX_IDS);
     const q = url.get("q")?.trim();
     const cursor = url.get("cursor");
     const rows = await prisma.dataTableRow.findMany({
-      where: { tableId: id, ...(status.length === 1 ? { status: status[0] } : status.length > 1 ? { status: { in: status } } : {}), ...(q ? { data: contains(q) } : {}) },
+      where: { tableId: id, ...(only.length > 0 ? { id: { in: only } } : {}),...(status.length === 1 ? { status: status[0] } : status.length > 1 ? { status: { in: status } } : {}), ...(q ? { data: contains(q) } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       // The cursor row starts the page and is dropped here, not with `skip`: if it no longer matches the filter,
       // `skip: 1` would drop a real row instead.

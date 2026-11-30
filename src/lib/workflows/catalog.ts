@@ -492,13 +492,16 @@ const gtmRules: CardDef = {
     tableId: z.string().default(""),
     market: z.string().default("{{vars.market}}"),
     suppress: z.string().default(""),
+    /** `release` only: the column holding the message to post (`draft`, or `followUpDraft` for a follow-up). */
+    draftField: z.string().max(60).default("draft"),
   }),
-  defaults: () => ({ rule: "accounts", list: "", tableId: "", market: "{{vars.market}}", suppress: "" }),
+  defaults: () => ({ rule: "accounts", list: "", tableId: "", market: "{{vars.market}}", suppress: "", draftField: "draft" }),
   fields: [
     { key: "rule", label: "Rule", kind: "select", options: Object.entries(GTM_RULES).map(([value, label]) => ({ value, label })) },
     { key: "tableId", label: "Table", kind: "table", help: "The rows to apply the rule to. Empty uses the list below. For “Re-check before sending” it is the table to check suppression against." },
     { key: "list", label: "List", kind: "template", rows: 1, help: "Used when no table is picked (always for “Re-check before sending”): one reference to a list of rows, for example {{accounts.items}}." },
     { key: "market", label: "Markets", kind: "template", rows: 1, help: "Country codes, comma separated, for example IN or IN, GB. Rows elsewhere are taken out." },
+    { key: "draftField", label: "Message column", kind: "text", help: "The column holding the message to post: draft, or followUpDraft for follow-ups.", when: (c) => c.rule === "release" },
     { key: "suppress", label: "Never contact", kind: "template", rows: 3, help: "Emails, domains and LinkedIn addresses, one per line. Rows marked suppressed or replied count too." },
   ],
   perItem: false,

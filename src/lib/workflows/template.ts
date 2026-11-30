@@ -6,7 +6,8 @@ export interface TemplateContext {
   vars: Record<string, string>;
   item?: unknown;
   index?: number;
-  run: { id: string; date: string; startedAt: string };
+  /** `today`: the UTC day at the moment of a Save card's write (`{{run.today}}`), not the day the run started. */
+  run: { id: string; date: string; startedAt: string; today?: string };
   workflow: { name: string };
 }
 

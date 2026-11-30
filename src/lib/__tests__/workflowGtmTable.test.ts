@@ -56,6 +56,21 @@ describe("the contacts key", () => {
   });
 });
 
+describe("{{run.today}}", () => {
+  it("is the UTC day at save time, not the day the run started", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-01T00:30:00.000Z"));
+      const c = ctx({ list: "{{c.items}}", keyField: "id", fields: [{ column: "id", value: "{{item.id}}" }, { column: "draftedAt", value: "{{run.today}}" }] }, { c: { items: [{ id: "x" }] } });
+      c.tctx.run.date = "2026-11-30"; // the run started the day before
+      await tableCard.run(c);
+      expect(JSON.parse(byKey("x").data).draftedAt).toBe("2026-12-01");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("a re-run upsert", () => {
   it("keeps the row's status and lastSentAt", async () => {
     const first = [{ id: "a.in:Asha-R", firstName: "Asha" }];
