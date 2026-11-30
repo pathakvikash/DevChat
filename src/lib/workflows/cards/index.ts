@@ -25,6 +25,8 @@ export interface CardCtx {
   defaultModel: string;
   /** A card that reads a folder is an ancestor of this card: its text may hold file text. */
   readsFolder?: boolean;
+  /** A card that reaches the open web or reads a table is an ancestor of this card: its text may be web-derived. */
+  webText?: boolean;
   signal: AbortSignal;
 }
 

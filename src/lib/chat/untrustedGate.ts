@@ -60,13 +60,20 @@ const STORED_MARKERS = [
   ...["mcp_", "app_"].flatMap((p) => [`"type":"tool-${p}`, `"toolName":"${p}`]),
 ];
 
-/** True when any STORED assistant message of this chat has an external-text tool part. Compression drops those results
+/** True when any STORED assistant message of this chat has an external-text tool part, or a workflow message carries `webText`. Compression drops those results
  *  from the prompt but keeps their text in the summary, so the live check alone would miss them. One indexed query,
  *  `parts` matched in SQL and never loaded; a false positive only means one more card. */
 export async function storedTaint(conversationId: string | undefined): Promise<boolean> {
   if (!conversationId) return false;
   const hit = await prisma.message.findFirst({
-    where: { conversationId, role: "assistant", OR: STORED_MARKERS.map((contains) => ({ parts: { contains } })) },
+    where: {
+      conversationId,
+      OR: [
+        { role: "assistant", OR: STORED_MARKERS.map((contains) => ({ parts: { contains } })) },
+        // A workflow-posted message built from web or table text (chatMessage card).
+        { role: "user", parts: { contains: '"webText":true' } },
+      ],
+    },
     select: { id: true },
   });
   return !!hit;

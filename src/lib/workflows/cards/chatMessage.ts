@@ -30,7 +30,7 @@ export const chatMessageCard: CardImpl = {
     }
 
     // The marker gates the chat like a stored folder-tool call (files/readFiles.ts).
-    const part = buildAgentMessagePart({ from: "workflow", fromConversationId: c.workflowId, fromTitle: tctx.workflow.name, hop: 1, ...(c.readsFolder ? { readFiles: true as const } : {}) });
+    const part = buildAgentMessagePart({ from: "workflow", fromConversationId: c.workflowId, fromTitle: tctx.workflow.name, hop: 1, ...(c.readsFolder ? { readFiles: true as const } : {}), ...(c.webText ? { webText: true as const } : {}) });
     const row = await prisma.message.create({
       data: { conversationId, role: "user", content: message, parts: JSON.stringify([part, { type: "text", text: message }]) },
     });
