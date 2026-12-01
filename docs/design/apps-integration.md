@@ -148,3 +148,5 @@ Launcher: the sidebar and palette link to `/api/apps/{id}/go?link=home`. The `/g
 ## Kit
 
 `kit/orrery-app-kit/` is the starter kit sibling apps copy (zero dependencies): manifest validator, HS256 token and SSO handoff verification, result builders, a minimal MCP handler (Next and Express adapters), the SSO route and a suite strip. See its README for the 3 adoption recipes (Next, Express, FastAPI).
+
+The kit is also the npm package `orrery-app-kit` (not yet published; the owner publishes with `npm publish` from `kit/orrery-app-kit`). Its major version equals the contract version.

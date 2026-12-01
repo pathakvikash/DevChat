@@ -1,7 +1,10 @@
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { orreryResultSchema } from "../apps/types";
+import { manifestSchema, orreryResultSchema, suggestionsSchema, type OrreryResult } from "../apps/types";
+import { signAppToken, signHandoffToken } from "../apps/token";
 import {
+  CONTRACT_VERSION,
   OrreryAuthError,
   createJtiStore,
   createMcpHandler,
@@ -11,12 +14,14 @@ import {
   model3d,
   ohlc,
   safeNext,
+  suggestions,
   ssoHandler,
   table,
   timeseries,
   toolResult,
   verifyHandoffToken,
   verifyOrreryToken,
+  type OrreryResult as KitResult,
 } from "../../../kit/orrery-app-kit/src";
 
 const SECRET = "s3cret";
@@ -176,5 +181,82 @@ describe("defineManifest", () => {
   it("lists every problem", () => {
     expect(() => defineManifest({ ...good, id: "X", mcp: { url: "https://other.app/mcp" }, baseUrl: "http://demo.vercel.app" })).toThrow(/id:[\s\S]*https required/);
     expect(() => defineManifest({ ...good, mcp: { url: "https://other.app/mcp" } })).toThrow(/share origin/);
+  });
+});
+
+// Fails `tsc` unless A and B are assignable both ways.
+type Mutual<A, B> = [A] extends [B] ? ([B] extends [A] ? true : never) : never;
+const resultTypesMatch: Mutual<KitResult, OrreryResult> = true;
+
+describe("contract parity with Orrery", () => {
+  it("result types match both ways (checked by tsc)", () => {
+    expect(resultTypesMatch).toBe(true);
+  });
+
+  const full = {
+    manifestVersion: 1 as const,
+    id: "demo-app",
+    name: "Demo",
+    icon: "https://demo.vercel.app/icon.png",
+    baseUrl: "https://demo.vercel.app",
+    description: "d",
+    goodFor: "g",
+    mcp: { url: "https://demo.vercel.app/api/mcp" },
+    auth: "orrery-jwt" as const,
+    sso: { path: "/sso" },
+    capabilities: ["table" as const, "model3d" as const],
+    deepLinks: { home: "/" },
+    permission: "read" as const,
+    suggest: { tool: "suggest_things", label: "Things", minChars: 2 },
+  };
+
+  it("a full manifest with suggest passes the kit and Orrery", () => {
+    expect(() => defineManifest(full)).not.toThrow();
+    expect(() => manifestSchema.parse(full)).not.toThrow();
+  });
+  it("rejects a bad suggest", () => {
+    expect(() => defineManifest({ ...full, suggest: { tool: "t", label: "<b>" } })).toThrow(/suggest\.label/);
+    expect(() => defineManifest({ ...full, suggest: { tool: "t", label: "ok", minChars: 11 } })).toThrow(/minChars/);
+  });
+
+  it("suggestions builder output parses with Orrery's schema", () => {
+    const r = suggestions([
+      { id: "a", title: "Insert one", insert: "hello {{name}}", variables: ["name"] },
+      { title: "Fill one", subtitle: "s", fill: { tool: "fill_it", args: { q: 1 } } },
+    ]);
+    expect(() => suggestionsSchema.parse(r)).not.toThrow();
+    expect(() => suggestions(Array.from({ length: 51 }, (_, i) => ({ title: `t${i}`, insert: "x" })))).toThrow(/cap/);
+  });
+
+  it("optional refresh and model3d link fields parse with Orrery's schema", () => {
+    const refresh = { tool: "list_things", args: { a: 1 }, everyMs: 5000 };
+    for (const r of [table(["a"], [[1]], "t", refresh), timeseries([], "t", refresh), ohlc("X", "1h", [], refresh), model3d("f.stl", "m", { link: "quote", linkParams: { file: "f" } })])
+      expect(() => orreryResultSchema.parse(r)).not.toThrow();
+  });
+
+  it("verifies tokens signed by Orrery", async () => {
+    const o = { appId: APP, email: "real@orrery.test", secret: SECRET };
+    expect(verifyOrreryToken(bearer(await signAppToken(o)), opts).email).toBe(o.email);
+    expect(verifyHandoffToken(await signHandoffToken(o), opts).email).toBe(o.email);
+    const handoff = bearer(await signHandoffToken(o));
+    expect(() => verifyOrreryToken(handoff, opts)).toThrow(/service token/);
+  });
+
+  it("package major equals CONTRACT_VERSION", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../../../kit/orrery-app-kit/package.json", import.meta.url), "utf8"));
+    expect(Number(pkg.version.split(".")[0])).toBe(CONTRACT_VERSION);
+  });
+
+  it("path rules match Orrery", () => {
+    expect(() => defineManifest({ ...full, sso: { path: "//x" } })).toThrow(/sso\.path/);
+    expect(() => defineManifest({ ...full, sso: { path: "/a\\b" } })).toThrow(/sso\.path/);
+    expect(() => defineManifest({ ...full, deepLinks: { x: "//evil.com" } })).toThrow(/deepLinks/);
+    expect(() => defineManifest({ ...full, deepLinks: { x: "/a\\b" } })).toThrow(/deepLinks/);
+  });
+  it("accepts http on 127.0.0.1 and localhost only", () => {
+    const local = (host: string) => ({ ...full, icon: undefined, baseUrl: `http://${host}:3000`, mcp: { url: `http://${host}:3000/api/mcp` } });
+    expect(() => defineManifest(local("127.0.0.1"))).not.toThrow();
+    expect(() => defineManifest(local("localhost"))).not.toThrow();
+    expect(() => defineManifest(local("example.com"))).toThrow(/https required/);
   });
 });

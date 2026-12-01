@@ -1,5 +1,5 @@
 // Minimal MCP streamable-HTTP server (JSON responses, stateless). No SDK.
-import { OrreryAuthError, verifyOrreryToken } from "./token";
+import { OrreryAuthError, verifyOrreryToken } from "./token.js";
 
 export interface ToolDef {
   name: string;

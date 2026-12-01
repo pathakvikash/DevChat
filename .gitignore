@@ -58,3 +58,7 @@ next-env.d.ts
 
 # debug
 .pnpm-debug.log*
+
+# orrery-app-kit build output
+/kit/*/dist/
+/kit/*/*.tgz
