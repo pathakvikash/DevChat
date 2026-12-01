@@ -39,7 +39,7 @@ interface FolderBrowserDialogProps {
 export default function FolderBrowserDialog({ isOpen, onClose, onPicked }: FolderBrowserDialogProps) {
   if (typeof document === "undefined") return null;
   return createPortal(
-    <CenteredDialog isOpen={isOpen} onClose={onClose} widthClass="max-w-lg mx-3" paddingClass="p-4 sm:p-6">
+    <CenteredDialog semantics={false} isOpen={isOpen} onClose={onClose} widthClass="max-w-lg mx-3" paddingClass="p-4 sm:p-6">
       <Body onClose={onClose} onPicked={onPicked} />
     </CenteredDialog>,
     document.body,

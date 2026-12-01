@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
     const memory = await prisma.memory.upsert({
       where: { userId_key: { userId, key: cleanKey } },
       create: { userId, key: cleanKey, value: cleanValue, category: cleanCategory, pinned: pinned === true },
-      update: { value: cleanValue, category: cleanCategory, pinned: pinned === true },
+      update: { value: cleanValue, category: cleanCategory, ...(typeof pinned === "boolean" && { pinned }) },
     });
     return NextResponse.json(memory);
   } catch (e) {

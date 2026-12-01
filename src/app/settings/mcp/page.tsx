@@ -370,7 +370,7 @@ export default function McpSettingsPage() {
                       </button>
                       <button onClick={() => openEditForm(server)}
                         className="glass-button text-zinc-300 rounded-[var(--glass-radius-md)] px-3 py-2 text-xs">Edit</button>
-                      <button onClick={() => handleDelete(server)}
+                      <button onClick={() => handleDelete(server)} aria-label="Remove server" title="Remove server"
                         className="glass-button-danger text-red-200 rounded-[var(--glass-radius-md)] px-3 py-2 text-xs"><Trash2 size={14} /></button>
                     </div>
                   </div>

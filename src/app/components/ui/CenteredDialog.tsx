@@ -8,6 +8,8 @@ interface CenteredDialogProps {
   onClose: () => void;
   widthClass?: string;
   paddingClass?: string;
+  /** false when the content already carries its own role="dialog" (avoids a nested dialog). */
+  semantics?: boolean;
   children: ReactNode;
 }
 
@@ -38,6 +40,7 @@ export default function CenteredDialog({
   onClose,
   widthClass = "max-w-md",
   paddingClass = "p-6",
+  semantics = true,
   children,
 }: CenteredDialogProps) {
   return (
@@ -57,6 +60,7 @@ export default function CenteredDialog({
             initial="hidden"
             animate="visible"
             exit="exit"
+            {...(semantics && { role: "dialog", "aria-modal": true })}
             className={`relative w-full ${widthClass} glass-dialog rounded-[var(--glass-radius-xl)] ${paddingClass}`}
           >
             {children}

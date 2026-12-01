@@ -62,3 +62,4 @@ next-env.d.ts
 # orrery-app-kit build output
 /kit/*/dist/
 /kit/*/*.tgz
+/.sanity-history.jsonl
