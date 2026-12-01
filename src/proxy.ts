@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { isPublicPath } from "@/lib/site";
 
 // Edge-safe auth check: no Prisma adapter here, just JWT verification, so
-// this can run in middleware without a database round trip.
+// this can run in Proxy without a database round trip.
 const { auth } = NextAuth({
   providers: [
     Google({
@@ -16,7 +16,7 @@ const { auth } = NextAuth({
   pages: { signIn: "/login" },
 });
 
-export default auth((req) => {
+export const proxy = auth((req) => {
   // "/" is public: signed-in requests render the app home, signed-out ones are rewritten (not redirected) to the
   // static landing page, so the address stays "/" and no auth() call or skeleton is involved in serving it.
   if (req.nextUrl.pathname === "/") {
@@ -38,6 +38,6 @@ export const config = {
   // pairing code is their auth (see src/lib/providerPair.ts).
   matcher: [
     // Anchored: a folder is excluded with what is under it, a file only by its exact name.
-    "/((?!(?:api/auth|api/providers/pair/redeem|api/providers/pair/script|login|marketing|_next/static|_next/image)(?:/|$)|(?:robots\\.txt|sitemap\\.xml|opengraph-image(?:-[a-z0-9]+)?|twitter-image(?:-[a-z0-9]+)?|icon\\.svg|apple-icon\\.png|favicon\\.ico)$).*)",
+    "/((?!(?:api/auth|api/providers/pair/redeem|api/providers/pair/script|login|marketing|_next/static|_next/image)(?:/|$)|(?:\\.well-known/jwks\\.json|robots\\.txt|sitemap\\.xml|opengraph-image(?:-[a-z0-9]+)?|twitter-image(?:-[a-z0-9]+)?|icon\\.svg|apple-icon\\.png|favicon\\.ico)$).*)",
   ],
 };

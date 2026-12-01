@@ -19,7 +19,7 @@ export default function Landing() {
   };
 
   // The same page a signed-in user sees (hero, animation, feature tour); the sections below are added after it.
-  // Shortcuts and the message box lead to pages that need an account, so the middleware sends them to sign-in.
+  // Shortcuts and the message box lead to pages that need an account, so the Proxy sends them to sign-in.
   return (
     <>
       <script

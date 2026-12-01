@@ -22,10 +22,10 @@ export interface McpOptions {
 const PROTOCOL = "2025-03-26";
 
 /** Reads ORRERY_APP_SECRET, ORRERY_APP_ID, ORRERY_ISSUER (default "orrery"). */
-export function envAuthenticate(): (req: Request) => { email: string } {
-  return (req) =>
-    verifyOrreryToken(req.headers.get("authorization"), {
-      secret: process.env.ORRERY_APP_SECRET ?? "",
+export function envAuthenticate(): (req: Request) => Promise<{ email: string }> {
+  return async (req) =>
+    await verifyOrreryToken(req.headers.get("authorization"), {
+      secret: process.env.ORRERY_APP_SECRET || undefined,
       appId: process.env.ORRERY_APP_ID ?? "",
       issuer: process.env.ORRERY_ISSUER || "orrery",
     });

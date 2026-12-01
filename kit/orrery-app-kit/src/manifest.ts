@@ -10,7 +10,7 @@ export interface OrreryManifest {
   description: string;
   goodFor: string;
   mcp: { url: string };
-  auth: "none" | "orrery-jwt";
+  auth: "none" | "orrery-jwt" | "orrery-jwks";
   sso?: { path: string };
   capabilities?: ("table" | "timeseries" | "ohlc" | "model3d" | "job" | "link")[];
   deepLinks?: Record<string, string>;
@@ -45,7 +45,7 @@ export function defineManifest(m: OrreryManifest): OrreryManifest {
   if (!isUrl(x.baseUrl)) errs.push("baseUrl: valid URL required");
   if (x.icon !== undefined && !isUrl(x.icon)) errs.push("icon: valid URL required");
   if (!isUrl(x.mcp?.url)) errs.push("mcp.url: valid URL required");
-  if (!["none", "orrery-jwt"].includes(x.auth)) errs.push('auth: "none" or "orrery-jwt"');
+  if (!["none", "orrery-jwt", "orrery-jwks"].includes(x.auth)) errs.push('auth: "none", "orrery-jwt" or "orrery-jwks"');
   if (!["read", "actions"].includes(x.permission)) errs.push('permission: "read" or "actions"');
   if (x.sso !== undefined && !(typeof x.sso?.path === "string" && samePath(x.sso.path))) errs.push('sso.path: must be a path on the app (start with "/", not "//", no backslash)');
   const caps = x.capabilities ?? [];
@@ -69,4 +69,15 @@ export function defineManifest(m: OrreryManifest): OrreryManifest {
   }
   if (errs.length) throw new Error(`Invalid Orrery manifest:\n- ${errs.join("\n- ")}`);
   return { ...m, capabilities: caps, deepLinks: links };
+}
+
+export function orreryAuthMode(): "orrery-jwt" | "orrery-jwks" {
+  return process.env.ORRERY_APP_SECRET ? "orrery-jwt" : "orrery-jwks";
+}
+
+export function addToOrreryUrl(appBaseUrl: string, orreryUrl?: string): string {
+  const base = new URL(orreryUrl ?? process.env.ORRERY_URL ?? "https://dev-chat-beta.vercel.app");
+  const url = new URL("/settings/apps", base);
+  url.searchParams.set("add", appBaseUrl);
+  return url.toString();
 }

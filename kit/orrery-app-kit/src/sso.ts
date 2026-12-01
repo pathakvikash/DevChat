@@ -2,7 +2,7 @@
 import { OrreryAuthError, verifyHandoffToken, type JtiStore } from "./token.js";
 
 export interface SsoOptions {
-  secret: string;
+  secret?: string;
   appId: string;
   issuer?: string;
   jtiStore?: JtiStore;
@@ -20,7 +20,7 @@ export function ssoHandler(o: SsoOptions): (req: Request) => Promise<Response> {
   return async (req) => {
     const url = new URL(req.url);
     try {
-      const { email } = verifyHandoffToken(url.searchParams.get("token"), { secret: o.secret, appId: o.appId, issuer: o.issuer, jtiStore: o.jtiStore });
+      const { email } = await verifyHandoffToken(url.searchParams.get("token"), { secret: o.secret, appId: o.appId, issuer: o.issuer, jtiStore: o.jtiStore });
       const cookies = await o.mintSession(email, req);
       const headers = new Headers({ Location: new URL(safeNext(url.searchParams.get("next")), url.origin).toString() });
       for (const c of cookies === undefined ? [] : Array.isArray(cookies) ? cookies : [cookies]) headers.append("Set-Cookie", c);

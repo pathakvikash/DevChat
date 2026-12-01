@@ -10,6 +10,10 @@ const withMcpClient = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/mcp/client", () => ({ withMcpClient: (...a: unknown[]) => withMcpClient(...a) }));
 const fetchManifest = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/apps/manifest", () => ({ fetchManifest: (...a: unknown[]) => fetchManifest(...a) }));
+vi.mock("@/lib/apps/token", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/apps/token")>("@/lib/apps/token")),
+  signJwksAppToken: vi.fn().mockResolvedValue("mock-jwks-token"),
+}));
 
 import { callAppTool, previewApp, refreshApp, registerApp, shapeResult, MAX_TEXT_BYTES } from "@/lib/apps/registry";
 import { ConflictError } from "@/lib/apps/types";
@@ -159,7 +163,7 @@ describe("registerApp", () => {
   it("stores the secret encrypted and returns it once", async () => {
     fetchManifest.mockResolvedValue({ manifest, origin: manifest.baseUrl });
     app.findUnique.mockResolvedValue(null);
-    app.create.mockImplementation(async ({ data }: any) => row(data));
+    app.create.mockImplementation(async (arg) => row((arg as { data: Record<string, unknown> }).data));
     mcp({ list: () => ({ tools: wireTools }) });
     const r = await registerApp("https://pp.example.com", "u1", "o@x.co");
     const stored = app.create.mock.calls[0][0].data;
@@ -177,6 +181,21 @@ describe("registerApp", () => {
     const r = await registerApp("https://pp.example.com", "u1", "o@x.co");
     expect(r.secret).toBeNull();
     expect(app.create).not.toHaveBeenCalled();
+  });
+
+  it("registers an orrery-jwks app without storing or returning a secret", async () => {
+    const jwksManifest = { ...manifest, auth: "orrery-jwks" };
+    fetchManifest.mockResolvedValue({ manifest: jwksManifest, origin: manifest.baseUrl });
+    app.findUnique.mockResolvedValue(null);
+    app.create.mockImplementation(async ({ data }: any) => row(data));
+    mcp({ list: () => ({ tools: wireTools }) });
+
+    const r = await registerApp("https://pp.example.com", "u1", "o@x.co");
+
+    expect(r).not.toHaveProperty("secret");
+    expect(app.create.mock.calls[0][0].data.secretEnc).toBe("");
+    expect(mcp.lastHeaders).toEqual({ Authorization: "Bearer mock-jwks-token" });
+    expect(r.app.auth).toBe("orrery-jwks");
   });
 });
 

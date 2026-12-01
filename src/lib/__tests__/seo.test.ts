@@ -49,19 +49,19 @@ describe("seo", () => {
     }
   });
 
-  // The login page and middleware pull in next-auth, which does not load under vitest, so these two read the source.
+  // The login page and Proxy pull in next-auth, which does not load under vitest, so these two read the source.
   it("the login page is noindex in its meta, matching the header", () => {
     expect(readFileSync("src/app/login/page.tsx", "utf8")).toContain("robots: { index: false, follow: false }");
   });
 
-  it("the middleware matcher excludes only the exact public files and folders", () => {
-    const src = readFileSync("src/middleware.ts", "utf8");
+  it("the Proxy matcher excludes only the exact public files and folders", () => {
+    const src = readFileSync("src/proxy.ts", "utf8");
     const literal = /matcher: \[\s*(?:\/\/.*\s*)*"(.*)",\s*\]/.exec(src)![1];
     const re = new RegExp(`^${JSON.parse(`"${literal}"`)}$`);
-    for (const p of ["/robots.txt", "/sitemap.xml", "/opengraph-image", "/twitter-image-1a2b3c", "/icon.svg", "/api/auth/session", "/login", "/_next/static/a.js"]) {
+    for (const p of ["/robots.txt", "/sitemap.xml", "/opengraph-image", "/twitter-image-1a2b3c", "/icon.svg", "/api/auth/session", "/login", "/_next/static/a.js", "/.well-known/jwks.json"]) {
       expect(re.test(p), p).toBe(false);
     }
-    for (const p of ["/", "/robotsxtxt", "/robots.txt.bak", "/loginx", "/login-help", "/api/authx", "/api/providers/pair/redeemer", "/icon-svg", "/opengraph-images", "/settings"]) {
+    for (const p of ["/", "/robotsxtxt", "/robots.txt.bak", "/loginx", "/login-help", "/api/authx", "/api/providers/pair/redeemer", "/icon-svg", "/opengraph-images", "/settings", "/.well-known/jwks.json/extra"]) {
       expect(re.test(p), p).toBe(true);
     }
   });
