@@ -21,16 +21,23 @@ export default function Scratchpad({
   const [loaded, setLoaded] = useState(false);
   const notesRef = useRef(notes);
   notesRef.current = notes;
+  const closeSave = useRef<Promise<unknown>>(Promise.resolve()); // a reopen must read after the close-save landed
 
   useEffect(() => {
     if (!isOpen || loaded) return;
-    fetch(`/api/conversations/${conversationId}`)
+    let cancelled = false; // dev Strict Mode fires this twice; only the last load may apply
+    closeSave.current
+      .then(() => fetch(`/api/conversations/${conversationId}`))
       .then((r) => r.json())
       .then((conv) => {
+        if (cancelled) return;
         setNotes(conv.note ?? "");
         setLoaded(true);
       })
       .catch(console.error);
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, conversationId, loaded]);
 
   useEffect(() => {
@@ -47,7 +54,7 @@ export default function Scratchpad({
 
   useEffect(() => {
     if (!isOpen && loaded) {
-      fetch(`/api/conversations/${conversationId}`, {
+      closeSave.current = fetch(`/api/conversations/${conversationId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ note: notesRef.current }),
@@ -81,6 +88,7 @@ export default function Scratchpad({
         placeholder="Type your notes here..."
         className="w-full min-h-[50vh] glass-input rounded-[var(--glass-radius-md)] px-4 py-3 text-sm resize-y"
         spellCheck={false}
+        readOnly={!loaded}
       />
       <button
         onClick={handleClear}

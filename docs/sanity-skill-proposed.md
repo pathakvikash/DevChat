@@ -14,11 +14,11 @@ The full suite runs once before the final merge, not after every fix round. Whil
 - Default: `npm run sanity` (typecheck, eslint on changed files, vitest, `next build`, Playwright).
 - `--quick`: same, without `next build`.
 - `--e2e`: skip typecheck, eslint, vitest and build; reset the test DB and run only Playwright. Extra args go to Playwright: `npm run sanity -- --e2e e2e/<name>.spec.ts` or `-g "Stop"`.
-- `--changed`: only the specs Playwright sees as changed against `main` (`--only-changed=main`): a spec reruns when its own file or a helper it imports changed. It does NOT pick specs for changed app code, so a change in `src/` alone reruns nothing. Use it for spec work, not as a regression check.
+- `--changed`: only the specs Playwright sees as changed against `main` (`--only-changed=main`, which follows imports): a spec reruns when its own file or anything it imports changed, `src/` files included. Most specs import nothing from `src/`, so an app-only change reruns nothing for them. Use it for spec work, not as a regression check.
 - `--live`: also run the `@live` specs against local Ollama (skipped if it is down).
 - `--update`: accept the current screenshots as the new visual baselines (`--update-snapshots=changed`). Review the new images before committing.
 - `--update-lint-baseline`: rewrite `scripts/eslint-baseline.json` (lint errors per file in `src/` and `e2e/`), then run only the lint step. Do not use it to hide new errors.
-- `--brief`: every step's output goes to `.next-sanity.log`; the terminal gets one line per step plus the failed tests. Use it when you only need the verdict.
+- `--brief`: every step's output goes to `${SANITY_DIST_DIR_OVERRIDE || ".next-sanity"}.log`; the terminal gets one line per step plus the failed tests. Use it when you only need the verdict.
 - `--shards=N` or `SANITY_SHARDS=N`: Playwright runs as N parallel shards, at most 3 (more are clamped). Default is min(2, half the cores) for a whole-suite run; explicit spec files, `-g`, `--shard` or `--changed` run one shard unless `--shards=N` is given. Every shard has its own port, Next dist dir, SQLite DB, auth file and output folder.
 - It stops at the first failing step. If it says a port is in use, stop whatever listens there and re-run; do not work around it.
 - Never point it at the dev database; the suite only uses `prisma/sanity*.db`.
@@ -30,16 +30,16 @@ SANITY_PORT=3243 SANITY_DIST_DIR_OVERRIDE=.next-sanity-x SANITY_DB=sanity-s9.db 
   npx playwright test e2e/<name>.spec.ts --project=desktop --retries=0
 ```
 
-(`SANITY_DB` must be `sanity.db` or `sanity-s<N>.db`; create it first with `DATABASE_URL=file:$PWD/prisma/sanity-s9.db npx prisma migrate deploy`.)
+(Direct `playwright` runs honour all four variables; under `npm run sanity` only `SANITY_PORT` and `SANITY_DIST_DIR_OVERRIDE` are, the DB and auth file are set per shard. `SANITY_DB` must be `sanity.db` or `sanity-s<N>.db`; create it first with `DATABASE_URL=file:$PWD/prisma/sanity-s9.db npx prisma migrate deploy`.)
 
-After each run the script appends one JSON line (per-step timings, Playwright passed/failed/flaky/skipped) to `.sanity-history.jsonl` (git-ignored) and prints the total next to the previous run's.
+After each run the script appends one JSON line (per-step timings, Playwright passed/failed/flaky/skipped) to `.sanity-history.jsonl` (git-ignored) and prints the total next to the previous passing run with the same flags (a history problem is reported, never fatal).
 
 Report the summary table (step, result, time) to the user.
 
 ## 2. If a step failed
 
 - typecheck, eslint, vitest, build: read the printed errors. Eslint only covers files changed vs `main`, with `--quiet`, and fails only a file with more errors than its entry in `scripts/eslint-baseline.json`.
-- vitest includes `src/lib/__tests__/e2eCoverage.test.ts`: it fails when a page route under `src/app` is visited by no spec in `e2e/`. The fix is a spec that visits the route, or an `EXEMPT` entry with a one-line reason.
+- vitest includes `src/lib/__tests__/e2eCoverage.test.ts`: it fails when a page route under `src/app` (route groups dropped, path cut at the first dynamic segment) is not navigated to (`goto`/`waitForURL`/`toHaveURL`, or a mapped helper such as `openChat`) by an active spec in `e2e/` (`helpers.ts` is scanned; skip/fixme-only and `@live`-only spec files are ignored). The fix is a spec that visits the route, or an `EXEMPT` entry with a one-line reason.
 - Playwright: for each failing test, in this order:
   1. Read the failure text from the run output. `npm run sanity:ui` opens the HTML report; the same data is in `playwright-report/` and `test-results*/<test>/` (`error-context.md`, `trace.zip`, `*-actual.png`, `*-diff.png`). Look at the screenshots; for a trace, `npx playwright show-trace <trace.zip>`.
   2. Read `git diff main...HEAD` (and `git diff` for uncommitted work) and find the change that touches what the test exercises.

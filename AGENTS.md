@@ -8,8 +8,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 Every new user-facing feature ships with all three:
 
-1. An e2e spec that exercises it (`e2e/<feature>.spec.ts`; see `e2e/README.md`). The coverage guard (`src/lib/__tests__/e2eCoverage.test.ts`) fails when a new page route has no spec.
+1. An e2e spec that exercises it (`e2e/<feature>.spec.ts`; see `e2e/README.md`). The coverage guard (`src/lib/__tests__/e2eCoverage.test.ts`) fails when a page route (static prefix up to the first dynamic segment) is not navigated to by an active spec.
 2. A public docs page entry in `src/lib/marketing/pages.ts`.
-3. A line in the feature tracker (`~/work/context/trackers/<feature>.json`).
+3. Note it in the feature tracker, if the project keeps one.
 
 Run the full sanity suite (`npm run sanity`) once before the final merge, not after every fix round: use `--e2e <spec>` or `-g` while iterating.

@@ -54,10 +54,15 @@ export async function seedBuiltInPersonas(prisma: PrismaClient): Promise<number>
     const existing = await prisma.persona.findFirst({
       where: { userId: null, name: persona.name },
     });
-    const result = existing
-      ? existing
-      : await prisma.persona.create({ data: persona });
-    if (result) seededCount++;
+    if (!existing) {
+      try {
+        // Fixed id: two concurrent seeds (dev Strict Mode runs the effect twice) collide on the primary key.
+        await prisma.persona.create({ data: { ...persona, id: "builtin-" + persona.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") } });
+      } catch (e) {
+        if ((e as { code?: string })?.code !== "P2002") throw e;
+      }
+    }
+    seededCount++;
   }
   return seededCount;
 }

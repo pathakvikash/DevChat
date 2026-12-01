@@ -10,11 +10,8 @@ test("a scratchpad note shows on /notes, can be edited, survives a reload and ca
     await openChat(page, chat);
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("option", { name: "Open Scratchpad", exact: true }).click();
-    // The panel loads the stored note once it opens and that load can overwrite early typing (dev Strict Mode), so retype until it sticks.
-    await expect(async () => {
-      await page.getByPlaceholder("Type your notes here...").fill("first draft of the note");
-      await expect.poll(stored, { timeout: 2_000 }).toBe("first draft of the note");
-    }).toPass({ timeout: 20_000 });
+    await page.getByPlaceholder("Type your notes here...").fill("first draft of the note"); // read-only until the note has loaded
+    await expect.poll(stored).toBe("first draft of the note");
 
     await page.goto("/notes");
     const card = page.locator("div.glass-card").filter({ has: page.getByRole("link", { name: title }) });

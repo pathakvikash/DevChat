@@ -7,7 +7,10 @@ test("picking a persona in Model Settings fills the system prompt and is stored 
   const persona = builtInPersonas.find((p) => p.name === "Code Expert")!;
   expect((await request.post("/api/seed")).ok()).toBeTruthy(); // built-ins are rows, seeded on demand
   const api: Array<{ id: string; name: string; isBuiltIn: boolean }> = await (await request.get("/api/personas")).json();
-  for (const p of builtInPersonas) expect(api.find((a) => a.name === p.name)?.isBuiltIn, p.name).toBe(true);
+  for (const p of builtInPersonas) {
+    const rows = api.filter((a) => a.name === p.name && a.isBuiltIn);
+    expect(rows, `${p.name} appears once`).toHaveLength(1); // seeding twice (dev Strict Mode, two chats) must not duplicate
+  }
   const id = api.find((a) => a.name === persona.name)!.id;
 
   const chat = await createChat(request, { title: "Persona sanity" });

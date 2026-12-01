@@ -3,7 +3,7 @@ import { test, expect } from "./fixtures";
 test("add, edit, pin and forget a memory fact; it survives a reload", async ({ page, request }) => {
   const key = `sanity_fact_${Date.now()}`;
   const stored = async () => ((await (await request.get("/api/memory")).json()) as Array<{ key: string; value: string; pinned: boolean }>).find((m) => m.key === key);
-  const search = () => page.getByPlaceholder("Search memories…").locator("visible=true"); // the placeholder matches twice in the DOM; take the visible one
+  const search = () => page.getByPlaceholder("Search memories…");
   const row = page.locator("section div.glass-card").filter({ has: page.getByText(key, { exact: true }) });
   try {
     await page.goto("/memory");
@@ -17,17 +17,20 @@ test("add, edit, pin and forget a memory fact; it survives a reload", async ({ p
     await expect(row.getByText("likes tea")).toBeVisible();
     expect((await stored())?.value).toBe("likes tea");
 
+    // Pin first: editing a pinned fact must not unpin it.
+    await row.getByTitle("Pin").click();
+    await expect.poll(async () => (await stored())?.pinned).toBe(true);
+
     await row.getByTitle("Edit").click();
     await row.getByRole("textbox").fill("likes coffee");
     await row.getByTitle("Save").click();
     await expect(row.getByText("likes coffee")).toBeVisible();
     await expect.poll(async () => (await stored())?.value).toBe("likes coffee");
-
-    await row.getByTitle("Pin").click();
-    await expect.poll(async () => (await stored())?.pinned).toBe(true);
+    expect((await stored())?.pinned).toBe(true);
 
     await page.reload();
     await expect(row.getByText("likes coffee")).toBeVisible();
+    await expect(search()).toHaveCount(1); // an earlier version of this spec saw the placeholder twice; it renders once
     await search().fill("no such fact anywhere");
     await expect(page.getByText("No memories match your search.")).toBeVisible();
 
