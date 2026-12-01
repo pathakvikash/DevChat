@@ -5,7 +5,7 @@ import { withMcpClient } from "@/lib/mcp/client";
 import { appFetch } from "@/lib/net/safeFetch";
 import { decryptValue, encryptValue, SettingsDecryptError } from "@/lib/settings";
 import { fetchManifest } from "./manifest";
-import { signAppToken } from "./token";
+import { signAppToken, signJwksAppToken } from "./token";
 import {
   manifestSchema,
   orreryResultSchema,
@@ -118,8 +118,10 @@ export async function getAppSecret(id: string): Promise<string | null> {
   return row ? decryptSecret(row.secretEnc) : null;
 }
 
-const authHeaders = async (m: { auth: string; id: string }, email: string, secret: string): Promise<Record<string, string>> =>
-  m.auth === "orrery-jwt" ? { Authorization: `Bearer ${await signAppToken({ appId: m.id, email, secret })}` } : {};
+const authHeaders = async (m: { auth: string; id: string }, email: string, secret: string): Promise<Record<string, string>> => {
+  if (m.auth === "orrery-jwks") return { Authorization: `Bearer ${await signJwksAppToken({ appId: m.id, email })}` };
+  return m.auth === "orrery-jwt" ? { Authorization: `Bearer ${await signAppToken({ appId: m.id, email, secret })}` } : {};
+};
 
 /** Lists the app's tools over MCP. readOnly comes from annotations.readOnlyHint (missing = not read-only). */
 async function listLive(mcpUrl: string, headers: Record<string, string>): Promise<AppTool[]> {
@@ -160,9 +162,15 @@ export async function previewApp(url: string, ownerEmail: string) {
   const warnings: string[] = [];
   let tools: AppTool[] = [];
   let toolsUnavailable = false;
-  const existing: AppRow | null = manifest.auth === "orrery-jwt" ? await db.app.findUnique({ where: { id: manifest.id } }) : null;
+  const existing: AppRow | null = manifest.auth === "none" ? null : await db.app.findUnique({ where: { id: manifest.id } });
   let headers: Record<string, string> = {};
-  if (existing && new URL(existing.baseUrl).origin === new URL(manifest.baseUrl).origin) {
+  if (
+    manifest.auth === "orrery-jwks" &&
+    existing &&
+    new URL(existing.baseUrl).origin === new URL(manifest.baseUrl).origin
+  ) {
+    headers = await authHeaders(manifest, ownerEmail, "");
+  } else if (existing && new URL(existing.baseUrl).origin === new URL(manifest.baseUrl).origin) {
     // A secret that cannot be decrypted falls back to the unsigned preview instead of failing the whole preview.
     try {
       headers = await authHeaders(manifest, ownerEmail, decryptSecret(existing.secretEnc));
@@ -175,7 +183,7 @@ export async function previewApp(url: string, ownerEmail: string) {
   } catch (e) {
     warnings.push(`Could not list tools: ${e instanceof Error ? e.message : String(e)}`);
     // Only an auth refusal means "needs a signed request"; a timeout or a 500 is shown as the warning alone.
-    toolsUnavailable = manifest.auth === "orrery-jwt" && isAuthRefusal(e);
+    toolsUnavailable = manifest.auth !== "none" && isAuthRefusal(e);
   }
   return { manifest, origin, tools, toolsUnavailable, warnings: [...warnings, ...(tools.length ? toolWarnings(manifest, tools) : [])] };
 }
@@ -193,12 +201,15 @@ async function liveToolsOrEmpty(m: AppManifest, email: string, secret: string): 
 }
 
 /** Stores the app (approved, as the owner confirmed in preview). A new app gets a random secret, returned once; re-registering keeps the secret. */
-export async function registerApp(url: string, ownerUserId: string, ownerEmail: string): Promise<{ app: AppRecord; secret: string | null }> {
+export async function registerApp(url: string, ownerUserId: string, ownerEmail: string): Promise<{ app: AppRecord; secret?: string | null }> {
   const { manifest } = await fetchManifest(url);
   const existing: AppRow | null = await db.app.findUnique({ where: { id: manifest.id } });
   if (existing && new URL(existing.baseUrl).origin !== new URL(manifest.baseUrl).origin)
     throw new ConflictError(`App "${manifest.id}" is already registered at ${new URL(existing.baseUrl).origin}. Remove it first to register it at a different origin.`);
-  const secret = existing ? decryptSecret(existing.secretEnc) : randomBytes(32).toString("base64url");
+  const secretIssued = manifest.auth !== "orrery-jwks" && (!existing || !existing.secretEnc);
+  const secret = manifest.auth !== "orrery-jwks"
+    ? secretIssued ? randomBytes(32).toString("base64url") : decryptSecret(existing!.secretEnc)
+    : "";
   const tools = await liveToolsOrEmpty(manifest, ownerEmail, secret);
   const data = {
     name: manifest.name,
@@ -210,11 +221,16 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
     approved: true,
     status: tools ? "ok" : "unreachable",
     ...(tools ? { toolsJson: JSON.stringify(tools), toolsCachedAt: new Date() } : {}),
+    ...(manifest.auth === "orrery-jwks" ? { secretEnc: "" } : {}),
+    ...(secretIssued && existing ? { secretEnc: encryptValue(secret) } : {}),
   };
   const row: AppRow = existing
     ? await db.app.update({ where: { id: manifest.id }, data })
-    : await db.app.create({ data: { ...data, id: manifest.id, secretEnc: encryptValue(secret), createdBy: ownerUserId } });
-  return { app: toRecord(row), secret: existing ? null : secret };
+    : await db.app.create({ data: { ...data, id: manifest.id, secretEnc: manifest.auth === "orrery-jwks" ? "" : encryptValue(secret), createdBy: ownerUserId } });
+  return {
+    app: toRecord(row),
+    ...(manifest.auth === "orrery-jwks" ? {} : { secret: secretIssued ? secret : null }),
+  };
 }
 
 /** JSON with sorted object keys, so key order alone never counts as a change. */

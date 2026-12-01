@@ -22,13 +22,16 @@ export interface McpOptions {
 const PROTOCOL = "2025-03-26";
 
 /** Reads ORRERY_APP_SECRET, ORRERY_APP_ID, ORRERY_ISSUER (default "orrery"). */
-export function envAuthenticate(): (req: Request) => { email: string } {
-  return (req) =>
-    verifyOrreryToken(req.headers.get("authorization"), {
-      secret: process.env.ORRERY_APP_SECRET ?? "",
+export function envAuthenticate(): (req: Request) => Promise<{ email: string }> {
+  return async (req) => {
+    const secret = process.env.ORRERY_APP_SECRET;
+    return await verifyOrreryToken(req.headers.get("authorization"), {
+      secret,
+      jwks: !secret,
       appId: process.env.ORRERY_APP_ID ?? "",
       issuer: process.env.ORRERY_ISSUER || "orrery",
     });
+  };
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });

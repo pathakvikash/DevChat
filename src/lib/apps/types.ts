@@ -9,7 +9,7 @@ export type ResultType = (typeof RESULT_TYPES)[number];
 export class ConflictError extends Error {}
 
 export type AppPermission = "read" | "actions";
-export type AppAuth = "none" | "orrery-jwt";
+export type AppAuth = "none" | "orrery-jwt" | "orrery-jwks";
 
 export const manifestSchema = z.object({
   manifestVersion: z.literal(1),
@@ -20,7 +20,7 @@ export const manifestSchema = z.object({
   description: z.string().max(400),
   goodFor: z.string().max(160),
   mcp: z.object({ url: z.string().url() }),
-  auth: z.enum(["none", "orrery-jwt"]),
+  auth: z.enum(["none", "orrery-jwt", "orrery-jwks"]),
   sso: z.object({ path: z.string().startsWith("/") }).optional(),
   capabilities: z.array(z.enum(RESULT_TYPES)).default([]),
   deepLinks: z.record(z.string(), z.string().startsWith("/")).default({}),
