@@ -167,6 +167,7 @@ const UNDOCUMENTED: Record<string, string> = {
   "artifact-preview": "sandboxed frame that shows an artifact, no screen of its own",
   "[section]": "the marketing pages' own route",
   features: "the /features hub's own route",
+  start: "first-run setup screen, not a feature",
 };
 
 describe("every app route is documented", () => {
