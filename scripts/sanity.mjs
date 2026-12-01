@@ -8,7 +8,7 @@
 // own port, dist dir, DB, auth file and output folder. Explicit spec files, -g, --shard or --changed run one shard unless
 // --shards=N is given; --shards=1 is the old run.
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -146,9 +146,10 @@ function readReport(file) {
     }
     for (const c of suite.suites ?? []) walk(c, [...titles, c.title]);
   };
-  for (const f of JSON.parse(readFileSync(file, "utf8")).suites) walk(f, []);
+  const json = JSON.parse(readFileSync(file, "utf8"));
+  for (const f of json.suites) walk(f, []);
   // The setup test runs once per shard, so the same name can repeat.
-  return { failed: [...new Set(out.failed)], flaky: [...new Set(out.flaky)] };
+  return { failed: [...new Set(out.failed)], flaky: [...new Set(out.flaky)], stats: json.stats };
 }
 
 // Runs one shard; its output lines get a "[s<i>] " prefix, on the terminal or (--brief) in the log.
@@ -283,6 +284,17 @@ const failed = results.find((r) => r.status === "FAIL");
 for (const s of steps.slice(results.length)) console.log(`${s.name.padEnd(width)}  not run`);
 const total = results.reduce((n, r) => n + r.secs, 0);
 console.log(`total ${total.toFixed(1)}s`);
+// One JSON line per run in a git-ignored file, so a slow step or a shrinking test count shows up next to the last run.
+if (!lintOnly) {
+  const HISTORY = path.join(root, ".sanity-history.jsonl");
+  const fmt = (s) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
+  const last = existsSync(HISTORY) ? readFileSync(HISTORY, "utf8").trim().split("\n").pop() : "";
+  const prev = last ? JSON.parse(last).totalSecs : null;
+  const st = pwReport?.stats;
+  const playwright = st ? { passed: st.expected, failed: st.unexpected, flaky: st.flaky, skipped: st.skipped } : null;
+  appendFileSync(HISTORY, JSON.stringify({ at: new Date().toISOString(), ok: !failed, shards: shardCount, totalSecs: Math.round(total), steps: Object.fromEntries(results.map((r) => [r.name, { status: r.status, secs: Math.round(r.secs) }])), playwright }) + "\n");
+  console.log(`total ${fmt(total)}${prev == null ? "" : `, previous ${fmt(prev)}`}${playwright ? `, playwright ${playwright.passed} passed / ${playwright.failed} failed / ${playwright.skipped} skipped` : ""}`);
+}
 if (pwReport?.flaky.length) console.log(`\nflaky (passed only on retry):\n${pwReport.flaky.map((t, i) => `${i + 1}) ${t}`).join("\n")}`);
 if (failed) {
   if (logFd) {
