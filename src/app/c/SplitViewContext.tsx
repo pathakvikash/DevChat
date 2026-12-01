@@ -388,6 +388,9 @@ export function SplitViewProvider({ children }: { children: React.ReactNode }) {
       return sideId;
     }
     if (!now.includes(parentId)) return null;
+    // Record the parent now: the side pane only learns it after its own fetch, and a sidebar
+    // click in between would otherwise treat the side chat as a main chat.
+    setParentOf((prev) => (prev[sideId] === parentId ? prev : { ...prev, [sideId]: parentId }));
     const next = openPane(now, sideId, { index: now.indexOf(parentId), side: readDock() }, limit);
     if (next === "full") {
       toast(`Close a pane first. Up to ${limit} fit at this width.`, "info");
