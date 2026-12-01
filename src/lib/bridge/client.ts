@@ -1,6 +1,7 @@
 // Pure helpers for the page side of the local bridge (no React, no fetch): status mapping, routing, request and save bodies.
 import { BRIDGE_MODEL_PREFIX, BRIDGE_PROTOCOL, isBridgeLocalModel, HOST_TOOLS_REFUSED, SERVER_NO_CLI, VERCEL_FOLDERS_REFUSED } from "./constants";
 import { isChatMode, type ChatMode } from "@/lib/chat/modes";
+import { WEB_TEXT_PART } from "@/lib/browserExtension";
 
 export type BridgeStatus = "unpaired" | "offline" | "mismatch" | "no-claude" | "ready" | "blocked";
 
@@ -208,7 +209,7 @@ export function bridgeMetrics(
 }
 
 export interface SavePayload {
-  user?: { id: string; text: string; parts: { type: "text"; text: string }[] };
+  user?: { id: string; text: string; parts: ({ type: "text"; text: string } | typeof WEB_TEXT_PART)[] };
   assistant: { id: string; parts: Part[]; model: string };
   continuing?: true;
   metrics?: BridgeMetrics;
@@ -227,6 +228,7 @@ export function buildSavePayload(i: { messages: { id: string; role: string; part
   if (!parts.length) return null;
   const userMsg = [...i.messages.slice(0, at)].reverse().find((m) => m.role === "user");
   const textParts = userMsg ? ((userMsg.parts ?? []) as Part[]).filter((p) => p.type === "text").slice(0, 50).map((p) => ({ type: "text" as const, text: str(p.text, TEXT_MAX) ?? "" })) : [];
-  const user = userMsg && !i.savedUserIds.has(userMsg.id) ? { id: userMsg.id, text: textParts.map((p) => p.text).join("\n\n").slice(0, TEXT_MAX), parts: textParts } : undefined;
+  const marked = userMsg && ((userMsg.parts ?? []) as Part[]).some((p) => p?.type === "data-web-text" && (p as { data?: { webText?: unknown } }).data?.webText === true);
+  const user = userMsg && !i.savedUserIds.has(userMsg.id) ? { id: userMsg.id, text: textParts.map((p) => p.text).join("\n\n").slice(0, TEXT_MAX), parts: marked ? [...textParts, WEB_TEXT_PART] : textParts } : undefined;
   return { ...(user ? { user } : {}), assistant: { id: assistant.id, parts, model: i.model }, ...(i.continuing ? { continuing: true as const } : {}), ...(i.metrics ? { metrics: i.metrics } : {}) };
 }

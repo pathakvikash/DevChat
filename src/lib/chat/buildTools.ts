@@ -96,7 +96,7 @@ export interface BuildToolsOptions {
   userEmail?: string;
   /** Chat route only (a person can answer the card): fetchUrl asks for any URL the user did not type, and tools that
    *  write, send or read other chats ask once external text (a page, search, MCP or app result) is in the conversation. */
-  gateUntrusted?: boolean | { tainted: boolean };
+  gateUntrusted?: boolean | { tainted: boolean; webText?: boolean };
 }
 
 /** Convert a JSON Schema object to a Zod schema (supports basic types). */
@@ -367,11 +367,13 @@ export async function buildTools({
   if (gateUntrusted) {
     // `tainted`: external text sits in the STORED history (compression may have dropped it from the prompt).
     const tainted = typeof gateUntrusted === "object" && gateUntrusted.tainted;
+    // URLs inside page text are not "typed by the user": with a web-text marker in the request, fetchUrl always asks.
+    const webText = typeof gateUntrusted === "object" && gateUntrusted.webText === true;
     const fetchTool = aiTools.fetchUrl;
     if (fetchTool) {
       aiTools.fetchUrl = {
         ...fetchTool,
-        needsApproval: (input: { url?: unknown }, o: { messages?: Parameters<typeof userSentUrl>[0] }) => !userSentUrl(o?.messages, input?.url),
+        needsApproval: (input: { url?: unknown }, o: { messages?: Parameters<typeof userSentUrl>[0] }) => webText || !userSentUrl(o?.messages, input?.url),
       } as Tool;
     }
     // Page text can carry instructions: after one is read, writing or sending asks first. App tools of an `actions` app already always ask.

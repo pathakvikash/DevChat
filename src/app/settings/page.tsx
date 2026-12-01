@@ -981,11 +981,16 @@ function BrowserActionsSection() {
   const { toast } = useToast();
   const [actions, setActions] = useState<BrowserAction[] | null>(null);
   const [saving, setSaving] = useState(false);
+  // On a failed load the editor shows defaults, but Save is off: it would overwrite the user's custom actions.
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     apiFetchSettings()
       .then((s) => setActions(actionsFromSetting(s.browserActions as string | null | undefined)))
-      .catch(() => setActions(DEFAULT_BROWSER_ACTIONS));
+      .catch(() => {
+        setLoadFailed(true);
+        setActions(DEFAULT_BROWSER_ACTIONS);
+      });
   }, []);
 
   if (!actions) return <p className="text-sm text-zinc-400">Loading…</p>;
@@ -1060,6 +1065,11 @@ function BrowserActionsSection() {
           </li>
         ))}
       </ul>
+      {loadFailed && (
+        <p role="alert" className="text-sm text-red-400">
+          Couldn&apos;t load your saved actions, so saving is off to keep them safe. Reload the page to try again.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -1081,7 +1091,7 @@ function BrowserActionsSection() {
         <button
           type="button"
           onClick={() => void save()}
-          disabled={saving}
+          disabled={saving || loadFailed}
           className="focus-ring flex h-8 items-center gap-2 px-3 text-sm font-medium text-white glass-button-primary rounded-[var(--glass-radius-md)] disabled:opacity-50"
         >
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}

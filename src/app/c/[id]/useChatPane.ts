@@ -29,7 +29,7 @@ import { composeQuoteMessage, type QuoteCard } from "@/lib/utils/quoteReply";
 import { composeFileBlocks, cutFiles } from "@/lib/utils/fileMentions";
 import { budgetTokens } from "@/lib/chat/contextBudget";
 import { onBrowserAction, sendBrowserActions, useBrowserBridge, type BrowserActionEvent } from "@/lib/browserBridge";
-import { WEB_TEXT_PART, actionsFromSetting, fillAction } from "@/lib/browserExtension";
+import { WEB_TEXT_PART, actionsFromSetting, fillAction, isBrowserFile } from "@/lib/browserExtension";
 import { fetchSettings } from "@/app/hooks/useSettingsApi";
 
 import { runCommandAction } from "./runCommandAction";
@@ -301,6 +301,11 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
   function queueMessage() {
     const text = composeQuoteMessage(quotes, input).trim();
     if (!text) return;
+    // A queued message is stored as plain text and would lose the web-text marker: it waits for the reply instead.
+    if (quotes.some((q) => q.webText)) {
+      toast("Wait for the reply to finish, then send.", "info");
+      return;
+    }
     const command = parseCommand(input)?.command.action;
     if (command) {
       // Enter while a reply runs goes here, not to handleSubmit, so the /compress wording lives here too.
@@ -903,7 +908,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
     if (!pendingSideQuote || appliedSideQuote.current === pendingSideQuote) return;
     appliedSideQuote.current = pendingSideQuote;
     takeSideQuote(conversationId);
-    setQuotes([{ id: `quote-${quoteSeq.current++}`, text: pendingSideQuote.text, instruction: "" }]);
+    setQuotes([{ id: `quote-${quoteSeq.current++}`, text: pendingSideQuote.text, instruction: "", ...(pendingSideQuote.webText ? { webText: true } : {}) }]);
     // The instruction typed on the main card is the start of the question.
     {
       const instr = pendingSideQuote.instruction.trim();
@@ -913,13 +918,13 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
   }, [pendingSideQuote, conversationId]);
 
   /** Opens this chat's side chat with `text` quoted in it. False when no pane could open: the quote stays here. */
-  async function sendToSide(text: string, instruction = ""): Promise<boolean> {
+  async function sendToSide(text: string, instruction = "", webText = false): Promise<boolean> {
     // A side chat already open for this chat (maybe an older one from history) takes it; else open the newest.
     const open = split?.ids.find((x) => split.parentOf[x] === conversationId);
     if (open) split?.focusPane(open);
     const sideId = open ?? (await split?.openSide(conversationId).catch(() => null));
     if (!sideId) return false;
-    setSideQuote(sideId, { text, instruction });
+    setSideQuote(sideId, { text, instruction, ...(webText ? { webText } : {}) });
     return true;
   }
   /** The pill's Start a side chat: if it can't open, the selection becomes a normal quote card. */
@@ -929,7 +934,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
   /** A quote card's side-chat button: the card moves over only once the side chat has it. */
   async function moveQuoteToSide(id: string) {
     const quote = quotes.find((q) => q.id === id);
-    if (quote && (await sendToSide(quote.text, quote.instruction))) removeQuote(id);
+    if (quote && (await sendToSide(quote.text, quote.instruction, quote.webText))) removeQuote(id);
   }
 
   /** Cmd/Ctrl+Enter in a card: sends just that card; the rest of the composer stays. */
@@ -962,7 +967,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
       if (!action) return addQuote(e.text, false, true);
       const text = fillAction(action.prompt, e.text);
       // A reply started while settings loaded: quote it (still marked as web text) rather than typing it as the user's words.
-      if (loadingRef.current) return addQuote(e.text, false, true);
+      if (loadingRef.current || sendingRef.current) return addQuote(e.text, false, true);
       sendMessage({ parts: [{ type: "text" as const, text }, WEB_TEXT_PART] }).catch((err) => {
         console.error("[browserAction] sendMessage failed:", err);
         toast("Failed to send message", "error");
@@ -1021,7 +1026,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
       );
       const text = [composeQuoteMessage(sent, input), fileBlocks].filter(Boolean).join("\n\n");
       const { parts, attachments } = await buildMessageParts(text, files, conversation?.model);
-      const sending = sendMessage({ parts: sent.some((q) => q.webText) ? [...parts, WEB_TEXT_PART] : parts }, { body: { attachments } });
+      const sending = sendMessage({ parts: sent.some((q) => q.webText) || files.some(isBrowserFile) ? [...parts, WEB_TEXT_PART] : parts }, { body: { attachments } });
       // The message is in the transcript now, so clear the box at once; `sending` only settles when the
       // reply ends, and a cleared box also stops Enter-to-queue from queuing the same text again.
       setQuotes((prev) => prev.filter((q) => !sent.some((s) => s.id === q.id)));

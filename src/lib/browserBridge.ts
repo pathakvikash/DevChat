@@ -46,7 +46,8 @@ let nextId = 1;
 let started = false;
 let lastActions: BrowserAction[] | null = null;
 /** The latest action that arrived while no listener was registered; the first listener to register gets it. */
-let heldAction: BrowserActionEvent | null = null;
+let heldAction: { e: BrowserActionEvent; at: number } | null = null;
+const HELD_ACTION_MAX_MS = 60_000;
 
 function set(next: Partial<Snapshot>) {
   snapshot = { ...snapshot, ...next };
@@ -76,13 +77,13 @@ function onMessage(event: MessageEvent) {
       if (lastActions) post({ type: "actions", actions: lastActions });
       return;
     case "tab":
-      if (parentOrigin && isTab(d.tab)) set({ tab: d.tab });
+      if (parentOrigin) set({ tab: isTab(d.tab) ? d.tab : null });
       return;
     case "action":
       if (parentOrigin && typeof d.actionId === "string" && typeof d.text === "string") {
         const e: BrowserActionEvent = { actionId: d.actionId, text: d.text };
         if (actionListeners.size) actionListeners.forEach((l) => l(e));
-        else heldAction = e;
+        else heldAction = { e, at: Date.now() };
       }
       return;
     case "result": {
@@ -129,9 +130,10 @@ export function sendBrowserActions(actions: BrowserAction[]) {
 export function onBrowserAction(listener: (e: BrowserActionEvent) => void): () => void {
   actionListeners.add(listener);
   if (heldAction) {
-    const e = heldAction;
+    const held = heldAction;
     heldAction = null;
-    listener(e);
+    // A selection from a minute ago is not what the user wants sent now.
+    if (Date.now() - held.at <= HELD_ACTION_MAX_MS) listener(held.e);
   }
   return () => actionListeners.delete(listener);
 }

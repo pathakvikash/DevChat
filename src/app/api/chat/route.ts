@@ -373,7 +373,7 @@ export async function POST(req: Request) {
           memoryDisabled,
           agentTargets,
           browserTools,
-          gateUntrusted: { tainted },
+          gateUntrusted: { tainted, webText: hasWebTextMarker(messages) },
           allowedTools: Array.isArray(bodyAllowedTools)
             ? bodyAllowedTools.filter((t: unknown): t is string => typeof t === "string" && !answeredNow.has(t))
             : [],

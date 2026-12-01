@@ -25,6 +25,22 @@ export interface BrowserAction {
 /** Marker part for a message built from page text. Stored as `"webText":true`, which the untrusted gate reads (untrustedGate.ts). */
 export const WEB_TEXT_PART = { type: "data-web-text" as const, data: { webText: true as const } };
 
+/** Files taken from the browser panel (a tab screenshot): page content, so the message that carries one is marked as web text. */
+const browserFiles = new WeakSet<File>();
+export const markBrowserFile = (f: File): File => (browserFiles.add(f), f);
+export const isBrowserFile = (f: File): boolean => browserFiles.has(f);
+
+/** The new parts JSON of a rewritten message; a stored web-text marker of the old parts is kept, so an edit can't lift the gate. */
+export function keepWebTextMarker(oldParts: string | null, newParts: string | null): string | null {
+  if (!oldParts?.includes('"webText":true') || newParts?.includes('"webText":true')) return newParts;
+  try {
+    const kept = (JSON.parse(oldParts) as { type?: string; data?: { webText?: unknown } }[]).find((p) => p?.type === "data-web-text" && p?.data?.webText === true);
+    return kept ? JSON.stringify([...(newParts ? JSON.parse(newParts) : []), WEB_TEXT_PART]) : newParts;
+  } catch {
+    return newParts;
+  }
+}
+
 export const MAX_BROWSER_ACTIONS = 12;
 
 export const DEFAULT_BROWSER_ACTIONS: BrowserAction[] = [
@@ -34,7 +50,7 @@ export const DEFAULT_BROWSER_ACTIONS: BrowserAction[] = [
   { id: "translate", title: "Translate to English", prompt: "Translate this to English:\n\n{text}" },
 ];
 
-/** A clean list, or null when `raw` breaks a limit: at most 12 actions, id [a-z0-9-]{1,24} and unique,
+/** A clean list, or null when `raw` breaks a limit: at most 12 actions, id [a-z0-9-]{1,24}, unique and not "ask" (reserved for the quote item),
  *  title 1-40 chars, prompt 1-2000 chars containing {text}. */
 export function parseBrowserActions(raw: unknown): BrowserAction[] | null {
   if (!Array.isArray(raw) || raw.length > MAX_BROWSER_ACTIONS) return null;
@@ -43,7 +59,7 @@ export function parseBrowserActions(raw: unknown): BrowserAction[] | null {
   for (const a of raw) {
     if (!a || typeof a !== "object") return null;
     const { id, title, prompt } = a as Record<string, unknown>;
-    if (typeof id !== "string" || !/^[a-z0-9-]{1,24}$/.test(id) || seen.has(id)) return null;
+    if (typeof id !== "string" || id === "ask" || !/^[a-z0-9-]{1,24}$/.test(id) || seen.has(id)) return null;
     if (typeof title !== "string" || !title.trim() || title.length > 40) return null;
     if (typeof prompt !== "string" || !prompt.length || prompt.length > 2000 || !prompt.includes("{text}")) return null;
     seen.add(id);

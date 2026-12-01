@@ -52,6 +52,12 @@ describe("fetchUrl approval", () => {
     expect(tools.fetchUrl.needsApproval).toBe(true);
   });
 
+  it("with web text in the request, always asks, even for a URL typed in the message", async () => {
+    const tools = await buildTools({ activeToolIds: resolveActiveToolIds([], []), searchProvider: "duckduckgo", userId: "u", contextWindow: 8192, mode: "chat", gateUntrusted: { tainted: true, webText: true } });
+    const na = tools.fetchUrl.needsApproval as (i: unknown, o: unknown) => boolean;
+    expect(na({ url: "https://a.com/" }, { messages: [user("open https://a.com/")] })).toBe(true);
+  });
+
   it("asks for a link that only appears in a fetched page", async () => {
     const ms = [user("summarise https://a.com"), fetched("fetchUrl"), { role: "assistant", content: "see https://b.com" }];
     expect(await approval("fetchUrl", { url: "https://b.com/" }, ms, "chat")).toBe(true);

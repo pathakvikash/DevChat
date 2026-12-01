@@ -43,6 +43,8 @@ export function takeSideQuestion(id: string): string | undefined {
 export interface SideQuote {
   text: string;
   instruction: string;
+  /** The text came from a web page: the side chat's card keeps the marker. */
+  webText?: boolean;
 }
 const sideQuotes = new Map<string, SideQuote>();
 const sideQuoteListeners = new Set<() => void>();

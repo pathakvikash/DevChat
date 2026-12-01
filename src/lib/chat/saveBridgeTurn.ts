@@ -19,6 +19,8 @@ export { BRIDGE_MODEL_PREFIX };
 const id = z.string().min(1).max(128).regex(/^[A-Za-z0-9_.:-]+$/);
 const text = z.string().max(200_000);
 const textPart = z.object({ type: z.literal("text"), text });
+// The one data part allowed: the browser-panel marker that keeps the untrusted gate on (browserExtension.ts WEB_TEXT_PART).
+const webTextPart = z.object({ type: z.literal("data-web-text"), data: z.object({ webText: z.literal(true) }).strict() }).strict();
 
 // ChatMessages renames a "dynamic-tool" part to `tool-<toolName>`, and ToolInvocation then picks
 // the card by that name (presentPlan, runAgent, createArtifact, executeCode...). Orrery's tool names
@@ -64,7 +66,7 @@ const metricsSchema = z
 
 export const bridgeTurnSchema = z
   .object({
-    user: z.object({ id, text, parts: z.array(textPart).max(50) }).strict().optional(),
+    user: z.object({ id, text, parts: z.array(z.union([textPart, webTextPart])).max(50) }).strict().optional(),
     assistant: z
       .object({
         id,

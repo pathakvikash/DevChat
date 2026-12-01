@@ -7,6 +7,8 @@ import {
   frameAncestors,
   parseBrowserActions,
   parseBrowserTab,
+  keepWebTextMarker,
+  WEB_TEXT_PART,
 } from "@/lib/browserExtension";
 import { isExternalTextTool } from "@/lib/chat/untrustedGate";
 import { browserSection } from "@/lib/chat/buildSystemPrompt";
@@ -34,6 +36,16 @@ describe("extensionIds / frameAncestors", () => {
 describe("parseBrowserActions", () => {
   it("accepts the defaults", () => {
     expect(parseBrowserActions(DEFAULT_BROWSER_ACTIONS)).toEqual(DEFAULT_BROWSER_ACTIONS);
+  });
+  it("rejects the reserved id ask", () => {
+    expect(parseBrowserActions([{ ...ok, id: "ask" }])).toBeNull();
+  });
+  it("keepWebTextMarker keeps the marker of the old parts on an edit, and only when there was one", () => {
+    const old = JSON.stringify([{ type: "text", text: "a" }, WEB_TEXT_PART]);
+    const next = JSON.stringify([{ type: "text", text: "b" }]);
+    expect(JSON.parse(keepWebTextMarker(old, next)!)).toEqual([{ type: "text", text: "b" }, WEB_TEXT_PART]);
+    expect(keepWebTextMarker(JSON.stringify([{ type: "text", text: "a" }]), next)).toBe(next);
+    expect(keepWebTextMarker(old, old)).toBe(old);
   });
   it("rejects what breaks a limit", () => {
     expect(parseBrowserActions("x")).toBeNull();

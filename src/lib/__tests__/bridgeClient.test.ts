@@ -125,6 +125,15 @@ describe("buildSavePayload", () => {
     expect(p.user).toEqual({ id: "u-1", text: "hello", parts: [{ type: "text", text: "hello" }] });
     expect(p.continuing).toBeUndefined();
   });
+  it("keeps the web-text marker of the user message, and the schema accepts only that data part", () => {
+    const marked = { ...user, parts: [...user.parts, { type: "data-web-text", data: { webText: true } }] };
+    const p = buildSavePayload({ ...base, messages: [marked, assistant] })!;
+    expect(p.user!.parts).toEqual([{ type: "text", text: "hello" }, { type: "data-web-text", data: { webText: true } }]);
+    expect(bridgeTurnSchema.safeParse(p).success).toBe(true);
+    const bad = { ...p, user: { ...p.user!, parts: [{ type: "data-web-text", data: { webText: true, x: 1 } }] } };
+    expect(bridgeTurnSchema.safeParse(bad).success).toBe(false);
+    expect(bridgeTurnSchema.safeParse({ ...p, user: { ...p.user!, parts: [{ type: "data-other", data: {} }] } }).success).toBe(false);
+  });
   it("marks an approval resume as continuing and leaves out a user message that was already saved", () => {
     const p = buildSavePayload({ ...base, continuing: true, savedUserIds: new Set(["u-1"]), messages: [user, assistant] })!;
     expect(bridgeTurnSchema.safeParse(p).success).toBe(true);

@@ -7,6 +7,7 @@ import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLi
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
 import { callBrowser, useBrowserBridge } from "@/lib/browserBridge";
+import { markBrowserFile } from "@/lib/browserExtension";
 import QuoteCards from "./QuoteCards";
 import QueuedMessages, { type QueuedItem } from "./QueuedMessages";
 import DragOverlay from "./DragOverlay";
@@ -402,7 +403,7 @@ export default function ChatInput({
       const { dataUrl } = await callBrowser<{ dataUrl: string }>("screenshot");
       // Decoded in place: connect-src has no `data:`, so fetch(dataUrl) is blocked.
       const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0));
-      addFiles([new File([bytes], `screenshot-${Date.now()}.png`, { type: "image/png", lastModified: Date.now() })]);
+      addFiles([markBrowserFile(new File([bytes], `screenshot-${Date.now()}.png`, { type: "image/png", lastModified: Date.now() }))]);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Couldn't take a screenshot", "error");
     } finally {

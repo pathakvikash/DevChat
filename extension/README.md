@@ -24,6 +24,7 @@ That Orrery must allow this extension id (it does by default; `ORRERY_EXTENSION_
 - `contextMenus`: "Open Orrery", "Ask Orrery" and your selection actions in the right-click menu.
 - `scripting`: read the page text when Orrery asks.
 - `storage`: remember the server URL and the action list.
+- `activeTab`: no install warning; the fallback that still lets Orrery read the tab you invoke it on if you set the extension's site access to "on click".
 - Host access `<all_urls>`: know tab titles and URLs, list tabs, take a screenshot, read any page you ask about, and let Orrery's sign-in cookie reach the framed panel.
 
 ## Privacy
