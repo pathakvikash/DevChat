@@ -14,15 +14,28 @@ export interface OrrerySigningKey {
 
 let cached: Promise<OrrerySigningKey> | undefined;
 
+async function newEncryptedKey(): Promise<string> {
+  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
+  const privateJwk = await exportJWK(privateKey);
+  return encryptValue(JSON.stringify({ kid: randomUUID(), privateKey: privateJwk }));
+}
+
 async function load(): Promise<OrrerySigningKey> {
   const row = await db.appSetting.findUnique({ where: { id: KEY_ID } });
-  if (row) return parseStored(row.value);
+  if (row) {
+    try {
+      return await parseStored(row.value);
+    } catch {
+      // The stored key no longer decrypts (AUTH_SECRET was rotated): replace it. Apps re-fetch the JWKS on the
+      // new kid, so connections recover by themselves. ponytail: two cold starts racing here can each write a key;
+      // the re-read keeps most instances on the last write, a loser recovers on its next restart.
+      await db.appSetting.update({ where: { id: KEY_ID }, data: { value: await newEncryptedKey() } });
+      const current = await db.appSetting.findUnique({ where: { id: KEY_ID } });
+      return parseStored(current!.value);
+    }
+  }
 
-  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
-  const kid = randomUUID();
-  const privateJwk = await exportJWK(privateKey);
-  const stored = JSON.stringify({ kid, privateKey: privateJwk });
-  const encrypted = encryptValue(stored);
+  const encrypted = await newEncryptedKey();
   try {
     await db.appSetting.create({
       data: { id: KEY_ID, userId: null, key: KEY_ID, value: encrypted },
