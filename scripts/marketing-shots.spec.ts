@@ -7,13 +7,16 @@ import { createServer, type Server } from "node:http";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import os from "node:os";
 import { PrismaClient } from "@prisma/client";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { chromium, expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import sharp from "sharp";
+import { SANITY_USER } from "../src/lib/sanityMode";
 
 const ROOT = path.join(__dirname, "..");
 const OUT = path.join(ROOT, "public/marketing");
-const DB = path.join(ROOT, "prisma/sanity.db");
+// The same SANITY_DB the config gives the server (so a run beside other worktrees uses its own database).
+const DB = path.join(ROOT, "prisma", process.env.SANITY_DB || "sanity.db");
 const MAX_BYTES = 140 * 1024;
 
 type Model = { id: string; name: string; provider: string; contextWindow: number };
@@ -32,7 +35,7 @@ const LLAMA = MODELS.find((m) => m.id === "ollama/llama3.2:3b")!;
 
 /** Resets the throwaway DB's data and signs in as a person with an ordinary name. Only ever touches sanity.db. */
 async function signIn(page: Page) {
-  expect(DB.endsWith("sanity.db")).toBe(true);
+  expect(path.basename(DB)).toMatch(/^sanity(-s\d+)?\.db$/);
   await page.addInitScript(() => localStorage.setItem("vas:theme", "light"));
   // Refuse to run, before any delete, unless this server is in sanity test-auth mode (the button exists only then).
   await page.goto("/login");
@@ -56,6 +59,15 @@ async function signIn(page: Page) {
   for (const w of (await (await req.get("/api/workflows")).json()) as Array<{ id: string }>) await req.delete(`/api/workflows/${w.id}`);
   for (const t of (await (await req.get("/api/tables")).json()) as Array<{ id: string }>) await req.delete(`/api/tables/${t.id}`);
   for (const x of ((await (await req.get("/api/apps?all=1")).json()) as { apps: Array<{ id: string }> }).apps) await req.delete(`/api/apps/${x.id}`);
+  // Rows the pages below seed straight into the throwaway DB; cleared so a rerun starts clean.
+  const db2 = new PrismaClient({ datasourceUrl: `file:${DB}` });
+  try {
+    await db2.memory.deleteMany({});
+    await db2.knowledgeBase.deleteMany({});
+    await db2.mcpServer.deleteMany({});
+  } finally {
+    await db2.$disconnect();
+  }
 }
 
 /** The model picker lists these instead of the mock models. */
@@ -366,3 +378,253 @@ async function startApp(
   await new Promise<void>((r) => server.listen(port, "127.0.0.1", r));
   return { server, url: origin, id };
 }
+
+// ── Feature pages (no live model needed: data is seeded, as above) ─────────────────────────────────────────────
+
+/** Runs `fn` with a Prisma client on the throwaway DB and the signed-in user's id. */
+async function withDb<T>(fn: (db: PrismaClient, userId: string) => Promise<T>): Promise<T> {
+  const db = new PrismaClient({ datasourceUrl: `file:${DB}` });
+  try {
+    return await fn(db, (await db.user.findUniqueOrThrow({ where: { email: SANITY_USER.email } })).id);
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+test("memory", async ({ page }) => {
+  const request = page.request;
+  await stubModels(page);
+  const facts: Array<[string, string, string, boolean]> = [
+    ["role", "Product designer at a small studio", "profile", true],
+    ["answer_style", "Likes short answers that end with a clear next step", "preference", true],
+    ["current_project", "Planning a team offsite for March", "project", false],
+    ["tools", "Sketches in Figma and keeps notes in Markdown", "context", false],
+    ["location", "Lives in Lisbon, so give times in local time", "profile", false],
+  ];
+  for (const [key, value, category, pinned] of facts) {
+    expect((await request.post("/api/memory", { data: { key, value, category, pinned } })).ok()).toBeTruthy();
+  }
+  await page.goto("/memory");
+  await expect(page.getByText("Planning a team offsite for March")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await shoot(page, "memory");
+});
+
+test("knowledge-base", async ({ page }) => {
+  await stubModels(page);
+  // Real uploads need a local embedding model (Ollama), so the documents are saved straight into the throwaway DB.
+  await withDb(async (db, userId) => {
+    const kb = await db.knowledgeBase.create({ data: { userId, name: "Team handbook", description: "Policies and how-tos for the team" } });
+    await db.knowledgeBase.create({ data: { userId, name: "Product research", description: "Interview notes and survey results" } });
+    for (const [filename, content] of [
+      ["Remote work policy.pdf", "Everyone may work remotely up to three days a week. Agree the days with your manager."],
+      ["Expense guide.docx", "Submit expenses within 30 days with a receipt. Travel is booked through the office manager."],
+      ["Onboarding checklist.md", "# Onboarding\n\n- Laptop and accounts\n- Meet your buddy\n- First-week plan"],
+    ]) {
+      await db.document.create({ data: { kbId: kb.id, filename, content, chunks: "[]" } });
+    }
+  });
+  await page.goto("/kb");
+  await page.getByText("Team handbook", { exact: true }).first().click();
+  await expect(page.getByText("Remote work policy.pdf")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await shoot(page, "knowledge-base");
+});
+
+test("mcp", async ({ page }) => {
+  const request = page.request;
+  await stubModels(page);
+  const up = await startApp(4103, "docs", "Docs", "", "", [
+    ["search_docs", "Search the documentation"],
+    ["get_page", "Read one documentation page"],
+    ["list_spaces", "List documentation spaces"],
+  ]);
+  try {
+    const made = await request.post("/api/mcp/servers", { data: { name: "docs", url: `${up.url}/api/mcp`, authType: "none" } });
+    expect(made.ok(), await made.text()).toBeTruthy();
+    expect((await request.patch(`/api/mcp/servers/${(await made.json()).id}`, { data: { enabled: true } })).ok()).toBeTruthy();
+    // The page shows the server's address, which here is a localhost port: show a plain example address instead.
+    await page.route("**/api/mcp/servers", async (r) => {
+      if (r.request().method() !== "GET") return r.fallback();
+      const list = (await (await r.fetch()).json()) as Array<{ url: string }>;
+      return r.fulfill({ json: list.map((s) => ({ ...s, url: "https://mcp.example.com/mcp" })) });
+    });
+    await page.goto("/settings/mcp");
+    await expect(page.getByText("docs", { exact: true }).first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await shoot(page, "mcp");
+  } finally {
+    await withDb((db) => db.mcpServer.deleteMany({}));
+    up.server.close();
+  }
+});
+
+test("notes", async ({ page }) => {
+  const request = page.request;
+  await stubModels(page);
+  const rows: Array<[string, string]> = [
+    ["offsite prep", "Venue shortlist: the lakeside house and the old mill.\nAsk Priya about the budget before Friday."],
+    ["sql join vs subquery", "Use a join for the weekly report. Revisit if the table passes a few million rows."],
+    ["trip packing list", "Passport, charger with a local plug, small umbrella.\nBook the airport train in advance."],
+  ];
+  for (const [title, note] of rows) {
+    const id = (await (await request.post("/api/conversations", { data: { title, model: HAIKU.id } })).json()).id as string;
+    expect((await request.patch(`/api/conversations/${id}`, { data: { note } })).ok()).toBeTruthy();
+  }
+  await page.goto("/notes");
+  await expect(page.getByText("Venue shortlist")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await shoot(page, "notes");
+});
+
+test("tables", async ({ page }) => {
+  await stubModels(page);
+  // A workflow's Save to table card makes these; the same rows are saved directly so no web search is needed.
+  await withDb(async (db, userId) => {
+    const columns = JSON.stringify([
+      { key: "title", label: "Talk", type: "text" },
+      { key: "topic", label: "Topic", type: "text" },
+      { key: "length", label: "Length", type: "text" },
+    ]);
+    const t = await db.dataTable.create({ data: { userId, name: "Talks to watch", columns, statuses: JSON.stringify(["new", "watching", "done"]) } });
+    const data: Array<[string, string, string, string]> = [
+      ["Designing for slow connections", "Performance", "28 min", "new"],
+      ["What we learned from a year of incidents", "Operations", "35 min", "watching"],
+      ["A gentle introduction to embeddings", "AI", "22 min", "done"],
+      ["Writing docs people read", "Writing", "18 min", "new"],
+      ["Accessible colour on a budget", "Design", "25 min", "done"],
+    ];
+    for (const [i, [title, topic, length, status]] of data.entries()) {
+      await db.dataTableRow.create({ data: { tableId: t.id, key: `talk-${i}`, status, data: JSON.stringify({ title, topic, length }) } });
+    }
+    await db.dataTable.create({ data: { userId, name: "Job leads", columns, statuses: JSON.stringify(["new"]) } });
+  });
+  await page.goto("/tables");
+  await page.getByRole("link", { name: "Talks to watch" }).click();
+  await expect(page.getByText("A gentle introduction to embeddings")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await shoot(page, "tables");
+});
+
+test("voice", async ({ page }) => {
+  const request = page.request;
+  await stubModels(page);
+  await earlierChats(request);
+  // Headless Chromium has no speech service: a recognizer that just listens stands in, so Talk mode opens as it does in a real browser.
+  await page.addInitScript(() => {
+    class Listening extends EventTarget {
+      continuous = false; interimResults = false; lang = "";
+      onresult = null; onerror = null; onend = null; onspeechstart = null; onspeechend = null;
+      start() {} stop() {} abort() {}
+    }
+    (window as unknown as { webkitSpeechRecognition: unknown }).webkitSpeechRecognition = Listening;
+  });
+  const text = "Sure. Start with the venue and the date, because everything else depends on them. Then book travel, and send the agenda a week before.";
+  const id = await seedChat(page, request, "offsite prep", HAIKU, [{ user: "what should I plan first for the team offsite?", assistant: text }]);
+  await open(page, id);
+  await page.getByRole("button", { name: "Talk mode" }).click();
+  await expect(page.getByRole("region", { name: "Voice conversation" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Interrupt" })).toBeVisible();
+  await shoot(page, "voice");
+});
+
+test("folders", async ({ page }) => {
+  const request = page.request;
+  await stubModels(page);
+  await earlierChats(request);
+  // A copy of the fixture project in a fresh temp folder (the picker shows its path), removed in `finally`.
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join("/tmp", "orrery-shot-")));
+  const folder = path.join(parent, "project");
+  fs.cpSync(path.join(ROOT, "e2e/fixtures/project"), folder, { recursive: true });
+  try {
+  expect((await request.post("/api/folders", { data: { path: folder } })).ok()).toBeTruthy();
+  const text = "The project has a src folder with a notes module. I read it: it exports a function that returns the saved notes, sorted by date.";
+  const list = { type: "tool-listFiles", toolCallId: "call-list", state: "output-available", input: {}, output: "README.md (1 KB)\nsrc/notes.ts (1 KB)" };
+  const read = { type: "tool-readFile", toolCallId: "call-read", state: "output-available", input: { path: "src/notes.ts" }, output: "1\texport function notes() {\n2\t  return [];\n3\t}" };
+  const id = await seedChat(page, request, "what is in this project", HAIKU, [
+    { user: "what is in this project folder?", assistant: text, parts: [list, read, { type: "text", text }] },
+  ]);
+  expect((await request.patch(`/api/conversations/${id}`, { data: { workingFolder: folder } })).ok()).toBeTruthy();
+  await open(page, id);
+  await expect(page.getByText("Tool: readFile")).toBeVisible();
+  await shoot(page, "folders");
+  } finally {
+    await request.delete("/api/folders", { data: { path: folder } });
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test("side-chats", async ({ page }) => {
+  const request = page.request;
+  await stubModels(page);
+  await earlierChats(request);
+  const mainText = "A good first step is to fix the date and the venue. Do you want a checklist for the rest?";
+  const main = await seedChat(page, request, "offsite prep", HAIKU, [{ user: "help me plan a team offsite for 12 people", assistant: mainText }]);
+  await open(page, main);
+  await page.keyboard.press("ControlOrMeta+Backslash");
+  let side = "";
+  await expect.poll(async () => {
+    const kids = (await (await request.get(`/api/conversations/${main}/children?kind=side`)).json()) as Array<{ id: string }>;
+    side = kids[0]?.id ?? "";
+    return side;
+  }).not.toBe("");
+  const sideText = "For 12 people, a house with a shared kitchen usually works better than a hotel: it is cheaper per head and easier to eat together.";
+  for (const [role, content] of [["user", "quick question: house or hotel for 12?"], ["assistant", sideText]]) {
+    expect((await request.post(`/api/conversations/${side}/messages`, { data: { role, content } })).ok()).toBeTruthy();
+  }
+  await page.goto(`/c/${main}?split=${side}`);
+  await expect(page.getByText("house or hotel for 12?").last()).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("button", { name: "Send to main" })).toBeVisible();
+  await shoot(page, "side-chats");
+});
+
+test("browser", async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  const request = page.request;
+  await stubModels(page);
+  const article = "Quokkas are small marsupials found on Rottnest Island, off the coast of Western Australia. They are known for looking as if they are smiling.";
+  const text = "The page is about quokkas: small marsupials that live on Rottnest Island in Western Australia, famous for looking as if they are smiling.";
+  const read = { type: "tool-browserReadPage", toolCallId: "call-page", state: "output-available", input: {}, output: JSON.stringify({ url: "https://page.test/quokkas", title: "Quokka facts", text: article, selection: "", truncated: false }) };
+  const id = await seedChat(page, request, "about this page", HAIKU, [{ user: "what is this page about?", assistant: text, parts: [read, { type: "text", text }] }]);
+  const extDir = path.join(ROOT, "extension");
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "orrery-shot-"));
+  // The real connector, loaded the way e2e/extension.spec.ts does. Playwright cannot open Chrome's own side panel,
+  // so panel.html is captured as a tab at side-panel size.
+  const context = await chromium.launchPersistentContext(userDataDir, {
+    channel: "chromium",
+    viewport: { width: 400, height: 800 },
+    deviceScaleFactor: 2,
+    colorScheme: "light",
+    locale: "en-US",
+    args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
+  });
+  try {
+    await context.addCookies(await page.context().cookies());
+    const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker"));
+    await sw.evaluate((server) => (globalThis as unknown as { chrome: { storage: { local: { set(o: object): Promise<void> } } } }).chrome.storage.local.set({ server }), baseURL!);
+    await context.route("https://page.test/**", (r) => r.fulfill({ contentType: "text/html", body: `<title>Quokka facts</title><article>${article}</article>` }));
+    await (await context.newPage()).goto("https://page.test/quokkas");
+    const panel = await context.newPage();
+    await panel.addInitScript(() => localStorage.setItem("vas:theme", "light"));
+    await stubModels(panel);
+    await panel.goto("chrome-extension://mechfdnnlkabgaedohchmkhmolikbibe/panel.html");
+    await panel.route(`**/api/conversations/${id}`, async (r) => {
+      if (r.request().method() !== "GET") return r.fallback();
+      const json = await (await r.fetch()).json();
+      json.messages = json.messages.map((m: { role: string }) => (m.role === "assistant" ? { ...m, parts: JSON.stringify([read, { type: "text", text }]) } : m));
+      return r.fulfill({ json });
+    });
+    const frame = panel.frameLocator("#frame");
+    // The panel loads /c/new itself once it has checked the sign-in; only then point its frame at the seeded chat.
+    await expect(frame.getByRole("textbox", { name: "Message", exact: true })).toBeVisible({ timeout: 60_000 });
+    await panel.evaluate((src) => ((document.getElementById("frame") as HTMLIFrameElement).src = src), `${baseURL}/c/${id}?ext=1`);
+    await expect(frame.getByText("what is this page about?")).toBeVisible({ timeout: 30_000 });
+    await expect(frame.getByRole("textbox", { name: "Message", exact: true })).toBeVisible();
+    await panel.waitForTimeout(1500);
+    await shoot(panel, "browser");
+  } finally {
+    await context.close();
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+});
