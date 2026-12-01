@@ -43,6 +43,7 @@ export const PRIVATE_SEGMENTS = [
   "notes",
   "observability",
   "settings",
+  "start",
   "tables",
   "workflows",
   "artifacts",

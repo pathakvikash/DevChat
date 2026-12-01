@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveNewChatModel } from "@/lib/resolveNewChatModel";
 import { requireUserId } from "@/lib/auth";
 import { deleteExpiredTemporaryChats } from "@/lib/temporaryChat";
+import { parseDefaultMode } from "@/lib/firstRun";
+import { getSettingsKey } from "@/lib/settings";
 
 export async function GET(req: NextRequest) {
   try {
@@ -60,6 +62,7 @@ export async function POST(req: NextRequest) {
       topP,
       maxTokens,
       temporary,
+      memoryDisabled,
     } = await req.json();
 
     const picked = bodyModel ? { id: bodyModel as string, replaced: null, auto: false, name: undefined } : await resolveNewChatModel(userId);
@@ -77,11 +80,14 @@ export async function POST(req: NextRequest) {
         topP,
         maxTokens,
         temporary: temporary === true,
+        memoryDisabled: memoryDisabled === true,
       },
     });
+    // The chat's mode lives in the browser (vas:mode:<id>), so the user's saved starting mode goes back for the client to store.
+    const defaultMode = parseDefaultMode(await getSettingsKey(userId, "defaultMode"));
 
     // modelReplaced: the server picked `to` (the saved default was gone, `from`, or none was saved); the page says so.
-    return NextResponse.json(picked.auto ? { ...conversation, modelReplaced: { from: picked.replaced, to: model, name: picked.name } } : conversation, { status: 201 });
+    return NextResponse.json({ ...conversation, defaultMode, ...(picked.auto && { modelReplaced: { from: picked.replaced, to: model, name: picked.name } }) }, { status: 201 });
   } catch (error) {
     console.error("Failed to create conversation:", error);
     return NextResponse.json(

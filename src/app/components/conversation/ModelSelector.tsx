@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { ChevronDown, RotateCcw, Loader2, Settings, Wrench, Eye, Brain } from "lucide-react";
 import { formatContext } from "@/lib/utils/messageParts";
 import AsyncButton from "../ui/AsyncButton";
@@ -248,7 +249,7 @@ export default function ModelSelector({
           <div className="overflow-y-auto max-h-80">
             {filteredModels.length === 0 ? (
               <div className="px-4 py-6 text-center text-xs text-zinc-500">
-                {activeProvider ? `No models available for ${activeProvider}` : "No models available. Add an API key in Settings."}
+                {activeProvider ? `No models available for ${activeProvider}` : <>No models available. Add an API key in <Link href="/settings#providers" className="underline hover:text-zinc-300">Settings</Link>.</>}
               </div>
             ) : filteredModels.map((model) => (
               <button

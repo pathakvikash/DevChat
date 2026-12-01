@@ -13,6 +13,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { useFolders } from "@/app/hooks/useFolders";
+import { useProfile } from "@/app/hooks/useSettingsApi";
 import { HomeTour } from "@/app/components/home/HomeTour";
 import { SmoothScroll, useScrollTo } from "@/app/components/home/SmoothScroll";
 
@@ -52,15 +53,16 @@ export default function HomeClient({ children, signedOut }: { children?: React.R
 
 function SignedInHome({ children }: { children?: React.ReactNode }) {
   const { hostTools, loaded, error } = useFolders();
+  const { name, starters } = useProfile();
   // hidden only once we know it is off
-  return <HomeView showClaude={!loaded || !!error || hostTools}>{children}</HomeView>;
+  return <HomeView showClaude={!loaded || !!error || hostTools} name={name} starters={starters}>{children}</HomeView>;
 }
 
 // A question typed before signing in survives the Google round trip here (same tab) and is prefilled, never sent.
 const DRAFT_KEY = "orrery:home-draft";
 const DRAFT_MAX = 4000;
 
-function HomeView({ children, showClaude, signedOut }: { children?: React.ReactNode; showClaude: boolean; signedOut?: boolean }) {
+function HomeView({ children, showClaude, signedOut, name, starters }: { children?: React.ReactNode; showClaude: boolean; signedOut?: boolean; name?: string; starters?: string[] }) {
   const router = useRouter();
   const [input, setInput] = useState("");
   const heroRef = useRef<HTMLElement>(null);
@@ -134,6 +136,7 @@ function HomeView({ children, showClaude, signedOut }: { children?: React.ReactN
                   Orrery
                 </span>
               </motion.h1>
+              {name && <h2 className="mt-3 text-xl font-semibold text-[var(--foreground)]/70">Hi {name}</h2>}
             </motion.div>
 
             {/* Input */}
@@ -168,7 +171,19 @@ function HomeView({ children, showClaude, signedOut }: { children?: React.ReactN
               animate={{ opacity: 1 }}
               transition={{ delay: 0.6, duration: 0.4 }}
             >
-              {prompts
+              {/* Starters for the use cases picked in the setup; none picked keeps the shortcuts. */}
+              {starters?.map((q) => (
+                <motion.button
+                  key={q}
+                  onClick={() => router.push(`/c/new?q=${encodeURIComponent(q)}`)}
+                  className="px-3.5 py-2 rounded-full glass border border-[var(--glass-border)] text-xs text-[var(--foreground)]/60 hover:text-[var(--foreground)] hover:bg-[var(--glass-bg-hover)] transition"
+                  whileHover={{ scale: 1.04 }}
+                  whileTap={{ scale: 0.96 }}
+                >
+                  {q}
+                </motion.button>
+              ))}
+              {!starters?.length && prompts
                 .filter((p) => showClaude || p.action !== "/claude")
                 .map((p) => (
                   <motion.button

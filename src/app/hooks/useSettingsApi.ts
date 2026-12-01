@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { parseUseCases, startersFor } from "@/lib/firstRun";
+
 const BASE = "/api/settings/keys";
 
 /** Server-side settings: provider keys come back masked, named by `PROVIDERS[].settingKey`.
@@ -94,4 +97,15 @@ export async function startPairing(): Promise<PairingInfo> {
   const res = await fetch("/api/providers/pair", { method: "POST" });
   if (!res.ok) throw new Error("Could not start pairing");
   return res.json();
+}
+
+/** The saved first name and the starter prompts for the saved use cases (empty until loaded, or when unset). */
+export function useProfile(): { name: string; starters: string[] } {
+  const [p, setP] = useState<{ name: string; starters: string[] }>({ name: "", starters: [] });
+  useEffect(() => {
+    fetchSettings()
+      .then((s) => setP({ name: typeof s.profileName === "string" ? s.profileName : "", starters: startersFor(parseUseCases(s.useCases)) }))
+      .catch(() => {});
+  }, []);
+  return p;
 }

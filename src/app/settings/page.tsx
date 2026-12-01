@@ -20,6 +20,7 @@ import {
 } from "@/app/hooks/useSettingsApi";
 import { fetchModelCatalog } from "@/app/hooks/useModelsApi";
 import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
+import { MAX_NAME, MODE_CHOICES, parseDefaultMode, parseUseCases, USE_CASES, type DefaultMode, type UseCaseId } from "@/lib/firstRun";
 import { PROVIDERS, type ProviderDef } from "@/lib/providers";
 import type { ProviderStatus } from "@/lib/models";
 import { actionsFromSetting, DEFAULT_BROWSER_ACTIONS, MAX_BROWSER_ACTIONS, parseBrowserActions, type BrowserAction } from "@/lib/browserExtension";
@@ -345,7 +346,7 @@ export default function SettingsPage() {
 
           <div className="space-y-8 max-w-4xl">
             {/* Providers */}
-            <div className="glass-card rounded-[var(--glass-radius-xl)] p-6">
+            <div id="providers" className="glass-card rounded-[var(--glass-radius-xl)] p-6">
               <h2 className="text-xl font-bold mb-2">LLM Providers</h2>
               <p className="text-sm text-zinc-500 mb-5">
                 Bring your own keys. They are stored encrypted on the server and only
@@ -570,6 +571,8 @@ export default function SettingsPage() {
               </p>
             </div>
 
+            <PersonalizationSection />
+
             {/* Auto-Compress Threshold */}
             <div className="glass-card rounded-[var(--glass-radius-xl)] p-6">
               <h2 className="text-xl font-bold mb-4">Auto-Compress</h2>
@@ -644,7 +647,7 @@ export default function SettingsPage() {
             </div>
 
             {/* Browser side panel */}
-            <div className="glass-card rounded-[var(--glass-radius-xl)] p-6">
+            <div id="browser" className="glass-card rounded-[var(--glass-radius-xl)] p-6">
               <h2 className="text-xl font-bold mb-1">Browser</h2>
               <p className="text-sm text-zinc-400 mb-3">
                 The Orrery Chrome extension opens Orrery in the side panel next to any tab. Chat can read the page you are on, list your tabs and
@@ -973,6 +976,100 @@ function FoldersSection() {
         Add folder
       </button>
       <FolderBrowserDialog isOpen={browsing} onClose={() => setBrowsing(false)} onPicked={() => void refetch()} />
+    </div>
+  );
+}
+
+/** Name, use cases and starting mode. Each change saves at once (this section has no Save button). */
+function PersonalizationSection() {
+  const [name, setName] = useState("");
+  const [useCases, setUseCases] = useState<UseCaseId[]>([]);
+  const [mode, setMode] = useState<DefaultMode>("chat");
+  const [loaded, setLoaded] = useState(false);
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    apiFetchSettings()
+      .then((d) => {
+        setName(typeof d.profileName === "string" ? d.profileName : "");
+        setUseCases(parseUseCases(d.useCases));
+        setMode(parseDefaultMode(d.defaultMode as string | null));
+      })
+      .catch(() => {})
+      .finally(() => setLoaded(true));
+  }, []);
+
+  async function save(payload: Record<string, string>) {
+    try {
+      await apiSaveSettings(payload);
+      setNote("Saved.");
+    } catch {
+      setNote("Could not save.");
+    }
+  }
+
+  return (
+    <div id="personalization" className="glass-card rounded-[var(--glass-radius-xl)] p-6">
+      <h2 className="text-xl font-bold mb-1">Personalization</h2>
+      <p className="text-sm text-zinc-500 mb-4">
+        Shapes the greeting, the starter prompts and how new chats begin.{" "}
+        <Link href="/start" target="_top" className="underline hover:text-zinc-300">Run setup again</Link>
+      </p>
+      <fieldset disabled={!loaded} className="space-y-4">
+        <div>
+          <label htmlFor="profile-name" className="block text-sm font-medium mb-1">Name</label>
+          <input
+            id="profile-name"
+            value={name}
+            maxLength={MAX_NAME}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => save({ profileName: name })}
+            placeholder="What should we call you?"
+            className="w-full glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm"
+          />
+        </div>
+        <div>
+          <span className="block text-sm font-medium mb-1">What you use Orrery for</span>
+          <div className="flex flex-wrap gap-2">
+            {USE_CASES.map((u) => {
+              const on = useCases.includes(u.id);
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => {
+                    const next = on ? useCases.filter((x) => x !== u.id) : [...useCases, u.id];
+                    setUseCases(next);
+                    save({ useCases: JSON.stringify(next) });
+                  }}
+                  className={`rounded-full px-3.5 py-1.5 text-sm ${on ? "glass-button-primary text-white" : "glass-button text-zinc-300"}`}
+                >
+                  {u.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <label htmlFor="default-mode" className="block text-sm font-medium mb-1">New chats start as</label>
+          <select
+            id="default-mode"
+            value={mode}
+            onChange={(e) => {
+              setMode(e.target.value as DefaultMode);
+              save({ defaultMode: e.target.value });
+            }}
+            className="w-full glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm"
+          >
+            {MODE_CHOICES.map((m) => (
+              <option key={m.id} value={m.id}>{m.label}</option>
+            ))}
+          </select>
+          <p className="text-xs text-zinc-500 mt-1">{MODE_CHOICES.find((m) => m.id === mode)?.hint}</p>
+        </div>
+      </fieldset>
+      <p className="text-xs text-zinc-500 mt-3" role="status">{note}</p>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import type { AgentTarget } from "./agentMessages";
 import { appsPromptSection } from "@/lib/apps/chatTools";
 import type { AppRecord } from "@/lib/apps/types";
 import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
+import { nameLine } from "@/lib/firstRun";
 
 const VAS_TODO_SECTION = `TASK TRACKING — \`createTodos\` / \`createTodo\` / \`updateTodo\`
 You MUST use todos for ANY request with multiple steps. Call \`createTodos\` ONCE at the start with ALL steps listed, then update each with \`updateTodo\` as you complete it. This gives the user real-time progress — they can see exactly what you're doing. \`createTodo\` (singular) is for adding one-off items mid-task. This is mandatory.`;
@@ -250,10 +251,11 @@ export async function buildSystemPrompt(
   const style = styleSection(parseAnswerStyle(await getSettingsKey(opts.userId, "answerStyle")));
 
   const customInstructions = await getSettingsKey(opts.userId, "customInstructions");
+  const name = nameLine(await getSettingsKey(opts.userId, "profileName"));
   const instructions =
-    customInstructions && customInstructions.trim()
-      ? `--- Instructions for Orrery ---\n${customInstructions}`
-      : null;
+    [name, customInstructions && customInstructions.trim() ? `--- Instructions for Orrery ---\n${customInstructions}` : null]
+      .filter(Boolean)
+      .join("\n\n") || null;
 
   const persona =
     systemPrompt && systemPrompt.trim()
