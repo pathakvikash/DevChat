@@ -27,7 +27,7 @@ Fallback: no npm access? Copy `src/` (and `suite-strip.js` if you want the strip
 | `src/sso.ts` | `ssoHandler()` for the `/sso` landing route |
 | `src/SuiteStrip.tsx`, `suite-strip.js` | "Part of Orrery" strip (React / plain JS) |
 
-The contract is `docs/design/apps-integration.md`. Env vars: `ORRERY_APP_SECRET` (optional; when set, enables HS256), `ORRERY_APP_ID` (your manifest `id`), `ORRERY_ISSUER` (HS256 default `orrery`), `ORRERY_URL` (JWKS issuer base, default `https://dev-chat-beta.vercel.app`) and optional `ORRERY_JWKS_URL`. With no secret, the kit verifies ES256 tokens against Orrery's public JWKS.
+The contract is `docs/design/apps-integration.md`. Env vars: `ORRERY_APP_SECRET` (optional; when set, enables HS256), `ORRERY_APP_ID` (your manifest `id`), `ORRERY_ISSUER` (HS256 default `orrery`), `ORRERY_URL` (JWKS issuer base, default `https://dev-chat-beta.vercel.app`) and optional `ORRERY_JWKS_URL`. Set `ORRERY_URL` when Orrery uses a custom domain. With no secret, the kit verifies ES256 tokens against Orrery's public JWKS.
 
 The Node kit supports both HS256 and JWKS modes. The FastAPI example below shows the existing HS256 recipe.
 

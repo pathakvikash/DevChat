@@ -96,9 +96,9 @@ describe("marketing pages data", () => {
     expect(isPublicPath("/features/agents/opengraph-image-1a2b")).toBe(true);
   });
 
-  it("the Proxy lets signed-out visitors fetch /marketing/ images", async () => {
-    // The Proxy module needs next-auth at import time, so read the matcher out of the source.
-    const src = fs.readFileSync(path.join(process.cwd(), "src/proxy.ts"), "utf8");
+  it("the middleware lets signed-out visitors fetch /marketing/ images", async () => {
+    // The middleware module needs next-auth at import time, so read the matcher out of the source.
+    const src = fs.readFileSync(path.join(process.cwd(), "src/middleware.ts"), "utf8");
     const literal = /matcher: \[\s*(?:\/\/[^\n]*\n\s*)*"((?:[^"\\]|\\.)*)"/.exec(src)![1];
     const re = new RegExp(`^${JSON.parse(`"${literal}"`)}$`);
     expect(re.test("/marketing/agents.webp")).toBe(false); // not matched, so not sent to login

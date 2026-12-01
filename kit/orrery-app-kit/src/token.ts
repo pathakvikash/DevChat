@@ -14,6 +14,8 @@ export class OrreryAuthError extends Error {
 
 export interface VerifyOptions {
   secret?: string;
+  /** Opt into public-key verification when no shared secret is configured. */
+  jwks?: boolean;
   appId: string;
   issuer?: string;
   skewSeconds?: number;
@@ -64,6 +66,8 @@ interface CachedJwks {
 
 const jwksCache = new Map<string, CachedJwks>();
 const jwksPending = new Map<string, Promise<CachedJwks>>();
+const jwksForcedPending = new Map<string, Promise<CachedJwks>>();
+const lastForcedFetch = new Map<string, number>();
 
 function jwksEndpoint(o: VerifyOptions): { url: string; issuer: string } {
   const orreryUrl = o.orreryUrl ?? process.env.ORRERY_URL ?? DEFAULT_ORRERY_URL;
@@ -84,7 +88,15 @@ function jwksEndpoint(o: VerifyOptions): { url: string; issuer: string } {
 async function fetchJwks(url: string, force = false): Promise<CachedJwks> {
   const current = jwksCache.get(url);
   if (!force && current && current.expires > Date.now()) return current;
-  if (!force) {
+  if (force) {
+    const pending = jwksForcedPending.get(url);
+    if (pending) return pending;
+    const last = lastForcedFetch.get(url);
+    if (last !== undefined && Date.now() - last < 60_000) {
+      return current ?? fetchJwks(url);
+    }
+    lastForcedFetch.set(url, Date.now());
+  } else {
     const pending = jwksPending.get(url);
     if (pending) return pending;
   }
@@ -108,11 +120,13 @@ async function fetchJwks(url: string, force = false): Promise<CachedJwks> {
     jwksCache.set(url, entry);
     return entry;
   })();
-  if (!force) jwksPending.set(url, request);
+  if (force) jwksForcedPending.set(url, request);
+  else jwksPending.set(url, request);
   try {
     return await request;
   } finally {
     if (jwksPending.get(url) === request) jwksPending.delete(url);
+    if (jwksForcedPending.get(url) === request) jwksForcedPending.delete(url);
   }
 }
 
@@ -124,7 +138,7 @@ async function jwkFor(kid: string, url: string): Promise<Record<string, unknown>
     found = keys.keys.find((k) => k.kid === kid);
   }
   if (!found) throw new OrreryAuthError("unknown signing key");
-  if (found.kty !== "EC" || found.crv !== "P-256" || typeof found.x !== "string" || typeof found.y !== "string" || found.d !== undefined)
+  if (found.kty !== "EC" || found.crv !== "P-256" || typeof found.x !== "string" || typeof found.y !== "string")
     throw new OrreryAuthError("invalid signing key");
   return found;
 }
@@ -174,10 +188,10 @@ function tokenParts(token: string): { parts: string[]; header: Record<string, un
 
 function verifiedClaims(token: string, o: VerifyOptions): Record<string, unknown> | Promise<Record<string, unknown>> {
   const { parts, header } = tokenParts(token);
-  if (o.secret !== undefined) {
-    if (!o.secret) throw new OrreryAuthError("app secret not configured");
+  if (o.secret) {
     return verifyClaims(verifyHs256(parts, header, o), o, o.issuer ?? "orrery");
   }
+  if (!o.jwks) throw new OrreryAuthError("app secret not configured");
   const { issuer } = jwksEndpoint(o);
   return verifyEs256(parts, header, o).then((claims) => verifyClaims(claims, o, issuer));
 }
@@ -191,6 +205,7 @@ export function verifyOrreryToken(authorizationHeader: string | null | undefined
 export function verifyOrreryToken(authorizationHeader: string | null | undefined, o: VerifyOptions): MaybePromise<TokenResult> {
   const m = /^Bearer\s+(\S+)$/i.exec(authorizationHeader ?? "");
   if (!m) throw new OrreryAuthError("missing bearer token");
+  if (!o.secret && !o.jwks) throw new OrreryAuthError("app secret not configured");
   const finish = (c: Record<string, unknown>): TokenResult => {
     if (c.purpose !== undefined) throw new OrreryAuthError("handoff token cannot be used as a service token");
     if (o.jtiStore?.seen(c.jti as string)) throw new OrreryAuthError("token already used");
@@ -207,6 +222,7 @@ export function verifyHandoffToken(token: string, o: VerifyOptions & { secret: s
 export function verifyHandoffToken(token: string | null | undefined, o: VerifyOptions): Promise<TokenResult>;
 export function verifyHandoffToken(token: string | null | undefined, o: VerifyOptions): MaybePromise<TokenResult> {
   if (!token) throw new OrreryAuthError("missing token");
+  if (!o.secret && !o.jwks) throw new OrreryAuthError("app secret not configured");
   const finish = (c: Record<string, unknown>): TokenResult => {
     if (c.purpose !== "sso") throw new OrreryAuthError("wrong token purpose");
     if ((c.exp as number) - (c.iat as number) > 60) throw new OrreryAuthError("handoff token lifetime too long");

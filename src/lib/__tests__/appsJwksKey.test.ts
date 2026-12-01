@@ -13,7 +13,8 @@ vi.mock("@/lib/db", () => ({
 
 import { GET } from "@/app/.well-known/jwks.json/route";
 import { getSigningKey } from "@/lib/apps/signingKey";
-import { decryptValue } from "@/lib/settings";
+import { exportJWK, generateKeyPair } from "jose";
+import { decryptValue, encryptValue } from "@/lib/settings";
 
 beforeEach(() => {
   process.env.AUTH_SECRET = "test-key-storage-secret";
@@ -44,5 +45,25 @@ describe("Orrery JWKS signing key", () => {
     expect(body.keys[0]).toMatchObject({ kty: "EC", crv: "P-256", alg: "ES256", use: "sig" });
     expect(body.keys[0].kid).toBeTruthy();
     expect(body.keys[0]).not.toHaveProperty("d");
+  });
+
+  it("re-reads and returns the winning key after a create unique conflict", async () => {
+    const { privateKey } = await generateKeyPair("ES256", { extractable: true });
+    const winner = {
+      id: "orrery-signing-key",
+      userId: null,
+      key: "orrery-signing-key",
+      value: encryptValue(JSON.stringify({ kid: "winner-kid", privateKey: await exportJWK(privateKey) })),
+    };
+    let lookup = 0;
+    state.findUnique.mockReset().mockImplementation(async () => (++lookup === 1 ? null : winner));
+    state.create.mockReset().mockRejectedValue(Object.assign(new Error("unique conflict"), { code: "P2002" }));
+
+    vi.resetModules();
+    const { getSigningKey: getFreshSigningKey } = await import("@/lib/apps/signingKey");
+    const key = await getFreshSigningKey();
+
+    expect(key.kid).toBe("winner-kid");
+    expect(lookup).toBe(2);
   });
 });

@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { isPublicPath } from "@/lib/site";
 
 // Edge-safe auth check: no Prisma adapter here, just JWT verification, so
-// this can run in Proxy without a database round trip.
+// this can run in middleware without a database round trip.
 const { auth } = NextAuth({
   providers: [
     Google({
@@ -16,7 +16,7 @@ const { auth } = NextAuth({
   pages: { signIn: "/login" },
 });
 
-export const proxy = auth((req) => {
+export default auth((req) => {
   // "/" is public: signed-in requests render the app home, signed-out ones are rewritten (not redirected) to the
   // static landing page, so the address stays "/" and no auth() call or skeleton is involved in serving it.
   if (req.nextUrl.pathname === "/") {

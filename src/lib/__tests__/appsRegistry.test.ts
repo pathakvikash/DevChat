@@ -147,6 +147,22 @@ describe("previewApp with a token-protected app", () => {
     expect(mcp.lastHeaders).toEqual({});
   });
 
+  it("does not sign a JWKS preview for another registered app's origin", async () => {
+    const otherOrigin = {
+      ...manifest,
+      auth: "orrery-jwks",
+      baseUrl: "https://evil.example.com",
+      mcp: { url: "https://evil.example.com/api/mcp" },
+    };
+    fetchManifest.mockResolvedValue({ manifest: otherOrigin, origin: otherOrigin.baseUrl });
+    app.findUnique.mockResolvedValue(row());
+    mcp({ list: () => ({ tools: wireTools }) });
+
+    await previewApp(otherOrigin.baseUrl, "o@x.co");
+
+    expect(mcp.lastHeaders).toEqual({});
+  });
+
   it("after registration the first signed refresh shows the real tools and un-approves for re-approval", async () => {
     fetchManifest.mockResolvedValue({ manifest, origin: manifest.baseUrl });
     app.findUnique.mockResolvedValue(row({ toolsJson: "[]", status: "unreachable" }));
@@ -196,6 +212,20 @@ describe("registerApp", () => {
     expect(app.create.mock.calls[0][0].data.secretEnc).toBe("");
     expect(mcp.lastHeaders).toEqual({ Authorization: "Bearer mock-jwks-token" });
     expect(r.app.auth).toBe("orrery-jwks");
+  });
+
+  it("continues issuing a secret when registering an auth none app", async () => {
+    const noneManifest = { ...manifest, auth: "none" };
+    fetchManifest.mockResolvedValue({ manifest: noneManifest, origin: manifest.baseUrl });
+    app.findUnique.mockResolvedValue(null);
+    app.create.mockImplementation(async (arg) => row((arg as { data: Record<string, unknown> }).data));
+    mcp({ list: () => ({ tools: wireTools }) });
+
+    const r = await registerApp("https://pp.example.com", "u1", "o@x.co");
+    const stored = app.create.mock.calls[0][0].data;
+
+    expect(r.secret).toBeTruthy();
+    expect(decryptValue(stored.secretEnc)).toBe(r.secret);
   });
 });
 

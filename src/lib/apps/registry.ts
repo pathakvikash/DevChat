@@ -114,8 +114,8 @@ export async function getApp(userId: string, id: string): Promise<AppRecord | nu
 export const appRegistry: AppRegistry = { listApps: (u) => listApps(u), getApp };
 
 export async function getAppSecret(id: string): Promise<string | null> {
-  const row: Pick<AppRow, "secretEnc" | "auth"> | null = await db.app.findUnique({ where: { id }, select: { secretEnc: true, auth: true } });
-  return row?.auth === "orrery-jwt" ? decryptSecret(row.secretEnc) : null;
+  const row: Pick<AppRow, "secretEnc"> | null = await db.app.findUnique({ where: { id }, select: { secretEnc: true } });
+  return row ? decryptSecret(row.secretEnc) : null;
 }
 
 const authHeaders = async (m: { auth: string; id: string }, email: string, secret: string): Promise<Record<string, string>> => {
@@ -162,9 +162,13 @@ export async function previewApp(url: string, ownerEmail: string) {
   const warnings: string[] = [];
   let tools: AppTool[] = [];
   let toolsUnavailable = false;
-  const existing: AppRow | null = manifest.auth === "orrery-jwt" ? await db.app.findUnique({ where: { id: manifest.id } }) : null;
+  const existing: AppRow | null = manifest.auth === "none" ? null : await db.app.findUnique({ where: { id: manifest.id } });
   let headers: Record<string, string> = {};
-  if (manifest.auth === "orrery-jwks") {
+  if (
+    manifest.auth === "orrery-jwks" &&
+    existing &&
+    new URL(existing.baseUrl).origin === new URL(manifest.baseUrl).origin
+  ) {
     headers = await authHeaders(manifest, ownerEmail, "");
   } else if (existing && new URL(existing.baseUrl).origin === new URL(manifest.baseUrl).origin) {
     // A secret that cannot be decrypted falls back to the unsigned preview instead of failing the whole preview.
@@ -202,8 +206,8 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
   const existing: AppRow | null = await db.app.findUnique({ where: { id: manifest.id } });
   if (existing && new URL(existing.baseUrl).origin !== new URL(manifest.baseUrl).origin)
     throw new ConflictError(`App "${manifest.id}" is already registered at ${new URL(existing.baseUrl).origin}. Remove it first to register it at a different origin.`);
-  const secretIssued = manifest.auth === "orrery-jwt" && (!existing || existing.auth !== "orrery-jwt" || !existing.secretEnc);
-  const secret = manifest.auth === "orrery-jwt"
+  const secretIssued = manifest.auth !== "orrery-jwks" && (!existing || !existing.secretEnc);
+  const secret = manifest.auth !== "orrery-jwks"
     ? secretIssued ? randomBytes(32).toString("base64url") : decryptSecret(existing!.secretEnc)
     : "";
   const tools = await liveToolsOrEmpty(manifest, ownerEmail, secret);
@@ -222,7 +226,7 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
   };
   const row: AppRow = existing
     ? await db.app.update({ where: { id: manifest.id }, data })
-    : await db.app.create({ data: { ...data, id: manifest.id, secretEnc: manifest.auth === "orrery-jwt" ? encryptValue(secret) : "", createdBy: ownerUserId } });
+    : await db.app.create({ data: { ...data, id: manifest.id, secretEnc: manifest.auth === "orrery-jwks" ? "" : encryptValue(secret), createdBy: ownerUserId } });
   return {
     app: toRecord(row),
     ...(manifest.auth === "orrery-jwks" ? {} : { secret: secretIssued ? secret : null }),

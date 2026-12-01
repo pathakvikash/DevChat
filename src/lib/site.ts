@@ -27,7 +27,7 @@ export function siteUrl(env: Record<string, string | undefined> = process.env): 
 export const PUBLIC_PATHS: readonly string[] = ["/", ...MARKETING_PATHS];
 
 /** Exactly the public pages and their share images. A prefix match would open anything under /features/. */
-const PUBLIC_EXACT = new Set(["/welcome", ...PUBLIC_PATHS]); // /welcome: what the Proxy rewrites signed-out "/" to
+const PUBLIC_EXACT = new Set(["/welcome", ...PUBLIC_PATHS]); // /welcome: what the middleware rewrites signed-out "/" to
 // A page's share image: its own path plus opengraph-image or twitter-image, optionally with Next's hash suffix.
 const SHARE_IMAGE = /^(\/[^/]+\/[^/]+)\/(?:opengraph|twitter)-image(?:-[a-z0-9]+)?$/;
 export const isPublicPath = (pathname: string) =>
