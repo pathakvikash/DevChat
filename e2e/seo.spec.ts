@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures";
 import { AUTH_FILE, composer } from "./helpers";
+import { FEATURES_HUB, MARKETING_PAGES, pagePath } from "../src/lib/marketing/pages";
 
 // A signed-out visitor, like a crawler.
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -59,6 +60,39 @@ test("a feature page shows its screenshot, and signed-out visitors can fetch the
   const res = await page.request.get(src, { maxRedirects: 0 });
   expect(res.status()).toBe(200);
   expect(res.headers()["content-type"]).toContain("image/webp");
+});
+
+// Every marketing page and the /features hub: public, one h1, a canonical link, the expected JSON-LD, a fetchable screenshot.
+for (const p of [{ path: FEATURES_HUB.path, shot: null as string | null, types: ["BreadcrumbList", "ItemList"] }, ...MARKETING_PAGES.map((m) => ({ path: pagePath(m), shot: m.screenshot.src as string | null, types: ["BreadcrumbList", "FAQPage"] }))]) {
+  test(`${p.path} is public with one h1, a canonical link, JSON-LD and a screenshot`, async ({ page }) => {
+    const res = await page.goto(p.path);
+    expect(res!.status()).toBe(200);
+    expect(res!.request().redirectedFrom()).toBeNull();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${p.path}$`));
+    const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!);
+    expect(ld["@graph"].map((n: { "@type": string }) => n["@type"])).toEqual(p.types);
+    if (p.shot) {
+      const img = await page.request.get(p.shot, { maxRedirects: 0 });
+      expect(img.status()).toBe(200);
+      expect(img.headers()["content-type"]).toContain("image/webp");
+    }
+  });
+}
+
+test("a sign-in button on a public page notes where the visitor came from", async ({ page }) => {
+  await page.goto("/features/memory");
+  await page.waitForLoadState("networkidle");
+  await page.getByRole("link", { name: "Sign in to Orrery" }).first().click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(await page.evaluate(() => sessionStorage.getItem("orrery:signup-from"))).toBe("/features/memory");
+});
+
+test("the landing page shows six feature cards and links to /features", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("heading", { name: "Learn what Orrery can do" }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("link", { name: "All features" })).toHaveAttribute("href", "/features");
+  await expect(page.locator("#learn-more + ul > li")).toHaveCount(6);
 });
 
 test("marketing pages arrive as static HTML with no skeleton", async ({ request }) => {

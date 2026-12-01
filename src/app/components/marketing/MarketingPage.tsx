@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import OrreryMark from "@/app/components/OrreryMark";
-import { MARKETING_PAGES, pagePath, type MarketingPage as Page } from "@/lib/marketing/pages";
+import SignInLink from "@/app/components/marketing/SignInLink";
+import { FEATURES_HUB, MARKETING_PAGES, pagePath, type MarketingPage as Page } from "@/lib/marketing/pages";
 import { SITE_NAME, siteUrl } from "@/lib/site";
 
 const cta =
@@ -17,12 +18,14 @@ function Shell({ children }: { children: React.ReactNode }) {
           <OrreryMark decorative />
           {SITE_NAME}
         </Link>
-        <Link
-          href="/login"
-          className="focus-ring glass rounded-full px-4 py-1.5 text-sm text-[var(--foreground)]/80 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
-        >
-          Sign in
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link href={FEATURES_HUB.path} className="focus-ring rounded px-2 py-1 text-sm text-[var(--foreground)]/70 hover:text-[var(--foreground)]">
+            Features
+          </Link>
+          <SignInLink className="focus-ring glass rounded-full px-4 py-1.5 text-sm text-[var(--foreground)]/80 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]">
+            Sign in
+          </SignInLink>
+        </div>
       </header>
       {children}
       <footer className="mx-auto w-full max-w-5xl px-4 pb-10 pt-6 text-sm text-[var(--foreground)]/60">
@@ -31,6 +34,11 @@ function Shell({ children }: { children: React.ReactNode }) {
             <li>
               <Link href="/" className={link}>
                 {SITE_NAME} home
+              </Link>
+            </li>
+            <li>
+              <Link href={FEATURES_HUB.path} className={link}>
+                {FEATURES_HUB.label}
               </Link>
             </li>
             {MARKETING_PAGES.map((p) => (
@@ -94,9 +102,7 @@ export default function MarketingPageView({ page }: { page: Page }) {
         <h1 className="mt-6 text-3xl font-bold tracking-tight md:text-5xl">{page.h1}</h1>
         <p className="mt-5 text-base text-[var(--foreground)]/70 md:text-lg">{page.intro}</p>
         <div className="mt-8">
-          <Link href="/login" className={cta}>
-            Sign in to {SITE_NAME}
-          </Link>
+          <SignInLink className={cta}>Sign in to {SITE_NAME}</SignInLink>
         </div>
 
         {/* Already a sized WebP, so it is served as is (unoptimized): no /_next/image round trip for a signed-out visitor. Lazy by default. */}
@@ -156,11 +162,79 @@ export default function MarketingPageView({ page }: { page: Page }) {
         <section className="mt-14 text-center">
           <h2 className="text-2xl font-bold tracking-tight">Try it in {SITE_NAME}</h2>
           <div className="mt-5">
-            <Link href="/login" className={cta}>
-              Sign in to {SITE_NAME}
-            </Link>
+            <SignInLink className={cta}>Sign in to {SITE_NAME}</SignInLink>
           </div>
         </section>
+      </main>
+    </Shell>
+  );
+}
+
+/** The /features hub: every page in rank order, features first, then use cases. */
+export function FeaturesHubView() {
+  const base = siteUrl();
+  const abs = (p: string) => (base ? new URL(p, base).href : p);
+  const features = MARKETING_PAGES.filter((p) => p.section === "features");
+  const useCases = MARKETING_PAGES.filter((p) => p.section === "use-cases");
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: SITE_NAME, item: abs("/") },
+          { "@type": "ListItem", position: 2, name: FEATURES_HUB.label, item: abs(FEATURES_HUB.path) },
+        ],
+      },
+      {
+        "@type": "ItemList",
+        itemListElement: MARKETING_PAGES.map((p, i) => ({ "@type": "ListItem", position: i + 1, name: p.h1, url: abs(pagePath(p)) })),
+      },
+    ],
+  };
+  const block = (id: string, heading: string, pages: Page[]) => (
+    <section className="mt-12" aria-labelledby={id}>
+      <h2 id={id} className="text-2xl font-bold tracking-tight">
+        {heading}
+      </h2>
+      <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+        {pages.map((p) => (
+          <li key={p.slug}>
+            <Link
+              href={pagePath(p)}
+              className="focus-ring glass-card block h-full rounded-[var(--glass-radius-xl)] p-5 transition hover:bg-[var(--glass-bg-hover)]"
+            >
+              <span className="font-semibold">{p.h1}</span>
+              <span className="mt-2 block text-sm text-[var(--foreground)]/70">{p.blurb}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+
+  return (
+    <Shell>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld(jsonLd) }} />
+      <main className="mx-auto w-full max-w-3xl px-4 pb-20">
+        <nav aria-label="Breadcrumb" className="pt-6 text-sm text-[var(--foreground)]/60">
+          <ol className="flex flex-wrap items-center gap-2">
+            <li>
+              <Link href="/" className={link}>
+                {SITE_NAME}
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page">{FEATURES_HUB.label}</li>
+          </ol>
+        </nav>
+        <h1 className="mt-6 text-3xl font-bold tracking-tight md:text-5xl">{FEATURES_HUB.h1}</h1>
+        <p className="mt-5 text-base text-[var(--foreground)]/70 md:text-lg">{FEATURES_HUB.intro}</p>
+        <div className="mt-8">
+          <SignInLink className={cta}>Sign in to {SITE_NAME}</SignInLink>
+        </div>
+        {block("features", "Features", features)}
+        {block("use-cases", "Use cases", useCases)}
       </main>
     </Shell>
   );

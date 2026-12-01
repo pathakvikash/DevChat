@@ -1,7 +1,11 @@
 import Link from "next/link";
 import HomeClient from "@/app/components/home/HomeClient";
-import { MARKETING_PAGES, pagePath } from "@/lib/marketing/pages";
+import SignInLink from "@/app/components/marketing/SignInLink";
+import { FEATURES_HUB, MARKETING_PAGES, pagePath } from "@/lib/marketing/pages";
 import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
+
+/** The landing shows the top of the ranking (MARKETING_PAGES order); the rest are on /features. */
+const LANDING_CARDS = 6;
 
 const cta =
   "focus-ring glass-button-primary inline-flex items-center justify-center rounded-[var(--glass-radius-md)] px-6 py-3 text-sm font-medium text-white transition";
@@ -27,18 +31,15 @@ export default function Landing() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       <HomeClient signedOut>
-        <Link
-          href="/login"
-          className="focus-ring glass absolute right-4 top-4 z-10 rounded-full px-4 py-1.5 text-sm text-[var(--foreground)]/80 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
-        >
+        <SignInLink className="focus-ring glass absolute right-4 top-4 z-10 rounded-full px-4 py-1.5 text-sm text-[var(--foreground)]/80 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]">
           Sign in
-        </Link>
+        </SignInLink>
         <section aria-labelledby="learn-more" className="mx-auto w-full max-w-5xl px-4 pb-20">
           <h2 id="learn-more" className="text-center text-2xl font-bold tracking-tight md:text-3xl">
             Learn what {SITE_NAME} can do
           </h2>
           <ul className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {MARKETING_PAGES.map((p) => (
+            {MARKETING_PAGES.slice(0, LANDING_CARDS).map((p) => (
               <li key={p.slug}>
                 <Link
                   href={pagePath(p)}
@@ -50,15 +51,18 @@ export default function Landing() {
               </li>
             ))}
           </ul>
+          <p className="mt-6 text-center">
+            <Link href={FEATURES_HUB.path} className="focus-ring rounded underline underline-offset-4 hover:text-[var(--foreground)]">
+              All features
+            </Link>
+          </p>
         </section>
 
         <section className="mx-auto w-full max-w-3xl px-4 pb-24 text-center">
           <h2 className="text-2xl font-bold tracking-tight md:text-3xl">Ready to try it?</h2>
           <p className="mt-3 text-[var(--foreground)]/70">Sign in with your Google account and start your first chat.</p>
           <div className="mt-6">
-            <Link href="/login" className={cta}>
-              Sign in to {SITE_NAME}
-            </Link>
+            <SignInLink className={cta}>Sign in to {SITE_NAME}</SignInLink>
           </div>
         </section>
       </HomeClient>

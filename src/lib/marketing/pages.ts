@@ -21,10 +21,24 @@ export interface MarketingPage {
   faq: { q: string; a: string }[];
   /** Paths of 2-3 related pages. */
   related: string[];
+  /** The signed-in route(s) this page documents (e.g. "/kb"). Read by the guard in marketingPages.test.ts: a new top-level app route needs one. */
+  appPaths?: string[];
   /** A capture of the real app made by `npm run marketing:shots` (scripts/marketing-shots.spec.ts), saved in /public/marketing. */
   screenshot: { src: string; alt: string; width: number; height: number };
 }
 
+/** The /features hub (src/app/features/page.tsx): copy and metadata, kept here so the sitemap and tests can read it. */
+export const FEATURES_HUB = {
+  path: "/features",
+  title: "Orrery Features: AI Agents, Workflows, MCP, Memory | Orrery",
+  description:
+    "Everything Orrery does, in one list: agents, workflows, the browser side panel, local models, knowledge base, MCP tools, memory, voice, folders and more.",
+  h1: "Everything you can do in Orrery",
+  label: "All features",
+  intro: "Orrery is a multi-model AI chat workspace. Each page below explains one feature and how it works, most useful first.",
+};
+
+/** The array order IS the rank: most valuable first. It sets the order of the landing cards (top 6), the /features hub, the footer and the sitemap priority (0.9 down to 0.5). Add a page where it belongs, not at the end. */
 export const MARKETING_PAGES: readonly MarketingPage[] = [
   {
     section: "features",
@@ -145,188 +159,78 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
     ],
     related: ["/features/agents", "/features/apps", "/use-cases/research"],
+    appPaths: ["/workflows"],
     screenshot: { src: "/marketing/workflows.webp", alt: "The News digest workflow in Orrery: cards from Run manually through Search the news and Write the digest to Post to a chat, each marked Done", width: 1280, height: 800 },
   },
   {
     section: "features",
-    slug: "visuals",
-    title: "AI Chart Generator and Diagram Maker | Orrery",
+    slug: "browser",
+    title: "AI Chat in Your Browser Side Panel | Orrery",
     description:
-      "Turn data into charts, Mermaid diagrams and 3D STL views inside an Orrery chat. Visual explanations and artifacts open beside the conversation.",
-    h1: "Charts, diagrams and 3D views inside your chat",
-    label: "charts and diagrams",
-    blurb: "Get charts, Mermaid diagrams, 3D views and artifacts instead of a wall of text.",
+      "Open Orrery in Chrome's side panel to chat about the page you are on. It reads the active tab when needed and asks before it reads any other tab.",
+    h1: "AI chat in your browser's side panel",
+    label: "browser side panel",
+    blurb: "Chat next to any tab, with the page you are on in reach and a click to approve anything else.",
     intro:
-      "Orrery can answer with something you look at instead of something you read. Charts, diagrams, tables and previews appear in the conversation or open beside it.",
+      "Orrery has a small Chrome extension that opens Orrery in the browser's side panel. It is only a connector: your models, chats, history and settings stay in Orrery, so the chat beside a tab is the same chat you use everywhere else.",
     sections: [
       {
-        h2: "Charts from your data",
-        p: "A model can draw bar, line, area and pie charts, and candlestick charts for price data.",
+        h2: "Chat next to any tab",
+        p: "Click the Orrery toolbar icon, or press Ctrl+Shift+Y (Command+Shift+Y on a Mac), and Orrery opens beside the page.",
         bullets: [
-          "Run Python with pandas on a file you attach, then chart the result.",
-          "Large datasets are saved as a data artifact and charted from there, so rows are not retyped.",
-          "Tables render as real tables.",
+          "It is your own Orrery: the same models, history, Ask and Agent modes, memory and MCP tools.",
+          "If the panel asks you to sign in, use its Sign in button, which opens Orrery in a normal tab, then press Retry.",
+          "The gear in the panel points the extension at a different Orrery address.",
         ],
       },
       {
-        h2: "Mermaid diagrams",
-        p: "Ask for a flowchart, sequence or other diagram and it is drawn in the chat.",
-        bullets: ["Good for processes, architectures and timelines.", "Ask the model to change it and it redraws."],
-      },
-      {
-        h2: "3D STL viewer",
-        p: "A connected app can return an STL file, and Orrery shows it in an interactive 3D viewer.",
+        h2: "It reads the page you are on",
+        p: "When the AI needs the page during a chat, it reads the text of the tab you are looking at.",
         bullets: [
-          "Orbit and zoom the model in the chat.",
-          "If WebGL is not available, you get a download link instead.",
-          "Orrery displays models that apps give it. It does not generate 3D models itself.",
+          "Attach a screenshot of the visible part of the tab with the camera button in the message box.",
+          "Select text on a page and right-click for Ask Orrery, or for your own actions such as a prompt template for the selection.",
+          "Edit the right-click actions in Orrery's settings under Browser.",
         ],
       },
       {
-        h2: "Artifacts",
-        p: "Documents, code, pages and datasets the model writes open in a side panel.",
+        h2: "It asks before reading other tabs",
+        p: "Listing your open tabs, or reading any tab other than the one you are on, shows an Allow or Deny bar in the panel every time.",
         bullets: [
-          "HTML pages run in an isolated sandbox with no network access.",
-          "Artifacts are saved and the model can update them later.",
+          "The bar is drawn by the extension outside the chat page, so the page cannot skip or fake it.",
+          "A bar nobody answers expires and counts as a decline.",
+          "Whatever is read is sent to your model provider and saved in that chat's history.",
+        ],
+      },
+      {
+        h2: "How to install it",
+        p: "The extension is not in the Chrome Web Store. You load it yourself from the Orrery source.",
+        bullets: [
+          "Open chrome://extensions and turn on Developer mode.",
+          "Choose Load unpacked and pick the extension folder from the Orrery project.",
+          "Click the Orrery icon, or use the keyboard shortcut, to open the panel.",
         ],
       },
     ],
     faq: [
       {
-        q: "Can Orrery make a chart from my data?",
-        a: "Yes. Attach a file, let the model analyse it with Python, and it can draw bar, line, area or pie charts, or candlesticks for price data.",
+        q: "Is the extension in the Chrome Web Store?",
+        a: "No. Today you install it by turning on Developer mode at chrome://extensions and loading the extension folder from the Orrery source with Load unpacked.",
       },
       {
-        q: "Which diagrams does it draw?",
-        a: "Mermaid diagrams, such as flowcharts and sequence diagrams, rendered right in the conversation.",
+        q: "Does it read every page I visit?",
+        a: "No. It reads the tab you are on only when the AI needs it during a chat or when you use a right-click action. Other tabs need your Allow click each time.",
       },
       {
-        q: "Can it generate a 3D model?",
-        a: "Orrery itself does not. It shows STL files that a connected app returns, in an interactive viewer.",
+        q: "Which models does it use?",
+        a: "Whatever your Orrery uses. The extension has no models, chat or settings of its own.",
       },
       {
-        q: "Are generated HTML pages safe to open?",
-        a: "HTML artifacts run in an isolated sandbox with no network access, cookies or local storage.",
+        q: "Does it work in other browsers?",
+        a: "It is built for Chrome's side panel. Nothing here has been tested in other browsers.",
       },
     ],
-    related: ["/use-cases/study", "/features/apps", "/features/agents"],
-    screenshot: { src: "/marketing/visuals.webp", alt: "An Orrery chat that answers btc 1m candles with a candlestick chart of 60 one-minute BTC/USDT candles", width: 1280, height: 800 },
-  },
-  {
-    section: "use-cases",
-    slug: "study",
-    title: "AI Study Assistant With Diagrams and Notes | Orrery",
-    description:
-      "Use Orrery as an AI study assistant: explain a topic with diagrams and charts, keep notes from your chats, and upload documents to a knowledge base.",
-    h1: "An AI study assistant that explains with visuals",
-    label: "studying with AI",
-    blurb: "Explain a topic with diagrams, keep notes and search your own documents.",
-    intro:
-      "Learning sticks better when you can see it. Orrery can draw the idea, keep what you want to remember and answer from the documents you upload.",
-    sections: [
-      {
-        h2: "Explain a topic with visuals",
-        p: "Ask for a topic and get a diagram or chart alongside the words.",
-        bullets: [
-          "Ask for a flowchart of how a process works, such as the stages of a cell cycle or a request through a server.",
-          "Ask for a chart of numbers you are studying and have it explain the trend.",
-          "The Math Tutor skill is built in for working through problems step by step.",
-        ],
-      },
-      {
-        h2: "Notes next to your chats",
-        p: "Jot notes in a scratchpad beside each chat. The Notes page lists them all.",
-        bullets: ["Each conversation can have its own note.", "A search box on the Notes page filters them."],
-      },
-      {
-        h2: "A knowledge base of your own material",
-        p: "Upload documents and the chat can search them when you ask a question.",
-        bullets: [
-          "Create a knowledge base, upload files, and attach it in the chat's settings.",
-          "Searching uses embeddings from a local Ollama model, so Ollama must be running with the embedding model pulled.",
-        ],
-      },
-    ],
-    faq: [
-      {
-        q: "Can the AI explain a topic with a diagram?",
-        a: "Yes. Ask for a diagram and it draws a Mermaid diagram in the chat. Ask for a chart and it draws one from the numbers.",
-      },
-      {
-        q: "Can I keep notes?",
-        a: "Yes. Each conversation can have a note, and the Notes page lists them all with search.",
-      },
-      {
-        q: "Can it answer from my own documents?",
-        a: "Yes. Upload documents to a knowledge base and the chat can search them. This needs Ollama running locally for embeddings.",
-      },
-      {
-        q: "Does it replace a teacher?",
-        a: "No. Models can be wrong, so check important facts against your course material.",
-      },
-    ],
-    related: ["/features/visuals", "/use-cases/research", "/features/local-models"],
-    screenshot: { src: "/marketing/study.webp", alt: "An Orrery chat where a student asks how cells divide and gets a flowchart of the cell cycle: Grow, Copy DNA, Check, Split the DNA, Split the cell, and back to Grow", width: 1280, height: 800 },
-  },
-  {
-    section: "use-cases",
-    slug: "research",
-    title: "AI Research Assistant That Reads Links | Orrery",
-    description:
-      "An AI that reads a link and answers: Orrery searches the web, fetches the pages and cites the URLs it used, so you can check each claim yourself.",
-    h1: "An AI research assistant that reads links and cites sources",
-    label: "AI research",
-    blurb: "Search the web, read the pages and get answers with the URLs behind them.",
-    intro:
-      "Paste a link or ask a question. Orrery can search the web, read the pages it finds and answer with the links it relied on.",
-    sections: [
-      {
-        h2: "Read a link and answer",
-        p: "Give the model a URL and it fetches the page and works from the text.",
-        bullets: [
-          "The Fetch URL tool returns the readable text of a page, up to 8,000 characters.",
-          "Public GitHub repositories can be read the same way.",
-          "Each fetch shows as a tool card, so you can see what was read.",
-        ],
-      },
-      {
-        h2: "Web search",
-        p: "The model can search the web and then open the most promising results.",
-        bullets: [
-          "Search uses DuckDuckGo with no key, or Tavily if you add a key.",
-          "The Web Researcher skill searches first, reads one or two pages and cites URLs inline.",
-          "It is told to separate what a source says from its own summary.",
-        ],
-      },
-      {
-        h2: "Check the sources",
-        p: "Answers carry links so you can open the original and verify.",
-        bullets: [
-          "Fetching reads one page at a time and cuts long pages at 8,000 characters.",
-          "Pages that need a login or that build their content with scripts may come back empty.",
-        ],
-      },
-    ],
-    faq: [
-      {
-        q: "Can Orrery read a link I paste?",
-        a: "Yes. The Fetch URL tool reads the page's text, up to 8,000 characters, and the model answers from it.",
-      },
-      {
-        q: "Does it search the web?",
-        a: "Yes, through DuckDuckGo with no key, or Tavily with a key.",
-      },
-      {
-        q: "Does it show sources?",
-        a: "The Web Researcher skill cites the URLs it used inline, and tool cards show each search and fetch.",
-      },
-      {
-        q: "Can it read pages behind a login?",
-        a: "No. It fetches public pages, and some pages built with scripts may return little text.",
-      },
-    ],
-    related: ["/features/agents", "/use-cases/study", "/features/workflows"],
-    screenshot: { src: "/marketing/research.webp", alt: "An Orrery chat that read a web page with the fetch URL tool and answered with good-fit and bad-idea lists for SQLite, plus a source link", width: 1280, height: 800 },
+    related: ["/features/agents", "/features/memory", "/features/mcp"],
+    screenshot: { src: "/marketing/browser.webp", alt: "Orrery open in a browser side panel beside a web page, showing a chat where the assistant read the page and summarised it", width: 400, height: 800 },
   },
   {
     section: "features",
@@ -391,6 +295,200 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
   },
   {
     section: "features",
+    slug: "knowledge-base",
+    title: "Chat With Your Documents: Knowledge Base | Orrery",
+    description:
+      "Upload PDF, Word, text and Markdown files to an Orrery knowledge base, attach it to a chat and get answers that cite the passages they came from.",
+    h1: "Chat with your own documents using a knowledge base",
+    label: "knowledge base",
+    blurb: "Upload documents, attach them to a chat and get answers with citations.",
+    intro:
+      "A knowledge base is a set of your documents that a chat can search. Upload files once, attach the knowledge base to a conversation, and the model looks things up in it instead of guessing.",
+    sections: [
+      {
+        h2: "Upload your documents",
+        p: "Create a knowledge base on the Knowledge Base page, give it a name, and drop files into it.",
+        bullets: [
+          "PDF, Word (.docx), plain text and Markdown files, up to 20 MB each.",
+          "Several files can go up at once, and you can delete a document later.",
+          "Orrery splits each file into overlapping passages and indexes them.",
+        ],
+      },
+      {
+        h2: "Ask questions in a chat",
+        p: "Pick the knowledge base in the chat's Model Settings. The model then searches it when your question needs it.",
+        bullets: [
+          "Search is by meaning, so you do not need the exact words from the file.",
+          "Answers cite their sources as a file name and passage number.",
+          "The model needs tool support to call the search.",
+        ],
+      },
+      {
+        h2: "What it needs",
+        p: "Indexing uses an embedding model that runs on your own machine through Ollama.",
+        bullets: [
+          "Ollama must be running with an embedding model pulled. The default is nomic-embed-text.",
+          "If Orrery cannot reach it, the upload fails with a message instead of saving made-up vectors.",
+          "Documents indexed with a different embedding model need to be uploaded again.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Do I need Ollama to use a knowledge base?",
+        a: "Yes. Orrery makes the search index with an embedding model served by Ollama. Install Ollama and pull the embedding model first.",
+      },
+      {
+        q: "Which file types can I upload?",
+        a: "PDF, DOCX, plain text and Markdown, up to 20 MB per file. A file with no readable text is rejected.",
+      },
+      {
+        q: "Does my document go to the model provider?",
+        a: "Indexing happens through your own Ollama. The passages the model finds for a question become part of the chat, so they go to whichever model you are chatting with.",
+      },
+      {
+        q: "Can the answers show where they came from?",
+        a: "Yes. The model is asked to cite each passage it used by file name and passage number.",
+      },
+    ],
+    related: ["/features/local-models", "/use-cases/research", "/features/memory"],
+    appPaths: ["/kb"],
+    screenshot: { src: "/marketing/knowledge-base.webp", alt: "Orrery's Knowledge Base page with a knowledge base open, showing its upload area for PDF, TXT, MD and DOCX files and the documents already added", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "mcp",
+    title: "Connect MCP Servers to Your AI Chat | Orrery",
+    description:
+      "Add MCP servers to Orrery by URL, test the connection and see their tools. Agent mode can call them in chat and in workflows, with approval cards.",
+    h1: "Connect MCP servers to your AI chat",
+    label: "MCP tools",
+    blurb: "Add an MCP server by its address and let Agent mode use its tools.",
+    intro:
+      "MCP, the Model Context Protocol, is a standard way for an AI to use outside tools and data. In Orrery you add a server by its address in settings, and its tools become available to the model in Agent mode.",
+    sections: [
+      {
+        h2: "Add a server",
+        p: "Open Settings, then MCP. Give the server a name and its URL.",
+        bullets: [
+          "Orrery connects to servers over HTTP (Streamable HTTP).",
+          "Authentication can be none, an API key or OAuth2.",
+          "Test the connection and list the server's tools before you rely on it.",
+          "Turn a server on or off without deleting it. Each signed-in user manages their own servers.",
+        ],
+      },
+      {
+        h2: "Tools in chat",
+        p: "The tools of every enabled server are offered to the model in Agent mode.",
+        bullets: [
+          "Ask mode does not load MCP tools, because a server can do anything.",
+          "With Confirm each change on, an MCP call shows an Allow or Deny card first.",
+          "Once text from the web or another tool is in the chat, MCP calls ask before they run.",
+        ],
+      },
+      {
+        h2: "Tools in workflows",
+        p: "A workflow can call an MCP tool as one of its cards, so a job can pull data from, or send data to, a connected server.",
+        bullets: [
+          "Pick the server and tool in the card's settings.",
+          "Use the result in the cards that follow.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "What is MCP?",
+        a: "The Model Context Protocol is an open standard for connecting an AI to tools and data. An MCP server publishes a list of tools, and a client such as Orrery lets the model call them.",
+      },
+      {
+        q: "Can I add a local command-line MCP server?",
+        a: "Not directly. Orrery connects to servers by URL over HTTP. It does not start local stdio servers.",
+      },
+      {
+        q: "Why can't I use my MCP tools in Ask mode?",
+        a: "Ask mode is read-only and loads no MCP tools. Switch to Agent mode, and turn on Confirm each change if you want to approve every call.",
+      },
+      {
+        q: "Is this the same as connected apps?",
+        a: "They are related. Apps are services that publish an Orrery manifest on top of an MCP endpoint and are added by the owner. An MCP server added in your own settings is just its tools.",
+      },
+    ],
+    related: ["/features/agents", "/features/workflows", "/features/apps"],
+    appPaths: ["/settings/mcp"],
+    screenshot: { src: "/marketing/mcp.webp", alt: "Orrery's MCP Servers settings page listing a connected server with an Enabled badge, its authentication type and buttons to check the connection and view its tools", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "memory",
+    title: "AI Chat With Memory You Control | Orrery",
+    description:
+      "Orrery keeps lasting facts about you across chats: role, preferences, projects. See, edit, pin or delete every fact, or turn memory off per chat.",
+    h1: "AI chat that remembers you, with memory you control",
+    label: "memory",
+    blurb: "Keep lasting facts across chats, and see, edit or delete every one.",
+    intro:
+      "Orrery can keep a short list of facts about you, such as your role, how you like answers written and what you are working on, and use it in new chats. The list is a normal page you can read and change.",
+    sections: [
+      {
+        h2: "What it remembers",
+        p: "Only lasting facts, each saved as one short sentence with a category.",
+        bullets: [
+          "Ask it to remember something in Agent mode and the model can save it.",
+          "In the background, Orrery reviews a chat after every tenth message and adds or corrects facts.",
+          "One-off task details are not meant to be kept.",
+        ],
+      },
+      {
+        h2: "How new chats use it",
+        p: "At the start of a chat, the most relevant facts are given to the model, up to 40 of them.",
+        bullets: [
+          "Pinned facts are always included.",
+          "Facts you use more, and use recently, rank higher.",
+          "Facts unused for two weeks lose confidence, and weak, stale ones are removed. Pinned facts never are.",
+        ],
+      },
+      {
+        h2: "Your memory page",
+        p: "The Memory page lists everything Orrery has kept.",
+        bullets: [
+          "Search, add a fact by hand, edit it, pin it or forget it.",
+          "See the total, the average confidence and the categories.",
+          "Export all facts as JSON, or import some.",
+        ],
+      },
+      {
+        h2: "Turn it off when you want",
+        p: "Memory is off in a temporary chat, and you can switch it off for any single chat.",
+        bullets: [
+          "Nothing from such a chat is saved, and no memory is added to its prompt.",
+          "A chat that read files from a working folder is never used to build memory.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Can I see and delete what Orrery remembers?",
+        a: "Yes. The Memory page lists every fact. You can edit, pin or forget any of them, or export them all.",
+      },
+      {
+        q: "Can I stop it remembering a conversation?",
+        a: "Yes. Use a temporary chat, or turn memory off for that chat. Nothing from it is saved.",
+      },
+      {
+        q: "Does memory work with every model?",
+        a: "The facts are added to the prompt, whichever model you use. The background review runs on the model you chose for the chat.",
+      },
+      {
+        q: "Is memory the same as notes?",
+        a: "No. Memory is facts the AI uses across chats. Notes are your own text for one chat, and the AI does not read them.",
+      },
+    ],
+    related: ["/features/notes", "/features/agents", "/features/browser"],
+    appPaths: ["/memory"],
+    screenshot: { src: "/marketing/memory.webp", alt: "Orrery's User Memory page with a list of saved facts such as a role and a writing preference, each with a category and pin, edit and forget buttons", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
     slug: "apps",
     title: "Connect Apps to AI Chat: MCP Client | Orrery",
     description:
@@ -448,7 +546,510 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
     ],
     related: ["/features/visuals", "/features/agents", "/features/workflows"],
+    appPaths: ["/settings/apps"],
     screenshot: { src: "/marketing/apps.webp", alt: "An Orrery chat where the answer to a question about the current BTC price comes from the connected Trade MVP app's get_ticker tool, with Print Pro 3D and Trade MVP listed under Apps in the sidebar", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "voice",
+    title: "Voice Chat With AI: Dictation and Talk Mode | Orrery",
+    description:
+      "Dictate messages with the mic button, or open Talk mode for a spoken conversation with Orrery. Replies are read aloud, and you can interrupt at any time.",
+    h1: "Talk to your AI chat: voice dictation and Talk mode",
+    label: "voice chat",
+    blurb: "Dictate a message, or have a spoken back-and-forth in Talk mode.",
+    intro:
+      "Orrery has two ways to use your voice. Dictation types what you say into the message box. Talk mode listens, sends what you said and reads the reply back to you.",
+    sections: [
+      {
+        h2: "Dictate a message",
+        p: "Press the microphone button in the message box and speak. The words appear in the box for you to edit and send.",
+        bullets: [
+          "Press and hold the button to talk, and release to stop.",
+          "Speech is recognised in the language of your browser.",
+          "The button only appears in browsers that support speech recognition.",
+        ],
+      },
+      {
+        h2: "Talk mode",
+        p: "The sound-wave button next to the microphone opens a voice conversation panel.",
+        bullets: [
+          "It listens for one phrase, sends it, and reads the reply aloud.",
+          "Press Space or Interrupt to cut the reply short, Pause mic to stop listening, and Esc to close.",
+          "Pick a voice and a speaking speed in the panel.",
+        ],
+      },
+      {
+        h2: "What is read aloud",
+        p: "Talk mode reads what is worth hearing and points you to the screen for the rest.",
+        bullets: [
+          "Code, diagrams and tables are not read. It says they are shown on screen.",
+          "A long reply is read for about the first 1,200 characters, then the rest stays on screen.",
+          "Plans to approve and questions waiting for you are left on screen too.",
+        ],
+      },
+      {
+        h2: "Voices and privacy",
+        p: "By default Orrery uses the voices built into your browser.",
+        bullets: [
+          "If you have added an OpenAI or Google key, their voices appear in the voice list.",
+          "Your browser's speech service turns your voice into text, and Orrery stores only the text.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Does Orrery store my voice recordings?",
+        a: "No. Your browser's speech service turns your voice into text, and Orrery stores only the text of the conversation.",
+      },
+      {
+        q: "Why don't I see the microphone button?",
+        a: "It is hidden in browsers that do not support speech recognition.",
+      },
+      {
+        q: "Can I interrupt the reply?",
+        a: "Yes. Press Space, or the Interrupt button, and the reading stops so you can speak.",
+      },
+      {
+        q: "Does Talk mode work in side chats?",
+        a: "No. Talk mode is offered in main chats, not in side chats or helper transcripts.",
+      },
+    ],
+    related: ["/features/agents", "/features/browser", "/features/local-models"],
+    screenshot: { src: "/marketing/voice.webp", alt: "Orrery with the voice conversation panel open above the message box, showing a Listening status, Pause mic and Interrupt buttons, a speech speed slider and a Close button", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "folders",
+    title: "AI Chat With Access to a Local Folder | Orrery",
+    description:
+      "Pick a working folder and an Orrery chat can list, search and read its files. With Claude Code, Codex or OpenCode, Agent mode can also edit them.",
+    h1: "Let an AI chat work inside a folder on your computer",
+    label: "working folders",
+    blurb: "Point a chat at a project folder so it can read, search and, in Agent mode, edit files.",
+    intro:
+      "A working folder gives a chat a place to look at your files. Choose a folder next to the message box, and the model can read what is in it. It is meant for running Orrery on your own machine.",
+    sections: [
+      {
+        h2: "Pick a folder",
+        p: "Use the Working folder menu in the message box and choose Choose folder.",
+        bullets: [
+          "Browse to a folder, or paste a path. A whole-disk path is refused.",
+          "Type @ in a message to list the folder's files and attach one.",
+          "Folders live on the computer that runs Orrery. On a shared or hosted Orrery the feature is only offered to the server's owner.",
+        ],
+      },
+      {
+        h2: "What the model can do",
+        p: "That depends on the kind of model.",
+        bullets: [
+          "Models through an API get read-only tools to list files, read a text file and search the folder.",
+          "Claude Code, Codex and OpenCode models read and search in Chat mode, and can create and edit files in Agent mode.",
+          "Shell commands are never allowed.",
+          "Hidden files, .env files and keys are never shown or read.",
+        ],
+      },
+      {
+        h2: "Built-in safety",
+        p: "Text from your files must not leak out by accident.",
+        bullets: [
+          "Once a chat has read file text, any tool that can send data out, such as an MCP tool, asks before every call.",
+          "A chat that read files from a folder is never used to build memory.",
+          "Tool calls are shown in the message.",
+        ],
+      },
+      {
+        h2: "In workflows",
+        p: "The Explain a project folder workflow template reads a folder and writes an explanation. It is for local installs only.",
+        bullets: ["It uses the same folder rules as chat."],
+      },
+    ],
+    faq: [
+      {
+        q: "Can the AI run commands in my folder?",
+        a: "No. Shell commands are never allowed. API models only get read tools, and the CLI models can read and, in Agent mode, edit files.",
+      },
+      {
+        q: "Can it read my .env file or keys?",
+        a: "No. Hidden files and files that look like secrets, such as .env files and private keys, are never listed or read.",
+      },
+      {
+        q: "Can I use it on a hosted Orrery?",
+        a: "Folders are on the machine that runs Orrery. On a shared or hosted server, only the server's owner can use them.",
+      },
+      {
+        q: "How big a file can it read?",
+        a: "The read tool reads text files up to 1 MB, up to 2,000 lines at a time. For larger files it searches instead.",
+      },
+    ],
+    related: ["/features/agents", "/features/workflows", "/features/local-models"],
+    screenshot: { src: "/marketing/folders.webp", alt: "An Orrery chat with a working folder chosen in the message box, where the assistant listed the folder's files and read one, shown as listFiles and readFile tool lines above its answer", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "visuals",
+    title: "AI Chart Generator and Diagram Maker | Orrery",
+    description:
+      "Turn data into charts, Mermaid diagrams and 3D STL views inside an Orrery chat. Visual explanations and artifacts open beside the conversation.",
+    h1: "Charts, diagrams and 3D views inside your chat",
+    label: "charts and diagrams",
+    blurb: "Get charts, Mermaid diagrams, 3D views and artifacts instead of a wall of text.",
+    intro:
+      "Orrery can answer with something you look at instead of something you read. Charts, diagrams, tables and previews appear in the conversation or open beside it.",
+    sections: [
+      {
+        h2: "Charts from your data",
+        p: "A model can draw bar, line, area and pie charts, and candlestick charts for price data.",
+        bullets: [
+          "Run Python with pandas on a file you attach, then chart the result.",
+          "Large datasets are saved as a data artifact and charted from there, so rows are not retyped.",
+          "Tables render as real tables.",
+        ],
+      },
+      {
+        h2: "Mermaid diagrams",
+        p: "Ask for a flowchart, sequence or other diagram and it is drawn in the chat.",
+        bullets: ["Good for processes, architectures and timelines.", "Ask the model to change it and it redraws."],
+      },
+      {
+        h2: "3D STL viewer",
+        p: "A connected app can return an STL file, and Orrery shows it in an interactive 3D viewer.",
+        bullets: [
+          "Orbit and zoom the model in the chat.",
+          "If WebGL is not available, you get a download link instead.",
+          "Orrery displays models that apps give it. It does not generate 3D models itself.",
+        ],
+      },
+      {
+        h2: "Artifacts",
+        p: "Documents, code, pages and datasets the model writes open in a side panel.",
+        bullets: [
+          "HTML pages run in an isolated sandbox with no network access.",
+          "Artifacts are saved and the model can update them later.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Can Orrery make a chart from my data?",
+        a: "Yes. Attach a file, let the model analyse it with Python, and it can draw bar, line, area or pie charts, or candlesticks for price data.",
+      },
+      {
+        q: "Which diagrams does it draw?",
+        a: "Mermaid diagrams, such as flowcharts and sequence diagrams, rendered right in the conversation.",
+      },
+      {
+        q: "Can it generate a 3D model?",
+        a: "Orrery itself does not. It shows STL files that a connected app returns, in an interactive viewer.",
+      },
+      {
+        q: "Are generated HTML pages safe to open?",
+        a: "HTML artifacts run in an isolated sandbox with no network access, cookies or local storage.",
+      },
+    ],
+    related: ["/use-cases/study", "/features/apps", "/features/agents"],
+    appPaths: ["/artifacts"],
+    screenshot: { src: "/marketing/visuals.webp", alt: "An Orrery chat that answers btc 1m candles with a candlestick chart of 60 one-minute BTC/USDT candles", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "side-chats",
+    title: "AI Side Chat: Ask Without Derailing Your Chat | Orrery",
+    description:
+      "Open a side chat beside your main Orrery chat to ask a quick question, then send the answer back. Split view, fork a chat, or hand work to a helper.",
+    h1: "Ask a side question without cluttering your main chat",
+    label: "side chats and helpers",
+    blurb: "Open a second chat beside the first, split your screen, or hand part of a job to a helper.",
+    intro:
+      "Long chats get messy when you stop to ask something else. Orrery gives you a side chat that sits next to the main one, plus split view, forking and helpers for bigger jobs.",
+    sections: [
+      {
+        h2: "Side chat",
+        p: "Press Ctrl+\\ (Command+\\ on a Mac) or type /side to open a second chat docked beside the main one.",
+        bullets: [
+          "It can see the main chat: the summary and the newest messages that fit its model.",
+          "It has its own model picker, so you can try another model on the same context.",
+          "Send to main copies a good answer into the main chat's message box.",
+          "Nothing you ask there is added to the main chat, and no memory is saved from it.",
+        ],
+      },
+      {
+        h2: "Split view",
+        p: "Open two chats side by side from the sidebar, with Open in split view or by dragging a chat onto the chat area.",
+        bullets: [
+          "Each pane is a full chat with its own model, mode and message box.",
+          "How many panes fit depends on the window width.",
+        ],
+      },
+      {
+        h2: "Fork from here",
+        p: "Every message has a Fork from here action that starts a new chat from that point.",
+        bullets: ["Try another direction without losing the original."],
+      },
+      {
+        h2: "Helpers",
+        p: "In a chat with tools, the model can start a helper for one part of a job.",
+        bullets: [
+          "A card in the message shows the helper's steps as it works, with a button to open its transcript.",
+          "A helper stops at 15 steps or 5 minutes and returns a written report.",
+          "Side chats and helpers cannot start helpers of their own.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Does a side chat change my main chat?",
+        a: "No. It reads the main chat, but its messages stay in the side chat until you choose Send to main.",
+      },
+      {
+        q: "How do I open a side chat?",
+        a: "Press Ctrl+\\ or Command+\\, type /side, or use the Side chat entry in the Panel menu.",
+      },
+      {
+        q: "Can the side chat use a different model?",
+        a: "Yes. It has its own model picker, so you can ask the same question of another model with the same context.",
+      },
+      {
+        q: "Which models can use helpers?",
+        a: "Models that support tools. A model without tool support is not offered helpers.",
+      },
+    ],
+    related: ["/features/agents", "/features/memory", "/features/workflows"],
+    screenshot: { src: "/marketing/side-chats.webp", alt: "Orrery with a main chat on the left and a side chat docked on the right, where a reply has a Send to main button", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "tables",
+    title: "Save AI Workflow Results to a Table | Orrery",
+    description:
+      "Orrery workflows can save their results to a table. Search the rows, filter by status, change a status, export CSV or sync to Google Sheets.",
+    h1: "Save AI workflow results to tables you can filter and export",
+    label: "tables",
+    blurb: "Rows your workflows save, with a status you can change, CSV export and Google Sheets sync.",
+    intro:
+      "A table is where a workflow keeps what it found. Each run adds rows, and you work through them on the Tables page, instead of scrolling back through chats.",
+    sections: [
+      {
+        h2: "Tables come from workflows",
+        p: "A workflow's Save to table card creates a table and fills it. There is no separate step to set one up.",
+        bullets: [
+          "Tables are listed with their row count and when they last changed.",
+          "A table filled from private sources is marked Private, and workflows cannot send what is in it to the web.",
+        ],
+      },
+      {
+        h2: "Work through the rows",
+        p: "Open a table to see its rows in a grid.",
+        bullets: [
+          "Search rows, or filter by status.",
+          "Change a row's status, or tick several rows and set their status together.",
+          "Open a row to read all its fields, and delete the rows you do not want.",
+        ],
+      },
+      {
+        h2: "Take the data out",
+        p: "Two buttons on each table move the rows elsewhere.",
+        bullets: [
+          "Export CSV downloads the rows.",
+          "Sync to Google Sheets keeps a sheet in step, once you have connected Google.",
+        ],
+      },
+      {
+        h2: "Pick rows mid-run",
+        p: "A workflow can pause and ask you to choose rows.",
+        bullets: ["Tick up to the number of rows it allows, then continue the run, or continue with none."],
+      },
+    ],
+    faq: [
+      {
+        q: "How do I create a table?",
+        a: "By running a workflow that has a Save to table card. Tables are not created by hand.",
+      },
+      {
+        q: "Can I get my rows into a spreadsheet?",
+        a: "Yes. Export a CSV, or sync the table to a Google Sheet after connecting your Google account.",
+      },
+      {
+        q: "What are statuses?",
+        a: "Each row has a status that you can change by hand and filter the grid by, so you can see which rows you have dealt with.",
+      },
+      {
+        q: "What does Private mean on a table?",
+        a: "The table was filled from private sources, such as chats, MCP tools or a folder, so workflows cannot send its contents to the web.",
+      },
+    ],
+    related: ["/features/workflows", "/features/mcp", "/features/agents"],
+    appPaths: ["/tables"],
+    screenshot: { src: "/marketing/tables.webp", alt: "An Orrery table named Talks to watch open as a grid with a status menu on each row, a search box, a status filter and Sync to Google Sheets and Export CSV buttons", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "notes",
+    title: "Notes for Each AI Chat Conversation | Orrery",
+    description:
+      "Keep free-form notes next to any Orrery conversation, then find and search them all on one Notes page. Notes are yours: the AI does not read them.",
+    h1: "Keep notes next to every AI conversation",
+    label: "chat notes",
+    blurb: "A notes panel in every chat, and one page to search them all.",
+    intro:
+      "Sometimes you want to jot something down while you chat, without making it part of the conversation. Orrery gives every chat a notes panel and collects them all on a Notes page.",
+    sections: [
+      {
+        h2: "Notes in every chat",
+        p: "Open the Notes panel from the chat's Panel menu and type.",
+        bullets: [
+          "Notes are free-form text, saved automatically.",
+          "They belong to that conversation.",
+        ],
+      },
+      {
+        h2: "All your notes in one place",
+        p: "The Notes page lists the notes from all your chats.",
+        bullets: [
+          "Search by chat title or note text.",
+          "Each note links back to its chat.",
+          "Edit a note, or clear it, from the page.",
+        ],
+      },
+      {
+        h2: "Yours, not the model's",
+        p: "Notes are for you. Orrery does not add them to the model's prompt.",
+        bullets: ["For facts you want the AI to use across chats, use memory instead."],
+      },
+    ],
+    faq: [
+      {
+        q: "Does the AI read my notes?",
+        a: "No. Orrery does not add notes to the prompt. They are your own text.",
+      },
+      {
+        q: "How do I find an old note?",
+        a: "Open the Notes page and search by chat title or by words in the note.",
+      },
+      {
+        q: "What is the difference between notes and memory?",
+        a: "Memory is a list of facts the AI uses in every new chat. Notes are your text for one conversation, and the AI does not use them.",
+      },
+    ],
+    related: ["/features/memory", "/features/side-chats", "/features/agents"],
+    appPaths: ["/notes"],
+    screenshot: { src: "/marketing/notes.webp", alt: "Orrery's Chats Notes page with a search box and a list of notes, each linked to the chat it belongs to with edit and clear buttons", width: 1280, height: 800 },
+  },
+  {
+    section: "use-cases",
+    slug: "research",
+    title: "AI Research Assistant That Reads Links | Orrery",
+    description:
+      "An AI that reads a link and answers: Orrery searches the web, fetches the pages and cites the URLs it used, so you can check each claim yourself.",
+    h1: "An AI research assistant that reads links and cites sources",
+    label: "AI research",
+    blurb: "Search the web, read the pages and get answers with the URLs behind them.",
+    intro:
+      "Paste a link or ask a question. Orrery can search the web, read the pages it finds and answer with the links it relied on.",
+    sections: [
+      {
+        h2: "Read a link and answer",
+        p: "Give the model a URL and it fetches the page and works from the text.",
+        bullets: [
+          "The Fetch URL tool returns the readable text of a page, up to 8,000 characters.",
+          "Public GitHub repositories can be read the same way.",
+          "Each fetch shows as a tool card, so you can see what was read.",
+        ],
+      },
+      {
+        h2: "Web search",
+        p: "The model can search the web and then open the most promising results.",
+        bullets: [
+          "Search uses DuckDuckGo with no key, or Tavily if you add a key.",
+          "The Web Researcher skill searches first, reads one or two pages and cites URLs inline.",
+          "It is told to separate what a source says from its own summary.",
+        ],
+      },
+      {
+        h2: "Check the sources",
+        p: "Answers carry links so you can open the original and verify.",
+        bullets: [
+          "Fetching reads one page at a time and cuts long pages at 8,000 characters.",
+          "Pages that need a login or that build their content with scripts may come back empty.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Can Orrery read a link I paste?",
+        a: "Yes. The Fetch URL tool reads the page's text, up to 8,000 characters, and the model answers from it.",
+      },
+      {
+        q: "Does it search the web?",
+        a: "Yes, through DuckDuckGo with no key, or Tavily with a key.",
+      },
+      {
+        q: "Does it show sources?",
+        a: "The Web Researcher skill cites the URLs it used inline, and tool cards show each search and fetch.",
+      },
+      {
+        q: "Can it read pages behind a login?",
+        a: "No. It fetches public pages, and some pages built with scripts may return little text.",
+      },
+    ],
+    related: ["/features/agents", "/use-cases/study", "/features/workflows"],
+    screenshot: { src: "/marketing/research.webp", alt: "An Orrery chat that read a web page with the fetch URL tool and answered with good-fit and bad-idea lists for SQLite, plus a source link", width: 1280, height: 800 },
+  },
+  {
+    section: "use-cases",
+    slug: "study",
+    title: "AI Study Assistant With Diagrams and Notes | Orrery",
+    description:
+      "Use Orrery as an AI study assistant: explain a topic with diagrams and charts, keep notes from your chats, and upload documents to a knowledge base.",
+    h1: "An AI study assistant that explains with visuals",
+    label: "studying with AI",
+    blurb: "Explain a topic with diagrams, keep notes and search your own documents.",
+    intro:
+      "Learning sticks better when you can see it. Orrery can draw the idea, keep what you want to remember and answer from the documents you upload.",
+    sections: [
+      {
+        h2: "Explain a topic with visuals",
+        p: "Ask for a topic and get a diagram or chart alongside the words.",
+        bullets: [
+          "Ask for a flowchart of how a process works, such as the stages of a cell cycle or a request through a server.",
+          "Ask for a chart of numbers you are studying and have it explain the trend.",
+          "The Math Tutor skill is built in for working through problems step by step.",
+        ],
+      },
+      {
+        h2: "Notes next to your chats",
+        p: "Jot notes in a scratchpad beside each chat. The Notes page lists them all.",
+        bullets: ["Each conversation can have its own note.", "A search box on the Notes page filters them."],
+      },
+      {
+        h2: "A knowledge base of your own material",
+        p: "Upload documents and the chat can search them when you ask a question.",
+        bullets: [
+          "Create a knowledge base, upload files, and attach it in the chat's settings.",
+          "Searching uses embeddings from a local Ollama model, so Ollama must be running with the embedding model pulled.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Can the AI explain a topic with a diagram?",
+        a: "Yes. Ask for a diagram and it draws a Mermaid diagram in the chat. Ask for a chart and it draws one from the numbers.",
+      },
+      {
+        q: "Can I keep notes?",
+        a: "Yes. Each conversation can have a note, and the Notes page lists them all with search.",
+      },
+      {
+        q: "Can it answer from my own documents?",
+        a: "Yes. Upload documents to a knowledge base and the chat can search them. This needs Ollama running locally for embeddings.",
+      },
+      {
+        q: "Does it replace a teacher?",
+        a: "No. Models can be wrong, so check important facts against your course material.",
+      },
+    ],
+    related: ["/features/visuals", "/use-cases/research", "/features/local-models"],
+    screenshot: { src: "/marketing/study.webp", alt: "An Orrery chat where a student asks how cells divide and gets a flowchart of the cell cycle: Grow, Copy DNA, Check, Split the DNA, Split the cell, and back to Grow", width: 1280, height: 800 },
   },
 ];
 
