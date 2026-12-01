@@ -4,7 +4,7 @@ import GoogleConnection from "@/app/components/GoogleConnection";
 import BridgeSettings from "@/app/components/BridgeSettings";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import { Trash2, Save, RotateCcw, Loader2, Cable, Database, ExternalLink, Search, Terminal, Copy, Check, FolderPlus, AppWindow } from "lucide-react";
+import { Trash2, Save, RotateCcw, Loader2, Cable, Database, ExternalLink, Search, Terminal, Copy, Check, FolderPlus, AppWindow, Plus } from "lucide-react";
 import Link from "next/link";
 import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
 import {
@@ -22,6 +22,7 @@ import { fetchModelCatalog } from "@/app/hooks/useModelsApi";
 import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
 import { PROVIDERS, type ProviderDef } from "@/lib/providers";
 import type { ProviderStatus } from "@/lib/models";
+import { actionsFromSetting, DEFAULT_BROWSER_ACTIONS, MAX_BROWSER_ACTIONS, parseBrowserActions, type BrowserAction } from "@/lib/browserExtension";
 import { downloadBlob } from "@/lib/utils/download";
 import FolderBrowserDialog from "@/app/components/conversation/FolderBrowserDialog";
 import { useToast } from "@/app/components/Toast";
@@ -642,6 +643,21 @@ export default function SettingsPage() {
               <FoldersSection />
             </div>
 
+            {/* Browser side panel */}
+            <div className="glass-card rounded-[var(--glass-radius-xl)] p-6">
+              <h2 className="text-xl font-bold mb-1">Browser</h2>
+              <p className="text-sm text-zinc-400 mb-3">
+                The Orrery Chrome extension opens Orrery in the side panel next to any tab. Chat can read the page you are on, list your tabs and
+                attach a screenshot, and you can right-click selected text to ask Orrery about it. Your chats, models and settings all stay in Orrery.
+              </p>
+              <ol className="list-decimal pl-5 mb-4 space-y-1 text-sm text-zinc-300">
+                <li>Open <code className="font-mono">chrome://extensions</code> and turn on Developer mode.</li>
+                <li>Click Load unpacked and pick the <code className="font-mono">extension</code> folder of the Orrery repo.</li>
+                <li>Pin Orrery, then click it on any tab.</li>
+              </ol>
+              <BrowserActionsSection />
+            </div>
+
             {/* Local bridge */}
             <div className="glass-card rounded-[var(--glass-radius-xl)] p-6">
               <h2 className="text-xl font-bold mb-3">Local bridge</h2>
@@ -957,6 +973,121 @@ function FoldersSection() {
         Add folder
       </button>
       <FolderBrowserDialog isOpen={browsing} onClose={() => setBrowsing(false)} onPicked={() => void refetch()} />
+    </div>
+  );
+}
+
+function BrowserActionsSection() {
+  const { toast } = useToast();
+  const [actions, setActions] = useState<BrowserAction[] | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    apiFetchSettings()
+      .then((s) => setActions(actionsFromSetting(s.browserActions as string | null | undefined)))
+      .catch(() => setActions(DEFAULT_BROWSER_ACTIONS));
+  }, []);
+
+  if (!actions) return <p className="text-sm text-zinc-400">Loading…</p>;
+
+  const edit = (i: number, patch: Partial<BrowserAction>) => setActions(actions.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  // New actions get a fixed id (action-N); renaming one never changes it.
+  const add = () => {
+    let n = actions.length + 1;
+    while (actions.some((a) => a.id === `action-${n}`)) n++;
+    setActions([...actions, { id: `action-${n}`, title: "", prompt: "{text}" }]);
+  };
+
+  async function save() {
+    const clean = parseBrowserActions(actions);
+    if (!clean) {
+      toast("Each action needs a title (up to 40 characters) and a prompt that contains {text}.", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/settings/keys", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ browserActions: JSON.stringify(clean) }),
+      });
+      if (!res.ok) throw new Error();
+      setActions(clean);
+      toast("Selection actions saved", "success");
+    } catch {
+      toast("Couldn't save the selection actions", "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <h3 className="text-base font-semibold">Selection actions</h3>
+      <p className="text-sm text-zinc-400">
+        These show up when you right-click selected text on a page. Write <code className="font-mono">{"{text}"}</code> where the selected text should go.
+      </p>
+      <ul role="list" className="space-y-3">
+        {actions.map((a, i) => (
+          <li key={a.id} className="space-y-2 rounded-[var(--glass-radius-md)] border border-zinc-800 p-3">
+            <div className="flex items-center gap-2">
+              <input
+                value={a.title}
+                onChange={(e) => edit(i, { title: e.target.value })}
+                maxLength={40}
+                aria-label={`Title of action ${i + 1}`}
+                placeholder="Title"
+                className="focus-ring h-8 min-w-0 flex-1 rounded-[var(--glass-radius-md)] bg-transparent px-2 text-sm border border-zinc-700"
+              />
+              <button
+                type="button"
+                onClick={() => setActions(actions.filter((_, j) => j !== i))}
+                aria-label={`Remove ${a.title || `action ${i + 1}`}`}
+                title="Remove"
+                className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center glass-button rounded-[var(--glass-radius-md)] text-zinc-400"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+            <textarea
+              value={a.prompt}
+              onChange={(e) => edit(i, { prompt: e.target.value })}
+              maxLength={2000}
+              rows={3}
+              aria-label={`Prompt of ${a.title || `action ${i + 1}`}`}
+              className="focus-ring w-full rounded-[var(--glass-radius-md)] bg-transparent p-2 text-sm border border-zinc-700"
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={add}
+          disabled={actions.length >= MAX_BROWSER_ACTIONS}
+          className="focus-ring flex h-8 items-center gap-2 px-3 text-sm font-medium text-zinc-300 glass-button rounded-[var(--glass-radius-md)] disabled:opacity-50"
+        >
+          <Plus size={14} />
+          Add action
+        </button>
+        <button
+          type="button"
+          onClick={() => setActions(DEFAULT_BROWSER_ACTIONS)}
+          className="focus-ring flex h-8 items-center gap-2 px-3 text-sm font-medium text-zinc-300 glass-button rounded-[var(--glass-radius-md)]"
+        >
+          <RotateCcw size={14} />
+          Reset to defaults
+        </button>
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={saving}
+          className="focus-ring flex h-8 items-center gap-2 px-3 text-sm font-medium text-white glass-button-primary rounded-[var(--glass-radius-md)] disabled:opacity-50"
+        >
+          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+          Save actions
+        </button>
+      </div>
     </div>
   );
 }

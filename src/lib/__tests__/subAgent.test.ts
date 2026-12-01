@@ -363,6 +363,9 @@ describe("helperTools", () => {
       expect(Object.keys(helperTools(mk(web, "calculator", ...priv))).sort()).toEqual([web, "calculator"].sort());
     }
   });
+  it("a helper never gets the browser tools, which only the panel's client can answer", () => {
+    expect(Object.keys(helperTools(mk("calculator", "browserReadPage", "browserListTabs")))).toEqual(["calculator"]);
+  });
   it("without a web tool the private tools stay (approval cleared for the gated ones)", () => {
     expect(Object.keys(helperTools(mk("calculator", "readChat", "mcp_srv_go"))).sort()).toEqual(["calculator", "mcp_srv_go", "readChat"]);
   });

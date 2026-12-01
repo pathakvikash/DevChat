@@ -216,3 +216,12 @@ describe("askedByUntrustedGate", () => {
     expect(a("Edit", {})).toBe(false);
   });
 });
+
+describe("shouldAutoContinue for browser reads", () => {
+  const read = (id: number) => ({ type: "tool-browserReadPage", toolCallId: `r${id}`, state: "output-available", output: "page" });
+  it("continues after a read, and stops once the reply holds more than 8", () => {
+    expect(shouldAutoContinue([read(1)] as never)).toBe(true);
+    expect(shouldAutoContinue(Array.from({ length: 8 }, (_, i) => read(i)) as never)).toBe(true);
+    expect(shouldAutoContinue(Array.from({ length: 9 }, (_, i) => read(i)) as never)).toBe(false);
+  });
+});

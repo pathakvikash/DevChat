@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { isExtMode } from "@/lib/browserBridge";
 import { createConversation } from "@/app/hooks/useConversationsApi";
 
 function NewConversationInner() {
@@ -12,6 +13,7 @@ function NewConversationInner() {
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
+    isExtMode(); // remembers ?ext=1 before the redirect drops it
 
     async function createAndRedirect() {
       try {

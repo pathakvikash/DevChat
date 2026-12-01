@@ -28,6 +28,8 @@ const STRIPPED_TOOLS = new Set([
   "createTodo",
   "createTodos",
   "updateTodo",
+  "browserReadPage",
+  "browserListTabs",
 ]);
 
 /** Small progress events. `text delta` is a summary, throttled to one per 250 ms. */

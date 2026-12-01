@@ -2,6 +2,8 @@ export interface QuoteCard {
   id: string;
   text: string;
   instruction: string;
+  /** The quote is page text from the browser panel: its message carries the untrusted-text marker. */
+  webText?: boolean;
 }
 
 /** Drops blank lines and trailing space but keeps the first line's indentation (code). */

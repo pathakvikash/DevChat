@@ -272,6 +272,12 @@ export function shouldAutoContinue(parts: AnyPart[] | undefined): boolean {
     if (output === AGENT_DELIVERED) return true;
     return [...list, tail].filter((p) => p.type === "tool-sendToChat" && (p as ToolPart).output !== AGENT_DELIVERED).length === 1;
   }
+  // The page's answer from the browser panel goes back to the model, once every call of the step has one.
+  if (tail?.type === "tool-browserReadPage" || tail?.type === "tool-browserListTabs") {
+    // Capped like sendToChat: a page that keeps asking for another read can't loop.
+    if (list.filter((p) => p.type === "tool-browserReadPage" || p.type === "tool-browserListTabs").length + 1 > 8) return false;
+    return !list.some((p) => (p as ToolPart).state === "input-available") && ((tail as ToolPart).state === "output-available" || (tail as ToolPart).state === "result");
+  }
   if (tail?.type !== "tool-executeCode") return false;
   const { state } = tail as ToolPart;
   return state === "output-available" || state === "result";

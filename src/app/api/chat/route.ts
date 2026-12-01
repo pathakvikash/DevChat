@@ -20,7 +20,8 @@ import {
   type ToolSet,
   type ToolMode,
 } from "@/lib/chat/buildTools";
-import { storedTaint } from "@/lib/chat/untrustedGate";
+import { storedTaint, hasWebTextMarker } from "@/lib/chat/untrustedGate";
+import { parseBrowserTab } from "@/lib/browserExtension";
 import { askAfterExternalText, canStartSubAgents, messageAgentTool, runAgentTool, type SubAgentToolOptions } from "@/lib/chat/buildTools";
 import {
   agentMessageModelText,
@@ -104,6 +105,8 @@ export async function POST(req: Request) {
     mode: bodyMode,
     allowedTools: bodyAllowedTools,
     openPanes: bodyOpenPanes,
+    browserTools: bodyBrowserTools,
+    browserTab: bodyBrowserTab,
   } = await req.json();
   let messages = bodyMessages;
   // v6 UIMessages have parts, not content.
@@ -307,6 +310,9 @@ export async function POST(req: Request) {
           })
         : [];
     const userEmail = apps.length ? ((await prisma.user.findUnique({ where: { id: userId }, select: { email: true } }))?.email ?? "") : "";
+    // The side-panel connector is attached: the page reads the tab for the model (see browserReadPage in buildTools).
+    const browserTools = useTools && bodyBrowserTools === true;
+    const browserTab = browserTools ? parseBrowserTab(bodyBrowserTab) : null;
     const agentTargets = sendToChatTargets(openPanes, conversationId ?? "", useTools && !sendsOutGate);
     const { text: finalSystemPrompt, sections } = await buildSystemPrompt({
       useTools,
@@ -325,6 +331,7 @@ export async function POST(req: Request) {
       mode: toolMode,
       contextWindow: contextWindowFor(servedModel, modelConfig, contextLength),
       agentTargets,
+      browserTab: browserTools ? (browserTab ?? { title: "", url: "" }) : undefined,
       fileFolder,
       sendsOutGate,
       showFolder,
@@ -353,7 +360,7 @@ export async function POST(req: Request) {
 
     // External text in the STORED history (compression drops those results from the prompt, not their text from the summary).
     // A side chat carries its parent's transcript in its prompt, so the parent's outside text counts too.
-    const tainted = useTools && ((await storedTaint(conversationId)) || (!!parentId && (await storedTaint(parentId))));
+    const tainted = useTools && (hasWebTextMarker(messages) || (await storedTaint(conversationId)) || (!!parentId && (await storedTaint(parentId))));
     // A tool answered in this request keeps needing approval for it (see toolsWithAnsweredApproval).
     const answeredNow = new Set(toolsWithAnsweredApproval(sanitizedMessages));
     const aiTools: ToolSet = useTools
@@ -365,6 +372,7 @@ export async function POST(req: Request) {
           mode: toolMode,
           memoryDisabled,
           agentTargets,
+          browserTools,
           gateUntrusted: { tainted },
           allowedTools: Array.isArray(bodyAllowedTools)
             ? bodyAllowedTools.filter((t: unknown): t is string => typeof t === "string" && !answeredNow.has(t))

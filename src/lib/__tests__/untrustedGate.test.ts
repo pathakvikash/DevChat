@@ -13,7 +13,7 @@ vi.mock("@/lib/mcp/client", () => ({
 }));
 
 import { buildAgentMessagePart } from "@/lib/chat/agentMessages";
-import { storedTaint, hasExternalText } from "@/lib/chat/untrustedGate";
+import { storedTaint, hasExternalText, hasWebTextMarker } from "@/lib/chat/untrustedGate";
 import { askAfterExternalText, buildTools, messageAgentTool, resolveActiveToolIds, runAgentTool } from "@/lib/chat/buildTools";
 
 const user = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
@@ -151,5 +151,18 @@ describe("more external text and stored taint", () => {
       expect(await ask("executeCode", {}, tainted)).toBe(true);
       expect(await ask("executeCode", {}, [user("hi")])).toBe(false);
     }
+  });
+});
+
+describe("hasWebTextMarker", () => {
+  const marker = { type: "data-web-text", data: { webText: true } };
+  it("is true for a user message with the browser-selection marker", () => {
+    expect(hasWebTextMarker([{ role: "user", parts: [{ type: "text", text: "x" }, marker] }])).toBe(true);
+  });
+  it("is false without it, for other roles, or a malformed marker", () => {
+    expect(hasWebTextMarker([{ role: "user", parts: [{ type: "text", text: "x" }] }])).toBe(false);
+    expect(hasWebTextMarker([{ role: "assistant", parts: [marker] }])).toBe(false);
+    expect(hasWebTextMarker([{ role: "user", parts: [{ type: "data-web-text", data: { webText: "yes" } }] }])).toBe(false);
+    expect(hasWebTextMarker(undefined)).toBe(false);
   });
 });

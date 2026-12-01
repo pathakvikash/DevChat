@@ -3,9 +3,10 @@
 import type { ChatMode } from "@/app/components/conversation/types";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useToast } from "./Toast";
-import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText, MessageSquareText } from "lucide-react";
+import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText, MessageSquareText, Camera } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
+import { callBrowser, useBrowserBridge } from "@/lib/browserBridge";
 import QuoteCards from "./QuoteCards";
 import QueuedMessages, { type QueuedItem } from "./QueuedMessages";
 import DragOverlay from "./DragOverlay";
@@ -391,6 +392,23 @@ export default function ChatInput({
     },
     [setFiles],
   );
+
+  // In the Orrery browser panel: attach a picture of the visible tab, through the same path as any picked image.
+  const { connected: inBrowserPanel } = useBrowserBridge();
+  const [shooting, setShooting] = useState(false);
+  const takeScreenshot = useCallback(async () => {
+    setShooting(true);
+    try {
+      const { dataUrl } = await callBrowser<{ dataUrl: string }>("screenshot");
+      // Decoded in place: connect-src has no `data:`, so fetch(dataUrl) is blocked.
+      const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+      addFiles([new File([bytes], `screenshot-${Date.now()}.png`, { type: "image/png", lastModified: Date.now() })]);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't take a screenshot", "error");
+    } finally {
+      setShooting(false);
+    }
+  }, [addFiles, toast]);
 
   const handleFileSelect = useCallback(() => {
     fileInputRef.current?.click();
@@ -930,6 +948,19 @@ export default function ChatInput({
             className="hidden"
             accept="image/*,.pdf,.doc,.docx,.txt,.md"
           />
+
+          {inBrowserPanel && (
+            <button
+              type="button"
+              onClick={() => void takeScreenshot()}
+              disabled={isLoading || shooting}
+              aria-label="Attach a screenshot of the tab"
+              title="Attach a screenshot of the tab"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)] disabled:opacity-50 disabled:pointer-events-none"
+            >
+              {shooting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Camera size={14} aria-hidden />}
+            </button>
+          )}
 
             {onWorkingFolderChange && (
               <div className="min-w-0">

@@ -4,13 +4,14 @@ import { PROVIDERS } from "@/lib/providers";
 import { detectionAvailable } from "@/lib/providerDetect";
 import { requireUserId } from "@/lib/auth";
 import { ANSWER_STYLES } from "@/lib/answerStyle";
+import { parseBrowserActions } from "@/lib/browserExtension";
 import { canUseHostTools, hostToolsReason } from "@/lib/hostAccess";
 
 const PROVIDER_KEYS = PROVIDERS.flatMap((p) =>
   p.baseUrlSettingKey ? [p.settingKey, p.baseUrlSettingKey] : [p.settingKey],
 );
 
-const ALL_KEYS = [...PROVIDER_KEYS, "defaultModel", "searchProvider", "customInstructions", "answerStyle"];
+const ALL_KEYS = [...PROVIDER_KEYS, "defaultModel", "searchProvider", "customInstructions", "answerStyle", "browserActions"];
 
 function isSecret(name: string) {
   return name.endsWith("ApiKey");
@@ -42,6 +43,14 @@ export async function PUT(req: NextRequest) {
   const userId = await requireUserId();
   const body = await req.json();
   const updated: string[] = [];
+  if (typeof body.browserActions === "string") {
+    let clean: unknown = null;
+    try {
+      if (body.browserActions.length <= 40000) clean = parseBrowserActions(JSON.parse(body.browserActions));
+    } catch {}
+    if (!clean) return NextResponse.json({ error: "Invalid selection actions" }, { status: 400 });
+    body.browserActions = JSON.stringify(clean);
+  }
   for (const name of ALL_KEYS) {
     if (name === "answerStyle" && !(ANSWER_STYLES as readonly string[]).includes(body[name])) continue;
     if (typeof body[name] === "string") {

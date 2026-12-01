@@ -25,7 +25,7 @@ export interface ChatPaneState extends DataActions {
   setMentions: React.Dispatch<React.SetStateAction<string[]>>;
   mentionCuts: Record<string, { kept: number; total: number }>;
   quotes: QuoteCard[];
-  addQuote: (text: string, dictate?: boolean) => void;
+  addQuote: (text: string, dictate?: boolean, webText?: boolean) => void;
   askSide: (text: string) => Promise<void>;
   moveQuoteToSide: (id: string) => Promise<void>;
   dictateQuoteId: string | null;

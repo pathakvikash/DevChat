@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { PRIVATE_SEGMENTS } from "./src/lib/site";
+import { frameAncestors } from "./src/lib/browserExtension";
 
 const nextConfig: NextConfig = {
   // The sanity suite builds elsewhere so it can run beside `next dev` in this checkout.
@@ -13,7 +14,7 @@ const nextConfig: NextConfig = {
           {
             key: "Content-Security-Policy",
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com; connect-src 'self' https: https://cdn.jsdelivr.net http://127.0.0.1:47321; frame-src 'self'; frame-ancestors 'self';",
+              `default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://lh3.googleusercontent.com; connect-src 'self' https: https://cdn.jsdelivr.net http://127.0.0.1:47321; frame-src 'self'; frame-ancestors ${frameAncestors()};`,
           },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

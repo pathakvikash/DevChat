@@ -41,7 +41,7 @@ export function userSentUrl(messages: readonly Msg[] | undefined, url: unknown):
 /** Tools whose result carries text from outside: a page, search, MCP, app, helper or another chat. One list for the live
  *  check (below) and the stored-history check (`storedTaint`). */
 export const isExternalTextTool = (n: string): boolean =>
-  ["fetchUrl", "webSearch", "runAgent", "messageAgent", "readChat", "searchChats"].includes(n) || n.startsWith("mcp_") || isAppToolId(n);
+  ["fetchUrl", "webSearch", "runAgent", "messageAgent", "readChat", "searchChats", "browserReadPage", "browserListTabs"].includes(n) || n.startsWith("mcp_") || isAppToolId(n);
 
 /** A result with text from outside is in the conversation. */
 export function hasExternalText(messages: readonly Msg[] | undefined): boolean {
@@ -53,7 +53,20 @@ export function hasExternalText(messages: readonly Msg[] | undefined): boolean {
   );
 }
 
-const EXACT = ["fetchUrl", "webSearch", "runAgent", "messageAgent", "readChat", "searchChats"];
+/** A user message in this request carries the browser-selection marker (the stored check, `storedTaint`, only sees past messages). */
+export function hasWebTextMarker(messages: unknown): boolean {
+  return (
+    Array.isArray(messages) &&
+    messages.some(
+      (m) =>
+        m?.role === "user" &&
+        Array.isArray(m.parts) &&
+        m.parts.some((p: { type?: string; data?: { webText?: unknown } } | null) => p?.type === "data-web-text" && p?.data?.webText === true),
+    )
+  );
+}
+
+const EXACT = ["fetchUrl", "webSearch", "runAgent", "messageAgent", "readChat", "searchChats", "browserReadPage", "browserListTabs"];
 /** Substrings of a stored `parts` JSON that mean an external-text tool part (static `tool-<name>` or `dynamic-tool`). */
 const STORED_MARKERS = [
   ...EXACT.flatMap((n) => [`"type":"tool-${n}"`, `"toolName":"${n}"`]),

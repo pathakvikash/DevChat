@@ -11,6 +11,7 @@ import type { ChatMode } from "@/lib/chat/modes";
 import type { AgentPane } from "@/lib/chat/agentMessages";
 import { bridgeMetrics, buildSavePayload } from "@/lib/bridge/client";
 import { createSaveQueue, SaveHttpError } from "@/lib/bridge/saveQueue";
+import { callBrowser, getBrowserState } from "@/lib/browserBridge";
 import { isAutoModel } from "@/app/hooks/useConversationsApi";
 import { createRoutingTransport, type BridgeTurn } from "@/app/hooks/bridgeTransport";
 
@@ -142,7 +143,11 @@ export function useChatTransport(opts: ChatTransportOptions) {
       // eslint-disable-next-line react-hooks/refs -- read at send time
       new DefaultChatTransport({
         api: "/api/chat",
-        body: () => transportBodyRef.current,
+        // The panel's tab changes outside React, so it is read here when the request goes out.
+        body: () => {
+          const { connected, tab } = getBrowserState();
+          return connected ? { ...transportBodyRef.current, browserTools: true, browserTab: tab ? { title: tab.title, url: tab.url } : undefined } : transportBodyRef.current;
+        },
         prepareSendMessagesRequest: ({ body, id, messages, trigger, messageId }) => ({
           body: {
             ...body,
@@ -233,6 +238,15 @@ export function useChatTransport(opts: ChatTransportOptions) {
         const input = toolCall.input as { to: string; message: string };
         const output = await onSendToChatRef.current(input).catch((e: unknown) => `Not sent: ${e instanceof Error ? e.message : String(e)}`);
         chat.addToolResult({ tool: "sendToChat", toolCallId: toolCall.toolCallId, output });
+        return;
+      }
+      if (toolCall.toolName === "browserReadPage" || toolCall.toolName === "browserListTabs") {
+        const read = toolCall.toolName === "browserReadPage";
+        const input = toolCall.input as { tabId?: number };
+        const output = await callBrowser<unknown>(read ? "readPage" : "listTabs", read && typeof input?.tabId === "number" ? { tabId: input.tabId } : {})
+          .then((v) => (typeof v === "string" ? v : JSON.stringify(v)))
+          .catch((e: unknown) => `Error: ${e instanceof Error ? e.message : String(e)}`);
+        chat.addToolResult({ tool: toolCall.toolName, toolCallId: toolCall.toolCallId, output });
         return;
       }
       if (toolCall.toolName === "executeCode") await runExecuteCode(toolCall.toolCallId, toolCall.input);

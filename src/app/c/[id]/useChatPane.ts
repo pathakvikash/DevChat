@@ -28,6 +28,9 @@ import { buildMessagesFromConversation, lastExchange, type RawConversation } fro
 import { composeQuoteMessage, type QuoteCard } from "@/lib/utils/quoteReply";
 import { composeFileBlocks, cutFiles } from "@/lib/utils/fileMentions";
 import { budgetTokens } from "@/lib/chat/contextBudget";
+import { onBrowserAction, sendBrowserActions, useBrowserBridge, type BrowserActionEvent } from "@/lib/browserBridge";
+import { WEB_TEXT_PART, actionsFromSetting, fillAction } from "@/lib/browserExtension";
+import { fetchSettings } from "@/app/hooks/useSettingsApi";
 
 import { runCommandAction } from "./runCommandAction";
 import { useConversationData } from "./useConversationData";
@@ -879,9 +882,9 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
 
   /* ─── Quote cards ───────────────────────────────────────────────────────── */
 
-  function addQuote(text: string, dictate = false) {
+  function addQuote(text: string, dictate = false, webText = false) {
     const id = `quote-${quoteSeq.current++}`;
-    const card = { id, text, instruction: "" };
+    const card: QuoteCard = { id, text, instruction: "", ...(webText ? { webText } : {}) };
     // A side chat holds one quote: a new one replaces it.
     setQuotes((prev) => (isSide ? [card] : [...prev, card]));
     if (dictate) setDictateQuoteId(id);
@@ -934,7 +937,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
     const quote = quotes.find((q) => q.id === id);
     if (!quote || isLoading) return;
     try {
-      const sending = sendMessage({ parts: [{ type: "text" as const, text: composeQuoteMessage([quote], "") }] });
+      const sending = sendMessage({ parts: [{ type: "text" as const, text: composeQuoteMessage([quote], "") }, ...(quote.webText ? [WEB_TEXT_PART] : [])] });
       setQuotes((prev) => prev.filter((q) => q.id !== quote.id));
       await sending;
     } catch (err) {
@@ -943,6 +946,40 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
       setQuotes((prev) => (prev.some((q) => q.id === quote.id) ? prev : [...prev, quote]));
     }
   }
+
+  /* ─── Orrery browser panel: right-click actions on selected text ───────── */
+
+  const { connected: inBrowserPanel } = useBrowserBridge();
+  const browserActionRef = useRef<(e: BrowserActionEvent) => void>(() => {});
+  useEffect(() => {
+    browserActionRef.current = async (e) => {
+      // Read at the time, so an edit in Settings applies without a reload; also refreshes the connector's menu.
+      const settings = await fetchSettings().catch(() => null);
+      const actions = actionsFromSetting(settings?.browserActions as string | null | undefined);
+      if (settings) sendBrowserActions(actions);
+      // "ask" and an id Orrery no longer knows both quote the selection into the box.
+      const action = actions.find((a) => a.id === e.actionId);
+      if (!action) return addQuote(e.text, false, true);
+      const text = fillAction(action.prompt, e.text);
+      // A reply started while settings loaded: quote it (still marked as web text) rather than typing it as the user's words.
+      if (loadingRef.current) return addQuote(e.text, false, true);
+      sendMessage({ parts: [{ type: "text" as const, text }, WEB_TEXT_PART] }).catch((err) => {
+        console.error("[browserAction] sendMessage failed:", err);
+        toast("Failed to send message", "error");
+      });
+    };
+  });
+  useEffect(() => {
+    if (!inBrowserPanel || !focused || isSide || isSubagent || !convLoaded) return;
+    fetchSettings()
+      .then((s) => sendBrowserActions(actionsFromSetting(s.browserActions as string | null | undefined)))
+      .catch(() => {});
+  }, [inBrowserPanel, focused, isSide, isSubagent, convLoaded]);
+  // Not listening while a reply runs: the bridge holds the latest action and hands it over when the reply ends.
+  useEffect(() => {
+    if (!inBrowserPanel || !focused || isSide || isSubagent || !convLoaded || isLoading) return;
+    return onBrowserAction((e) => browserActionRef.current(e));
+  }, [inBrowserPanel, focused, isSide, isSubagent, convLoaded, isLoading]);
 
   /* ─── Submit ────────────────────────────────────────────────────────────── */
 
@@ -984,7 +1021,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
       );
       const text = [composeQuoteMessage(sent, input), fileBlocks].filter(Boolean).join("\n\n");
       const { parts, attachments } = await buildMessageParts(text, files, conversation?.model);
-      const sending = sendMessage({ parts }, { body: { attachments } });
+      const sending = sendMessage({ parts: sent.some((q) => q.webText) ? [...parts, WEB_TEXT_PART] : parts }, { body: { attachments } });
       // The message is in the transcript now, so clear the box at once; `sending` only settles when the
       // reply ends, and a cleared box also stops Enter-to-queue from queuing the same text again.
       setQuotes((prev) => prev.filter((q) => !sent.some((s) => s.id === q.id)));
