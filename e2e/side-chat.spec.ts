@@ -77,6 +77,35 @@ test("Send to main prefills the main message box and sends nothing", async ({ pa
   await expect(pane(page, main).locator("[data-message-id]")).toHaveCount(0);
 });
 
+test("after a reload, a sidebar click before the side chat loads still replaces the main chat", async ({ page, request }) => {
+  const a = await createChat(request, { title: "Alpha plan" });
+  const b = await createChat(request, { title: "Beta notes" });
+  await openChat(page, a);
+  await page.keyboard.press("ControlOrMeta+Backslash");
+  const side = await sideIdOf(request, a);
+  await expect(pane(page, side)).toBeVisible();
+
+  // Hold the side chat's own load so the click lands before its pane knows its parent.
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(new RegExp(`/api/conversations/${side}$`), async (route) => {
+    await held;
+    await route.continue();
+  });
+  // The split view's own lookup of a's side chats (not held) must answer before the click.
+  const lookup = page.waitForResponse((r) => r.url().includes(`/api/conversations/${a}/children`));
+  await page.reload();
+  await (await lookup).finished();
+  // Let the app parse the reply and commit the parent before clicking.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100))));
+  await expect(pane(page, side)).toBeVisible();
+  await expect(page.getByRole("link", { name: /Beta notes/ })).toBeVisible();
+
+  await page.getByRole("link", { name: /Beta notes/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/c/${b}$`));
+  release();
+});
+
 test("switching to another chat from the sidebar closes the old chat's side chat", async ({ page, request }) => {
   const a = await createChat(request, { title: "Alpha plan" });
   const b = await createChat(request, { title: "Beta notes" });
