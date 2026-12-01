@@ -167,20 +167,49 @@ test("a failed final save shows the error with Retry and a way on", async ({ pag
   }
 });
 
-test("the home page sends a browser it does not know to /start when the profile says so, and never when it does", async ({ page, request }) => {
+// Home gate: the hero is in the first paint for a browser marked onboarded, and hidden until /api/profile answers otherwise.
+const hero = (page: Page) => page.getByRole("textbox", { name: "Message" });
+async function slowProfile(page: Page, needsFirstRun: boolean) {
+  const bad: string[] = [];
+  await page.addInitScript(() => localStorage.removeItem("vas:onboarded")); // the saved login state may carry the flag
+  page.on("console", (m) => m.type() === "error" && /hydrat/i.test(m.text()) && bad.push(m.text()));
+  await page.route("**/api/profile", async (route) => {
+    await new Promise((r) => setTimeout(r, 2000));
+    await route.fulfill({ json: { profileName: null, useCases: null, needsFirstRun } }).catch(() => {});
+  });
+  return bad;
+}
+const flag = (page: Page) => page.evaluate(() => localStorage.getItem("vas:onboarded"));
+
+test("home: a browser marked onboarded shows the hero at once, without waiting for the profile", async ({ page }) => {
+  const bad = await slowProfile(page, false);
+  await page.addInitScript(() => localStorage.setItem("vas:onboarded", "1"));
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(hero(page)).toBeVisible({ timeout: 1500 });
+  await page.waitForTimeout(2300);
+  expect(bad).toEqual([]);
+});
+
+test("home: an unknown browser never shows the hero before the redirect to /start", async ({ page, request }) => {
   try {
     await request.delete(KEYS, { data: { onboardedAt: true } });
-    await page.route("**/api/profile", (route) => route.fulfill({ json: { profileName: null, useCases: null, needsFirstRun: true } }));
-    await page.goto("/");
+    const bad = await slowProfile(page, true);
+    await page.goto("/", { waitUntil: "commit" });
+    await page.waitForTimeout(1200);
+    expect(await hero(page).isVisible()).toBe(false);
     await expect(page).toHaveURL(/\/start$/);
-    // A browser already marked onboarded shows the home at once.
-    await page.addInitScript(() => localStorage.setItem("vas:onboarded", "1"));
-    await page.route("**/api/profile", (route) => route.fulfill({ json: { profileName: null, useCases: null, needsFirstRun: false } }));
-    await page.goto("/");
-    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
-    await expect(page).toHaveURL("/");
+    expect(bad).toEqual([]);
   } finally {
-    await page.unrouteAll();
     await restore(request);
   }
+});
+
+test("home: an unknown browser sees the hero after the profile answers and gets the flag", async ({ page }) => {
+  const bad = await slowProfile(page, false);
+  await page.goto("/", { waitUntil: "commit" });
+  await page.waitForTimeout(1200);
+  expect(await hero(page).isVisible()).toBe(false);
+  await expect(hero(page)).toBeVisible({ timeout: 5000 });
+  expect(await flag(page)).toBe("1");
+  expect(bad).toEqual([]);
 });

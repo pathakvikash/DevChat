@@ -36,8 +36,8 @@ The lists, validators and starter prompts live in `src/lib/firstRun.ts`.
 
 `/` stays static (no `auth()`, no queries). The signed-in home (`HomeClient`) reads `GET /api/profile` (`src/app/api/profile/route.ts`: `{ profileName, useCases, needsFirstRun }`, a light route that reads `onboardedAt` first and counts chats only when it is missing). `needsFirstRun` is true with no `onboardedAt` and no conversations; then the client does `router.replace("/start")`. Anyone with chats never sees it automatically.
 
-- `localStorage["vas:onboarded"] === "1"` (set when the profile says no setup is needed, and by Finish/Skip): the home renders at once and the check runs in the background.
-- Otherwise the home shows the app skeleton (`src/app/loading.tsx`) until the profile arrives, so the hero never flashes before a redirect. The server render is that skeleton.
+- The hero renders the same on the server and the client, so returning users (`localStorage["vas:onboarded"] === "1"`, set when the profile says no setup is needed and by Finish/Skip) get it in the first paint, as before this feature.
+- A browser without the flag: a tiny `beforeInteractive` script in `src/app/layout.tsx` (only acts on `/`) sets `data-first-run-check` on `<html>` before first paint, and `globals.css` hides the signed-in home (`[data-home-gate]`, never on the signed-out landing) while it is set. After `/api/profile` answers, the home either `router.replace("/start")` or sets the flag and removes the attribute (also removed if the request fails).
 - Signed-out visitors (`signedOut`) make no new request.
 - `useProfile()` shares one `/api/profile` fetch per page life; Personalization and `/start` call `forgetProfile()` after saving.
 

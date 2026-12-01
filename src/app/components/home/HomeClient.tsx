@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion, useScroll, useTransform } from "framer-motion";
 import {
@@ -13,9 +13,8 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { useFolders } from "@/app/hooks/useFolders";
-import { useProfile } from "@/app/hooks/useSettingsApi";
+import { fetchProfile, useProfile } from "@/app/hooks/useSettingsApi";
 import { HomeTour } from "@/app/components/home/HomeTour";
-import RootLoading from "@/app/loading";
 import { ONBOARDED_KEY } from "@/lib/firstRun";
 import { SmoothScroll, useScrollTo } from "@/app/components/home/SmoothScroll";
 
@@ -53,32 +52,26 @@ export default function HomeClient({ children, signedOut }: { children?: React.R
   return signedOut ? <HomeView showClaude signedOut>{children}</HomeView> : <SignedInHome>{children}</SignedInHome>;
 }
 
-const noSubscribe = () => () => {};
-function readKnown() {
-  try {
-    return localStorage.getItem(ONBOARDED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
+// A browser without the flag has not been checked for first run yet. The gate script in layout.tsx sets
+// data-first-run-check on <html> before the first paint and globals.css hides the signed-in home (data-home-gate);
+// the effect below reveals it once /api/profile answers. The hero renders the same on the server and the client,
+// so returning users get it in the first paint. The signed-out landing has no data-home-gate and is never hidden.
 function SignedInHome({ children }: { children?: React.ReactNode }) {
   const { hostTools, loaded, error } = useFolders();
   const router = useRouter();
-  const { name, starters, needsFirstRun, loaded: profileLoaded } = useProfile();
-  // Marked once this browser has seen the home: later loads render at once and the check runs in the background.
-  // The server render (and hydration) is the skeleton, so the hero never shows to a browser not yet known.
-  const known = useSyncExternalStore(noSubscribe, readKnown, () => false);
+  const { name, starters } = useProfile();
   useEffect(() => {
-    if (!profileLoaded) return;
-    if (needsFirstRun) router.replace("/start");
-    else
-      try {
-        localStorage.setItem(ONBOARDED_KEY, "1");
-      } catch {}
-  }, [profileLoaded, needsFirstRun, router]);
-  // Unknown browser: the app skeleton until the profile says home or /start, so the hero never flashes first.
-  if (!known && (!profileLoaded || needsFirstRun)) return <RootLoading />;
+    const reveal = () => document.documentElement.removeAttribute("data-first-run-check");
+    fetchProfile()
+      .then((p) => {
+        if (p.needsFirstRun) return router.replace("/start");
+        try {
+          localStorage.setItem(ONBOARDED_KEY, "1");
+        } catch {}
+        reveal();
+      })
+      .catch(reveal);
+  }, [router]);
   // hidden only once we know it is off
   return <HomeView showClaude={!loaded || !!error || hostTools} name={name} starters={starters}>{children}</HomeView>;
 }
@@ -126,7 +119,7 @@ function HomeView({ children, showClaude, signedOut, name, starters }: { childre
 
   return (
     <SmoothScroll>
-      <div className="relative overflow-x-clip bg-[var(--background)] text-[var(--foreground)]">
+      <div data-home-gate={signedOut ? undefined : ""} className="relative overflow-x-clip bg-[var(--background)] text-[var(--foreground)]">
         <section ref={heroRef} className="relative flex min-h-[100svh] flex-col">
           {/* Center Content */}
           <motion.div
