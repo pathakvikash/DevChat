@@ -156,7 +156,7 @@ export default function ProfileDialog({
   }
 
   return (
-    <CenteredDialog isOpen={isOpen} onClose={onClose} widthClass="max-w-6xl" paddingClass="p-0">
+    <CenteredDialog isOpen={isOpen} onClose={onClose} widthClass="max-w-6xl" paddingClass="p-0" label="Profile">
       <div className="flex flex-col md:flex-row h-[85vh]">
         {/* Mobile: horizontal scrollable tab bar */}
         <div className="md:hidden border-b border-[var(--glass-border)] overflow-x-auto shrink-0">

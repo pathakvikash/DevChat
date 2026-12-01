@@ -442,7 +442,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         h2: "How new chats use it",
-        p: "Each reply gets up to 40 facts, the ones you use most and most recently first.",
+        p: "Each reply gets up to 40 facts, the ones Orrery is most confident in and uses most and most recently first.",
         bullets: [
           "Pinned facts are always included.",
           "Facts rank by how confident Orrery is, how often they have been used and how recently, not by topic.",

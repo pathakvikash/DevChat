@@ -133,7 +133,7 @@ export function forgetProfile() {
 
 /** The profile (light route: no provider keys are decrypted). Shared by every caller until forgetProfile(). */
 export function fetchProfile(): Promise<Profile> {
-  cached ??= fetch("/api/profile")
+  cached ??= fetch("/api/profile", { signal: AbortSignal.timeout(8000) }) // a request that never settles must not leave the home hidden
     .then((res) => {
       if (!res.ok) throw new Error("Failed to fetch profile");
       return res.json();

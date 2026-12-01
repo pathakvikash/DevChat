@@ -232,3 +232,22 @@ test("the sign-up page noted by the sign-in link is saved once, then forgotten",
     await request.delete(KEYS, { data: { signupSource: true } });
   }
 });
+
+test("home: an unknown browser has the hero hidden from the first paint, while the client chunks are still loading", async ({ page, request }) => {
+  try {
+    await request.delete(KEYS, { data: { onboardedAt: true } });
+    const bad = await slowProfile(page, true); // also drops the saved login state's flag and collects hydration errors
+    await page.route(/\/_next\/static\/chunks\/.*\.js(\?.*)?$/, async (route) => { // scripts only, so the CSS arrives and the page can paint
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
+    await page.goto("/", { waitUntil: "commit" });
+    await page.waitForTimeout(700); // HTML is parsed and painted; no script chunk has run yet
+    expect(await page.locator("html").getAttribute("data-first-run-check")).toBe("");
+    expect(await hero(page).isVisible()).toBe(false);
+    await expect(page).toHaveURL(/\/start$/, { timeout: 15_000 });
+    expect(bad).toEqual([]);
+  } finally {
+    await restore(request);
+  }
+});

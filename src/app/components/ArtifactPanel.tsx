@@ -641,6 +641,7 @@ function MermaidRenderer({ content }: { content: string }) {
         <CenteredDialog
           isOpen={fullscreen}
           onClose={() => setFullscreen(false)}
+          label="Artifact"
           widthClass="max-w-[95vw]"
           paddingClass="p-4"
         >

@@ -18,61 +18,69 @@ export default function Scratchpad({
   conversationId,
 }: ScratchpadProps) {
   const [notes, setNotes] = useState("");
-  const [loaded, setLoaded] = useState(false);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null); // the note is editable only once it has loaded
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const loaded = loadedFor === conversationId;
+  const failed = failedFor === conversationId;
   const notesRef = useRef(notes);
-  notesRef.current = notes;
-  const closeSave = useRef<Promise<unknown>>(Promise.resolve()); // a reopen must read after the close-save landed
+  const savedRef = useRef(""); // what the server last got
+  const live = useRef({ id: conversationId, loaded });
+  useEffect(() => {
+    notesRef.current = notes;
+    live.current = { id: conversationId, loaded };
+  });
+
+  const patch = (id: string, note: string, keepalive = false) => {
+    savedRef.current = note;
+    return fetch(`/api/conversations/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note }),
+      keepalive,
+    }).catch(console.error);
+  };
 
   useEffect(() => {
-    if (!isOpen || loaded) return;
     let cancelled = false; // dev Strict Mode fires this twice; only the last load may apply
-    closeSave.current
-      .then(() => fetch(`/api/conversations/${conversationId}`))
-      .then((r) => r.json())
+    fetch(`/api/conversations/${conversationId}`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`Loading the note failed (${r.status})`);
+        return r.json();
+      })
       .then((conv) => {
         if (cancelled) return;
-        setNotes(conv.note ?? "");
-        setLoaded(true);
+        const note = conv.note ?? "";
+        savedRef.current = note;
+        setNotes(note);
+        setLoadedFor(conversationId);
       })
-      .catch(console.error);
+      .catch((e) => {
+        console.error(e);
+        if (!cancelled) setFailedFor(conversationId);
+      });
     return () => {
       cancelled = true;
     };
-  }, [isOpen, conversationId, loaded]);
+  }, [conversationId, attempt]);
 
   useEffect(() => {
-    if (!isOpen || !loaded) return;
-    const timer = setTimeout(() => {
-      fetch(`/api/conversations/${conversationId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note: notes }),
-      }).catch(console.error);
-    }, DEBOUNCE_MS);
+    if (!loaded || notes === savedRef.current) return;
+    const timer = setTimeout(() => patch(conversationId, notes), DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [notes, conversationId, isOpen, loaded]);
+  }, [notes, conversationId, loaded]);
 
-  useEffect(() => {
-    if (!isOpen && loaded) {
-      closeSave.current = fetch(`/api/conversations/${conversationId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ note: notesRef.current }),
-      }).catch(console.error);
-    }
-  }, [isOpen, conversationId, loaded]);
-
-  useEffect(() => {
-    if (isOpen) setLoaded(false);
-  }, [conversationId, isOpen]);
+  // Closing unmounts the panel: send what was typed in the last 500 ms before the timer is lost.
+  useEffect(
+    () => () => {
+      if (live.current.loaded && notesRef.current !== savedRef.current) patch(live.current.id, notesRef.current, true);
+    },
+    [],
+  );
 
   function handleClear() {
     setNotes("");
-    fetch(`/api/conversations/${conversationId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ note: "" }),
-    }).catch(console.error);
+    patch(conversationId, "");
   }
 
   return (
@@ -90,6 +98,12 @@ export default function Scratchpad({
         spellCheck={false}
         readOnly={!loaded}
       />
+      {failed && (
+        <p className="text-sm text-red-400">
+          Couldn&apos;t load the note.{" "}
+          <button className="underline" onClick={() => { setFailedFor(null); setAttempt((n) => n + 1); }}>Retry</button>
+        </p>
+      )}
       <button
         onClick={handleClear}
         className="flex items-center gap-2 px-3 py-2 text-sm text-zinc-400 hover:text-red-400 glass-button rounded-[var(--glass-radius-md)] transition"

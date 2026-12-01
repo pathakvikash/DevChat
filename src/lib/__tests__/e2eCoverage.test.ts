@@ -12,7 +12,8 @@ const EXEMPT: Record<string, string> = {
   "/welcome": 'signed-out "/" is rewritten here; seo.spec.ts checks it through "/", and the page has no path of its own to visit',
   "/claude": "reads the developer's own ~/.claude folder (host data), so a spec would depend on the machine; no test user data to assert on",
 };
-// Routes reached through a helper in e2e/helpers.ts instead of a literal path in the spec.
+// Routes reached through a helper from e2e/helpers.ts instead of a literal path in the spec. Only calls in spec files count;
+// helpers.ts itself is not scanned, or the paths inside it would satisfy every route it mentions.
 const HELPERS: Record<string, RegExp> = { "/c": /\bopenChat\(/ }; // openChat() does page.goto(`/c/${id}`)
 
 const root = path.resolve(__dirname, "../../..");
@@ -37,7 +38,6 @@ const specText = readdirSync(path.join(root, "e2e"))
   .filter((f) => f.endsWith(".spec.ts"))
   .map((f) => readFileSync(path.join(root, "e2e", f), "utf8"))
   .filter((t) => [...t.matchAll(/\btest\(\s*["'`]([^\n]*)/g)].some((m) => !m[1].includes("@live")))
-  .concat(readFileSync(path.join(root, "e2e/helpers.ts"), "utf8"))
   .join("\n");
 
 // goto("/seg"...), waitForURL(`/seg/...`), toHaveURL('/seg') and so on; "/c" must not match "/claude".

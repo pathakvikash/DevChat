@@ -1,4 +1,3 @@
-import Script from "next/script";
 import { ONBOARDED_KEY } from "@/lib/firstRun";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
@@ -48,10 +47,17 @@ export default function RootLayout({
       data-theme="dark"
       suppressHydrationWarning // first-run-gate below may add an attribute before hydration
     >
+      <head>
+        {/* First-run gate, run while the HTML is parsed (before the first paint; next/script's beforeInteractive waits for the
+            client chunks): on "/" in a browser not yet marked onboarded, the signed-in home (data-home-gate, see HomeClient
+            and globals.css) stays hidden until /api/profile answers. Inert elsewhere. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{location.pathname==="/"&&localStorage.getItem("${ONBOARDED_KEY}")!=="1"&&document.documentElement.setAttribute("data-first-run-check","")}catch(e){}`,
+          }}
+        />
+      </head>
       <body className="min-h-full flex flex-col">
-        {/* First-run gate, before the first paint: on "/" in a browser not yet marked onboarded, the signed-in home
-            (data-home-gate, see HomeClient and globals.css) stays hidden until /api/profile answers. Inert elsewhere. */}
-        <Script id="first-run-gate" strategy="beforeInteractive">{`try{location.pathname==="/"&&localStorage.getItem("${ONBOARDED_KEY}")!=="1"&&document.documentElement.setAttribute("data-first-run-check","")}catch(e){}`}</Script>
         <SessionProvider>
           <ThemeProvider>
             <ToastProvider>

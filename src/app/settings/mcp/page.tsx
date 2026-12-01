@@ -381,7 +381,7 @@ export default function McpSettingsPage() {
         </main>
 
       {/* Add/Edit Dialog */}
-      <CenteredDialog isOpen={showForm} onClose={() => setShowForm(false)} widthClass="max-w-lg">
+      <CenteredDialog isOpen={showForm} onClose={() => setShowForm(false)} widthClass="max-w-lg" label="Connect an MCP server">
         <div className="space-y-5">
           {activePreset?.needsAuth === "oauth" ? (
             <>
@@ -529,7 +529,7 @@ export default function McpSettingsPage() {
       </CenteredDialog>
 
       {/* Tools Dialog */}
-      <CenteredDialog isOpen={!!toolsDialog} onClose={() => setToolsDialog(null)} widthClass="max-w-lg">
+      <CenteredDialog isOpen={!!toolsDialog} onClose={() => setToolsDialog(null)} widthClass="max-w-lg" label="Server tools">
         {toolsDialog && (
           <div className="space-y-4">
             <h2 className="text-xl font-bold">Tools: {toolsDialog.server.name}</h2>

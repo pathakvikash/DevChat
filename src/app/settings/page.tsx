@@ -49,6 +49,7 @@ function defaultBaseUrls(): Record<string, string> {
 }
 
 export default function SettingsPage() {
+  const { toast } = useToast();
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [clearError, setClearError] = useState<string | null>(null);
@@ -178,6 +179,7 @@ export default function SettingsPage() {
       await apiSaveSettings(payload);
     } catch {
       setSaving(false); // nothing is marked saved
+      toast("Couldn't save settings. Try again.", "error");
       return;
     }
 

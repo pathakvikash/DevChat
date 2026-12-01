@@ -21,7 +21,7 @@ export default function ToolErrorDialog({
   const [enabling, setEnabling] = useState(false);
 
   return (
-    <CenteredDialog isOpen={isOpen} onClose={onClose}>
+    <CenteredDialog isOpen={isOpen} onClose={onClose} label="Model doesn't support tools">
       <div>
         <div className="flex items-start gap-3">
           <div className="shrink-0 w-10 h-10 rounded-full bg-amber-900/30 border border-amber-700 flex items-center justify-center">
