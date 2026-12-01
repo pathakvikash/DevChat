@@ -1,12 +1,28 @@
 # Orrery app kit
 
-Copy `src/` (and `suite-strip.js` if you want the strip) into your app. Zero runtime dependencies: Node `crypto` and Web `Request`/`Response` only (Next route handlers, Vercel functions, Express 4+/Node 18+). No npm access needed.
+## Install
+
+```bash
+npm i orrery-app-kit
+```
+
+ESM only, Node 20+, zero runtime dependencies (Node `crypto` and Web `Request`/`Response` only: Next route handlers, Vercel functions, Express 4+). Subpaths:
+
+| Import | Gives you |
+| --- | --- |
+| `orrery-app-kit` | everything except the React strip (`defineManifest`, `verifyOrreryToken`, builders, `createMcpHandler`, `ssoHandler`, `CONTRACT_VERSION`) |
+| `orrery-app-kit/react` | `SuiteStrip` (needs `react >=18`, optional peer dependency) |
+| `orrery-app-kit/suite-strip.js` | the same strip as plain JS |
+
+Versioning: the package major equals the contract version (`CONTRACT_VERSION`, manifestVersion 1 today). Additive changes are minor, fixes are patch.
+
+Fallback: no npm access? Copy `src/` (and `suite-strip.js` if you want the strip) into your app instead. The recipes below use that copy layout (`@/orrery/...`); with the package, import from `orrery-app-kit`.
 
 | File | Purpose |
 | --- | --- |
 | `src/manifest.ts` | `defineManifest()` validates what you serve at `/.well-known/orrery-app.json` |
 | `src/token.ts` | `verifyOrreryToken()`, `verifyHandoffToken()`, `createJtiStore()`, `OrreryAuthError` |
-| `src/results.ts` | `table() timeseries() ohlc() model3d() job() link()` and `toolResult()` |
+| `src/results.ts` | `table() timeseries() ohlc() model3d() job() link() suggestions()` and `toolResult()` |
 | `src/mcp.ts` | `createMcpHandler()`, `nextRouteHandler()`, `expressMiddleware()` |
 | `src/sso.ts` | `ssoHandler()` for the `/sso` landing route |
 | `src/SuiteStrip.tsx`, `suite-strip.js` | "Part of Orrery" strip (React / plain JS) |

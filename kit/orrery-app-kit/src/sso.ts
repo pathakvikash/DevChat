@@ -1,5 +1,5 @@
 // SSO landing route: verify the 60 s handoff token, let the app create its own session, redirect.
-import { OrreryAuthError, verifyHandoffToken, type JtiStore } from "./token";
+import { OrreryAuthError, verifyHandoffToken, type JtiStore } from "./token.js";
 
 export interface SsoOptions {
   secret: string;
