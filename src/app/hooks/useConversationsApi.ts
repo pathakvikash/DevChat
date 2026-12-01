@@ -18,14 +18,23 @@ export async function fetchConversations(): Promise<ConversationSummary[]> {
   return res.json();
 }
 
+const storedFlag = (key: string) => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+
 export async function createConversation(payload?: { title?: string; model?: string; temporary?: boolean }): Promise<{ id: string }> {
   const res = await fetch("/api/conversations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: "New Chat", ...payload }),
+    // vas:settings:memory_enabled is the profile dialog's Memory switch: off means the chat starts with memory off.
+    body: JSON.stringify({ title: "New Chat", memoryDisabled: storedFlag("vas:settings:memory_enabled") === "false", ...payload }),
   });
   if (!res.ok) throw new Error("Failed to create conversation");
   const conv = await res.json();
+  // The user's starting mode (Settings > Personalization); "chat" is what an unset chat already reads as.
+  if (conv.defaultMode && conv.defaultMode !== "chat") {
+    try { localStorage.setItem(`vas:mode:${conv.id}`, conv.defaultMode); } catch {}
+  }
   // The page shows the note when it opens (a toast from here would be gone before the page changes).
   if (conv.modelReplaced) noteModelReplaced(conv.id, conv.modelReplaced);
   return conv;

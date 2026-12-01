@@ -453,6 +453,9 @@ body {
   100% { box-shadow: 0 0 0 0 transparent; }
 }
 
+/* Signed-in home, browser not yet checked for first run: hidden until /api/profile answers (HomeClient). */
+html[data-first-run-check] [data-home-gate] { visibility: hidden; }
+
 /* ─── Accessibility: focus ring ──────────────────────── */
 
 /* Plain CSS, not Tailwind's ring: the unlayered glass-* box-shadows beat utilities. */
