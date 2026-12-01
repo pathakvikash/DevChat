@@ -55,6 +55,9 @@ Handshake:
    server origin. Orrery stores `event.origin` as the parent origin and uses it for every later post.
 3. Orrery posts `{ns,v,type:"actions", actions:[{id,title,prompt}]}` (current selection actions) so the
    connector can rebuild its context menu.
+4. Orrery posts `{ns,v,type:"theme", theme:"dark"|"light"}` right after `ready` and again whenever its theme changes. The
+   panel accepts exactly those two strings, sets `data-theme` on its own page (light tokens in `panel.css`) and keeps the
+   last one in `chrome.storage.local` so the next open starts in it.
 
 Requests (Orrery → panel) and replies:
 - `{ns,v,type:"call", id, method, params}` → `{ns,v,type:"result", id, ok:true, value}` or `{…, ok:false, error}`.

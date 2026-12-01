@@ -213,3 +213,22 @@ test("home: an unknown browser sees the hero after the profile answers and gets 
   expect(await flag(page)).toBe("1");
   expect(bad).toEqual([]);
 });
+
+test("the sign-up page noted by the sign-in link is saved once, then forgotten", async ({ page, request }) => {
+  const FROM = "orrery:signup-from";
+  try {
+    await request.delete(KEYS, { data: { signupSource: true } });
+    await page.goto("/features"); // any page on this origin; sessionStorage lives on for the next load in this tab
+    await page.evaluate((k) => sessionStorage.setItem(k, "/features"), FROM);
+    await page.goto("/start");
+    await expect.poll(async () => (await saved(request)).signupSource).toBe("/features");
+    expect(await page.evaluate((k) => sessionStorage.getItem(k), FROM)).toBeNull();
+    // A later sign-in from another page does not replace it.
+    await page.evaluate((k) => sessionStorage.setItem(k, "/"), FROM);
+    await page.goto("/");
+    await expect.poll(() => page.evaluate((k) => sessionStorage.getItem(k), FROM)).toBeNull();
+    expect((await saved(request)).signupSource).toBe("/features");
+  } finally {
+    await request.delete(KEYS, { data: { signupSource: true } });
+  }
+});

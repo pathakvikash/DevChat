@@ -292,7 +292,7 @@ export default function MemoryPage() {
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <code className="text-xs font-mono text-purple-200 bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 rounded">{m.key}</code>
+                                <code className="text-xs font-mono text-purple-200 [[data-theme=light]_&]:text-purple-900 bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 rounded">{m.key}</code>
                                 <span className="text-[10px] text-zinc-500">{(m.confidence * 100).toFixed(0)}% confident</span>
                                 <span className="text-[10px] text-zinc-500">{m.useCount} use{m.useCount !== 1 ? "s" : ""}</span>
                                 {m.pinned && <Pin size={10} className="text-amber-400" />}

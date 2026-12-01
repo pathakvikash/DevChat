@@ -178,3 +178,22 @@ test("a pending right-click action reaches the panel of its own window only", as
   await expect(frame.getByText("Marsupials of Perth.").first()).toBeVisible({ timeout: 30_000 });
   await expect(frame.getByText("You said:", { exact: false })).toHaveCount(1);
 });
+
+test("the panel follows Orrery's theme and remembers it", async () => {
+  await expect(camera()).toBeVisible({ timeout: 60_000 });
+  const root = panel.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "dark"); // Orrery's default, sent after the handshake
+  const handle = await panel.locator("#frame").elementHandle();
+  const f = (await handle!.contentFrame())!;
+  await f.evaluate(() => localStorage.setItem("vas:theme", "light"));
+  await panel.reload();
+  try {
+    await expect(root).toHaveAttribute("data-theme", "light", { timeout: 60_000 });
+    await expect(panel.locator("header")).toHaveCSS("border-bottom-color", "rgb(212, 212, 216)");
+    expect((await sw.evaluate(() => chrome.storage.local.get("theme"))).theme).toBe("light");
+  } finally {
+    const g = (await (await panel.locator("#frame").elementHandle())!.contentFrame())!;
+    await g.evaluate(() => localStorage.removeItem("vas:theme")).catch(() => {});
+    await sw.evaluate(() => chrome.storage.local.remove("theme"));
+  }
+});

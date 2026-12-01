@@ -13,7 +13,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { useFolders } from "@/app/hooks/useFolders";
-import { fetchProfile, useProfile } from "@/app/hooks/useSettingsApi";
+import { fetchProfile, sendSignupSource, useProfile } from "@/app/hooks/useSettingsApi";
 import { HomeTour } from "@/app/components/home/HomeTour";
 import { ONBOARDED_KEY } from "@/lib/firstRun";
 import { SmoothScroll, useScrollTo } from "@/app/components/home/SmoothScroll";
@@ -61,6 +61,7 @@ function SignedInHome({ children }: { children?: React.ReactNode }) {
   const router = useRouter();
   const { name, starters } = useProfile();
   useEffect(() => {
+    sendSignupSource();
     const reveal = () => document.documentElement.removeAttribute("data-first-run-check");
     fetchProfile()
       .then((p) => {

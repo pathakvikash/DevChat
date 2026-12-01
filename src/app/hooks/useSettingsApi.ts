@@ -38,6 +38,18 @@ export async function saveSettings(payload: Record<string, string | boolean>): P
   return updated;
 }
 
+const SIGNUP_FROM_KEY = "orrery:signup-from"; // written by SignInLink on public pages
+
+/** Saves the public page the visitor signed in from (the server keeps only the first one) and forgets it, saved or not. */
+export function sendSignupSource() {
+  try {
+    const v = sessionStorage.getItem(SIGNUP_FROM_KEY);
+    if (v === null) return;
+    sessionStorage.removeItem(SIGNUP_FROM_KEY);
+    saveSettings({ signupSource: v }).catch(() => {});
+  } catch {}
+}
+
 export async function deleteSettings(keys: string[]): Promise<void> {
   const body: Record<string, boolean> = {};
   for (const k of keys) body[k] = true;

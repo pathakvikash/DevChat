@@ -9,6 +9,17 @@
   --accent: #fafaf9;
   --accent-fg: #09090b;
 }
+/* Orrery's light theme (src/app/globals.css [data-theme="light"]); panel.js sets data-theme from the framed page. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fafaf9;
+  --fg: #09090b;
+  --muted: #52525b;
+  --line: #d4d4d8;
+  --field: #f4f4f5;
+  --accent: #09090b;
+  --accent-fg: #fafaf9;
+}
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 system-ui, -apple-system, sans-serif; }
 body { display: flex; flex-direction: column; }
 header { display: flex; gap: 4px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--line); }

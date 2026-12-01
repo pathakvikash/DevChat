@@ -23,6 +23,10 @@ function showSetup(msg) {
   if (msg) $("msg").textContent = msg;
 }
 
+// Follows Orrery's theme (exact strings only). The last one is remembered so the panel opens in it before the frame loads.
+const setTheme = (t) => (document.documentElement.dataset.theme = t);
+chrome.storage.local.get("theme").then((s) => s.theme === "light" && setTheme("light"));
+
 async function start() {
   winId ??= (await chrome.windows.getCurrent()).id;
   server = (await chrome.storage.local.get("server")).server || DEFAULT_SERVER;
@@ -61,6 +65,9 @@ window.addEventListener("message", async (e) => {
     send({ type: "ready", tab: tabInfo(await activeTab()) });
     ready = true;
     deliverPending();
+  } else if (m.type === "theme" && (m.theme === "dark" || m.theme === "light")) {
+    setTheme(m.theme);
+    chrome.storage.local.set({ theme: m.theme });
   } else if (m.type === "actions" && Array.isArray(m.actions)) {
     chrome.storage.local.set({ actions: m.actions });
   } else if (m.type === "call") {

@@ -7,7 +7,7 @@ import { useSession } from "next-auth/react";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import OrreryMark from "@/app/components/OrreryMark";
 import { useTheme } from "@/app/components/ThemeProvider";
-import { fetchSettings, forgetProfile, saveSettings } from "@/app/hooks/useSettingsApi";
+import { fetchSettings, forgetProfile, saveSettings, sendSignupSource } from "@/app/hooks/useSettingsApi";
 import { fetchModels } from "@/app/hooks/useModelsApi";
 import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
 import { pickDefaultModel } from "@/lib/defaultModel";
@@ -82,6 +82,7 @@ export default function StartPage() {
   const name = typedName ?? (savedName || session?.user?.name?.trim().split(/\s+/)[0] || "");
 
   useEffect(() => {
+    sendSignupSource();
     fetchSettings()
       .then((s) => {
         setSavedName(typeof s.profileName === "string" ? s.profileName : "");

@@ -26,6 +26,9 @@ export function siteUrl(env: Record<string, string | undefined> = process.env): 
 /** Pages a signed-out visitor can read and a crawler may index: the landing page, the /features hub and the marketing pages (in rank order). */
 export const PUBLIC_PATHS: readonly string[] = ["/", FEATURES_HUB.path, ...MARKETING_PATHS];
 
+/** A page path to save as the user's sign-up source: one of the public pages, else null (rejected). */
+export const cleanSignupSource = (v: unknown): string | null => (typeof v === "string" && PUBLIC_PATHS.includes(v) ? v : null);
+
 /** Exactly the public pages and their share images. A prefix match would open anything under /features/. */
 const PUBLIC_EXACT = new Set(["/welcome", ...PUBLIC_PATHS]); // /welcome: what the middleware rewrites signed-out "/" to
 // A page's share image: its own path (one or two segments) plus opengraph-image or twitter-image, optionally with Next's hash suffix.

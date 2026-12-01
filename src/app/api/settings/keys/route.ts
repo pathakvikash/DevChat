@@ -1,20 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSettingsKeys, setSettingsKey, deleteSettingsKey, maskKey } from "@/lib/settings";
+import { getSettingsKey, getSettingsKeys, setSettingsKey, deleteSettingsKey, maskKey } from "@/lib/settings";
 import { PROVIDERS } from "@/lib/providers";
 import { detectionAvailable } from "@/lib/providerDetect";
 import { requireUserId } from "@/lib/auth";
 import { ANSWER_STYLES } from "@/lib/answerStyle";
 import { cleanDefaultMode, cleanName, cleanUseCases } from "@/lib/firstRun";
 import { parseBrowserActions } from "@/lib/browserExtension";
+import { cleanSignupSource } from "@/lib/site";
 import { canUseHostTools, hostToolsReason } from "@/lib/hostAccess";
 
 const PROVIDER_KEYS = PROVIDERS.flatMap((p) =>
   p.baseUrlSettingKey ? [p.settingKey, p.baseUrlSettingKey] : [p.settingKey],
 );
 
-const ALL_KEYS = [...PROVIDER_KEYS, "defaultModel", "searchProvider", "customInstructions", "answerStyle", "browserActions", "profileName", "useCases", "defaultMode", "onboardedAt"];
+const ALL_KEYS = [...PROVIDER_KEYS, "defaultModel", "searchProvider", "customInstructions", "answerStyle", "browserActions", "profileName", "useCases", "defaultMode", "onboardedAt", "signupSource"];
 // Values the server checks before storing (null = rejected, the key is skipped).
-const CLEAN: Record<string, (v: unknown) => string | null> = { profileName: cleanName, useCases: cleanUseCases, defaultMode: cleanDefaultMode };
+const CLEAN: Record<string, (v: unknown) => string | null> = { profileName: cleanName, useCases: cleanUseCases, defaultMode: cleanDefaultMode, signupSource: cleanSignupSource };
 
 function isSecret(name: string) {
   return name.endsWith("ApiKey");
@@ -56,6 +57,8 @@ export async function PUT(req: NextRequest) {
   }
   for (const name of ALL_KEYS) {
     if (name === "answerStyle" && !(ANSWER_STYLES as readonly string[]).includes(body[name])) continue;
+    // Write-once: the first page a user signed up from stays, whatever page they sign in from later.
+    if (name === "signupSource" && (await getSettingsKey(userId, name))) continue;
     // The server stamps onboardedAt itself when the client says it finished; a client date is never stored.
     const value = name === "onboardedAt" ? (body.onboarded === true ? new Date().toISOString() : null) : CLEAN[name] ? CLEAN[name](body[name]) : body[name];
     if (typeof value === "string") {

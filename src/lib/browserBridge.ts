@@ -75,6 +75,9 @@ function onMessage(event: MessageEvent) {
       parentOrigin = event.origin;
       set({ connected: true, tab: isTab(d.tab) ? d.tab : null });
       if (lastActions) post({ type: "actions", actions: lastActions });
+      postTheme();
+      themeWatch ??= new MutationObserver(postTheme);
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       return;
     case "tab":
       if (parentOrigin) set({ tab: isTab(d.tab) ? d.tab : null });
@@ -97,6 +100,13 @@ function onMessage(event: MessageEvent) {
     }
   }
 }
+
+/** Tells the connector which theme Orrery shows, so its own header and bars match. Sent after `ready` and on every change. */
+function postTheme() {
+  const t = document.documentElement.getAttribute("data-theme");
+  if (t === "dark" || t === "light") post({ type: "theme", theme: t });
+}
+let themeWatch: MutationObserver | null = null;
 
 /** Starts listening and says hello. Safe to call more than once; does nothing outside ext mode. */
 export function startBrowserBridge() {

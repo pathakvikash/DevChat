@@ -40,7 +40,12 @@ cannot open Chrome's own side panel).
 ## Lead attribution (first-party)
 
 Sign-in buttons on public pages (`SignInLink`) write `sessionStorage["orrery:signup-from"]` = the page path just
-before going to `/login`. Saving it is left to another branch. The plan: after sign-in, the first signed-in page
-load reads and removes the key and POSTs it once to the settings route as `signupFrom` (only if the user has none
-saved), and the settings route stores it on the user's settings row. The last page whose button was clicked wins.
-No analytics script is added and the CSP is unchanged.
+before going to `/login`. The first signed-in page load that runs client code (`/start`, or the signed-in home)
+reads and removes the key (`sendSignupSource`) and PUTs it once to the settings route as `signupSource`. The server
+accepts only a path from `PUBLIC_PATHS` and keeps the first value: a returning user signing in again from another
+page does not overwrite it. The last page whose button was clicked before that first sign-in wins. No analytics
+script is added and the CSP is unchanged.
+
+Counting sign-ups per page: `AppSetting` values are encrypted (`src/lib/settings.ts`), so SQL alone cannot group
+them (`SELECT COUNT(*) FROM AppSetting WHERE key = 'signupSource'` only counts users who have one). The owner runs
+`AUTH_SECRET=... DATABASE_URL=... npx tsx scripts/signup-sources.ts` to print counts per page.
