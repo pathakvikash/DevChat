@@ -17,7 +17,7 @@ export interface MarketingPage {
   /** One sentence under the landing link. */
   blurb: string;
   intro: string;
-  sections: { h2: string; p: string; bullets: string[] }[];
+  sections: { h2: string; p: string; bullets: string[]; link?: { text: string; href: string } }[];
   faq: { q: string; a: string }[];
   /** Paths of 2-3 related pages. */
   related: string[];
@@ -30,7 +30,7 @@ export interface MarketingPage {
 /** The /features hub (src/app/features/page.tsx): copy and metadata, kept here so the sitemap and tests can read it. */
 export const FEATURES_HUB = {
   path: "/features",
-  title: "Orrery Features: AI Agents, Workflows, MCP, Memory | Orrery",
+  title: "AI Chat Features: Agents, Workflows, MCP, Memory | Orrery",
   description:
     "Everything Orrery does, in one list: agents, workflows, the browser side panel, local models, knowledge base, MCP tools, memory, voice, folders and more.",
   h1: "Everything you can do in Orrery",
@@ -206,9 +206,10 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         p: "The extension is not in the Chrome Web Store. You load it yourself from the Orrery source.",
         bullets: [
           "Open chrome://extensions and turn on Developer mode.",
-          "Choose Load unpacked and pick the extension folder from the Orrery project.",
+          "Get the source from the public repository and choose Load unpacked, then pick its extension folder.",
           "Click the Orrery icon, or use the keyboard shortcut, to open the panel.",
         ],
+        link: { text: "Orrery on GitHub", href: "https://github.com/pathakvikash/DevChat" },
       },
     ],
     faq: [
@@ -230,7 +231,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
     ],
     related: ["/features/agents", "/features/memory", "/features/mcp"],
-    screenshot: { src: "/marketing/browser.webp", alt: "Orrery open in a browser side panel beside a web page, showing a chat where the assistant read the page and summarised it", width: 400, height: 800 },
+    screenshot: { src: "/marketing/browser.webp", alt: "Orrery in a browser side panel, showing a chat where the assistant read the page and summarised it", width: 400, height: 800 },
   },
   {
     section: "features",
@@ -320,14 +321,15 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         bullets: [
           "Search is by meaning, so you do not need the exact words from the file.",
           "Answers cite their sources as a file name and passage number.",
-          "The model needs tool support to call the search.",
+          "The best matching passages are also added to each message automatically.",
+          "The model needs tool support to call the search itself.",
         ],
       },
       {
         h2: "What it needs",
-        p: "Indexing uses an embedding model that runs on your own machine through Ollama.",
+        p: "Indexing uses an embedding model served by Ollama, which the Orrery server must be able to reach.",
         bullets: [
-          "Ollama must be running with an embedding model pulled. The default is nomic-embed-text.",
+          "Ollama must be running where the Orrery server can reach it, with an embedding model pulled. The default is nomic-embed-text. When you run Orrery yourself, that is your own machine. A hosted Orrery without Ollama cannot index uploads.",
           "If Orrery cannot reach it, the upload fails with a message instead of saving made-up vectors.",
           "Documents indexed with a different embedding model need to be uploaded again.",
         ],
@@ -344,7 +346,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         q: "Does my document go to the model provider?",
-        a: "Indexing happens through your own Ollama. The passages the model finds for a question become part of the chat, so they go to whichever model you are chatting with.",
+        a: "Indexing happens through the Ollama your Orrery server uses. The passages the model finds for a question become part of the chat, so they go to whichever model you are chatting with.",
       },
       {
         q: "Can the answers show where they came from?",
@@ -440,10 +442,10 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         h2: "How new chats use it",
-        p: "At the start of a chat, the most relevant facts are given to the model, up to 40 of them.",
+        p: "Each reply gets up to 40 facts, the ones you use most and most recently first.",
         bullets: [
           "Pinned facts are always included.",
-          "Facts you use more, and use recently, rank higher.",
+          "Facts rank by how confident Orrery is, how often they have been used and how recently, not by topic.",
           "Facts unused for two weeks lose confidence, and weak, stale ones are removed. Pinned facts never are.",
         ],
       },
@@ -592,15 +594,15 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         h2: "Voices and privacy",
         p: "By default Orrery uses the voices built into your browser.",
         bullets: [
-          "If you have added an OpenAI or Google key, their voices appear in the voice list.",
-          "Your browser's speech service turns your voice into text, and Orrery stores only the text.",
+          "If you have added an OpenAI or Google key, their voices appear in the voice list. Choosing one sends the reply text to that provider to be spoken.",
+          "Your browser's speech service turns your voice into text, and Orrery stores only the text. In Chrome that service is run by Google, so your audio leaves your computer.",
         ],
       },
     ],
     faq: [
       {
         q: "Does Orrery store my voice recordings?",
-        a: "No. Your browser's speech service turns your voice into text, and Orrery stores only the text of the conversation.",
+        a: "No. Your browser's speech service turns your voice into text, and Orrery stores only the text. In Chrome that service is run by Google, so your audio does go to Google.",
       },
       {
         q: "Why don't I see the microphone button?",
@@ -636,7 +638,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         bullets: [
           "Browse to a folder, or paste a path. A whole-disk path is refused.",
           "Type @ in a message to list the folder's files and attach one.",
-          "Folders live on the computer that runs Orrery. On a shared or hosted Orrery the feature is only offered to the server's owner.",
+          "Folders live on the computer that runs Orrery. On Vercel they are off for everyone, and a server in production offers them only to the emails in OWNER_EMAILS. A hosted Orrery can use Claude Code on your own computer through the local bridge.",
         ],
       },
       {
@@ -644,9 +646,9 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         p: "That depends on the kind of model.",
         bullets: [
           "Models through an API get read-only tools to list files, read a text file and search the folder.",
-          "Claude Code, Codex and OpenCode models read and search in Chat mode, and can create and edit files in Agent mode.",
-          "Shell commands are never allowed.",
-          "Hidden files, .env files and keys are never shown or read.",
+          "Claude Code, Codex and OpenCode models read and search in Ask mode, and can create and edit files in Agent mode.",
+          "Models through an API get no shell. OpenCode's shell is switched off. Claude Code can run a command only when you approve it, apart from some file commands such as mkdir, rm, mv, cp and sed that Agent mode allows on its own. Codex runs commands inside its own sandbox.",
+          "The read tools Orrery gives API models never list or read hidden files, .env files or keys. Command-line models such as Claude Code and Codex use their own file access.",
         ],
       },
       {
@@ -667,19 +669,19 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     faq: [
       {
         q: "Can the AI run commands in my folder?",
-        a: "No. Shell commands are never allowed. API models only get read tools, and the CLI models can read and, in Agent mode, edit files.",
+        a: "Not through an API model, which only gets read tools, and not through OpenCode, whose shell is off. Claude Code can run a command only when you approve it, apart from some file commands in Agent mode. Codex runs commands inside its own sandbox.",
       },
       {
         q: "Can it read my .env file or keys?",
-        a: "No. Hidden files and files that look like secrets, such as .env files and private keys, are never listed or read.",
+        a: "The read tools Orrery gives API models never list or read hidden files, .env files or keys. Command-line models such as Claude Code and Codex use their own file access.",
       },
       {
         q: "Can I use it on a hosted Orrery?",
-        a: "Folders are on the machine that runs Orrery. On a shared or hosted server, only the server's owner can use them.",
+        a: "Folders are on the machine that runs Orrery. On Vercel they are off for everyone, and a server in production offers them only to the emails in OWNER_EMAILS. The local bridge lets a hosted Orrery use Claude Code on your own computer.",
       },
       {
         q: "How big a file can it read?",
-        a: "The read tool reads text files up to 1 MB, up to 2,000 lines at a time. For larger files it searches instead.",
+        a: "The read tool reads text files up to 1 MB, up to 2,000 lines at a time. A file over 1 MB cannot be read.",
       },
     ],
     related: ["/features/agents", "/features/workflows", "/features/local-models"],
@@ -831,7 +833,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     sections: [
       {
         h2: "Tables come from workflows",
-        p: "A workflow's Save to table card creates a table and fills it. There is no separate step to set one up.",
+        p: "A workflow's Save to table card creates a table and fills it. The Tables page has no New table button.",
         bullets: [
           "Tables are listed with their row count and when they last changed.",
           "A table filled from private sources is marked Private, and workflows cannot send what is in it to the web.",
@@ -851,7 +853,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         p: "Two buttons on each table move the rows elsewhere.",
         bullets: [
           "Export CSV downloads the rows.",
-          "Sync to Google Sheets keeps a sheet in step, once you have connected Google.",
+          "Sync to Google Sheets copies the rows to the table's own Google Sheet each time you click, replacing what was there. It needs your Google account connected.",
         ],
       },
       {
@@ -863,7 +865,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     faq: [
       {
         q: "How do I create a table?",
-        a: "By running a workflow that has a Save to table card. Tables are not created by hand.",
+        a: "Add a Save to table card to a workflow and run it. The Tables page itself has no New table button.",
       },
       {
         q: "Can I get my rows into a spreadsheet?",
@@ -904,7 +906,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         h2: "All your notes in one place",
-        p: "The Notes page lists the notes from all your chats.",
+        p: "The Notes page lists the notes from your main chats. Temporary chats and side chats are left out.",
         bullets: [
           "Search by chat title or note text.",
           "Each note links back to its chat.",

@@ -70,7 +70,11 @@ for (const p of [{ path: FEATURES_HUB.path, shot: null as string | null, types: 
     expect(res!.request().redirectedFrom()).toBeNull();
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${p.path}$`));
-    const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').first().textContent())!);
+    // The served HTML (what a crawler gets) has exactly one JSON-LD script tag.
+    const html = await (await page.request.get(p.path)).text();
+    const tags = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/gs) ?? [];
+    expect(tags).toHaveLength(1);
+    const ld = JSON.parse(tags[0]!.replace(/^<script[^>]*>|<\/script>$/g, ""));
     expect(ld["@graph"].map((n: { "@type": string }) => n["@type"])).toEqual(p.types);
     if (p.shot) {
       const img = await page.request.get(p.shot, { maxRedirects: 0 });

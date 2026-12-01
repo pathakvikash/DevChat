@@ -112,7 +112,10 @@ export default function MarketingPageView({ page }: { page: Page }) {
           width={page.screenshot.width}
           height={page.screenshot.height}
           unoptimized
-          className="mt-10 h-auto w-full rounded-[var(--glass-radius-xl)] border border-[var(--foreground)]/10"
+          // A portrait capture (the browser side panel) keeps its natural CSS width instead of being stretched.
+          className={`mt-10 h-auto w-full rounded-[var(--glass-radius-xl)] border border-[var(--foreground)]/10 ${
+            page.screenshot.height > page.screenshot.width ? "mx-auto max-w-[400px]" : ""
+          }`}
         />
 
 
@@ -126,6 +129,13 @@ export default function MarketingPageView({ page }: { page: Page }) {
                   <li key={b}>{b}</li>
                 ))}
               </ul>
+              {s.link && (
+                <p className="mt-3 text-sm">
+                  <a href={s.link.href} target="_blank" rel="noopener" className={link}>
+                    {s.link.text}
+                  </a>
+                </p>
+              )}
             </section>
           ))}
         </div>

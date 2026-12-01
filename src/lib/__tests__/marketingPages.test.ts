@@ -171,12 +171,15 @@ const UNDOCUMENTED: Record<string, string> = {
 
 describe("every app route is documented", () => {
   const appDir = path.join(process.cwd(), "src/app");
-  // Top-level folders that hold a page or a route handler anywhere below them (components, hooks and contexts do not).
-  const routes = fs
-    .readdirSync(appDir, { withFileTypes: true })
-    .filter((d) => d.isDirectory())
-    .filter((d) => fs.readdirSync(path.join(appDir, d.name), { recursive: true }).some((f) => /(^|[\\/])(page\.tsx|route\.ts)$/.test(String(f))))
-    .map((d) => d.name);
+  // Top-level route folders that hold a page or a route handler anywhere below them (components, hooks and contexts do not).
+  // A route group "(name)" is not a route: its children are, so look inside it. "_private" and "@slot" folders are skipped.
+  const hasRoute = (dir: string) => fs.readdirSync(dir, { recursive: true }).some((f) => /(^|[\\/])(page|route)\.[tj]sx?$/.test(String(f)));
+  const routesIn = (dir: string): string[] =>
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && !/^[_@]/.test(d.name))
+      .flatMap((d) => (/^\(.*\)$/.test(d.name) ? routesIn(path.join(dir, d.name)) : hasRoute(path.join(dir, d.name)) ? [d.name] : []));
+  const routes = routesIn(appDir);
   const documented = new Set(MARKETING_PAGES.flatMap((p) => p.appPaths ?? []).map((p) => p.split("/")[1]));
 
   it("finds the routes", () => {

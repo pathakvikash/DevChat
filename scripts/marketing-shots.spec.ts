@@ -11,6 +11,7 @@ import os from "node:os";
 import { PrismaClient } from "@prisma/client";
 import { chromium, expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import sharp from "sharp";
+import { SANITY_USER } from "../src/lib/sanityMode";
 
 const ROOT = path.join(__dirname, "..");
 const OUT = path.join(ROOT, "public/marketing");
@@ -384,7 +385,7 @@ async function startApp(
 async function withDb<T>(fn: (db: PrismaClient, userId: string) => Promise<T>): Promise<T> {
   const db = new PrismaClient({ datasourceUrl: `file:${DB}` });
   try {
-    return await fn(db, (await db.user.findFirstOrThrow()).id);
+    return await fn(db, (await db.user.findUniqueOrThrow({ where: { email: SANITY_USER.email } })).id);
   } finally {
     await db.$disconnect();
   }
@@ -531,11 +532,11 @@ test("folders", async ({ page }) => {
   const request = page.request;
   await stubModels(page);
   await earlierChats(request);
-  // A short, neutral path (the picker shows it): a copy of the fixture project under /tmp.
-  fs.rmSync("/tmp/project", { recursive: true, force: true });
-  fs.mkdirSync("/tmp/project");
-  const folder = fs.realpathSync("/tmp/project");
+  // A copy of the fixture project in a fresh temp folder (the picker shows its path), removed in `finally`.
+  const parent = fs.realpathSync(fs.mkdtempSync(path.join("/tmp", "orrery-shot-")));
+  const folder = path.join(parent, "project");
   fs.cpSync(path.join(ROOT, "e2e/fixtures/project"), folder, { recursive: true });
+  try {
   expect((await request.post("/api/folders", { data: { path: folder } })).ok()).toBeTruthy();
   const text = "The project has a src folder with a notes module. I read it: it exports a function that returns the saved notes, sorted by date.";
   const list = { type: "tool-listFiles", toolCallId: "call-list", state: "output-available", input: {}, output: "README.md (1 KB)\nsrc/notes.ts (1 KB)" };
@@ -547,6 +548,10 @@ test("folders", async ({ page }) => {
   await open(page, id);
   await expect(page.getByText("Tool: readFile")).toBeVisible();
   await shoot(page, "folders");
+  } finally {
+    await request.delete("/api/folders", { data: { path: folder } });
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
 });
 
 test("side-chats", async ({ page }) => {
