@@ -11,6 +11,7 @@ import {
   fetchSettings as apiFetchSettings,
   saveSettings as apiSaveSettings,
   deleteSettings as apiDeleteSettings,
+  forgetProfile,
   detectProviders,
   importDetectedProviders,
   startPairing,
@@ -173,7 +174,12 @@ export default function SettingsPage() {
     payload.defaultModel = defaultModel;
     payload.answerStyle = answerStyle;
 
-    await apiSaveSettings(payload);
+    try {
+      await apiSaveSettings(payload);
+    } catch {
+      setSaving(false); // nothing is marked saved
+      return;
+    }
 
     localStorage.setItem(LOCAL_KEYS.autoCompressThreshold, String(autoCompressThreshold));
 
@@ -999,13 +1005,20 @@ function PersonalizationSection() {
       .finally(() => setLoaded(true));
   }, []);
 
-  async function save(payload: Record<string, string>) {
-    try {
-      await apiSaveSettings(payload);
-      setNote("Saved.");
-    } catch {
-      setNote("Could not save.");
-    }
+  // Saves run one after another, so a quick second click is stored after the first, never before it.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  function save(payload: Record<string, string>) {
+    queue.current = queue.current.then(async () => {
+      try {
+        const updated = await apiSaveSettings(payload);
+        forgetProfile();
+        // A key the server left out of `updated` was rejected, not stored.
+        const ok = !updated || Object.keys(payload).every((k) => updated.includes(k));
+        setNote(ok ? "Saved." : "Could not save.");
+      } catch {
+        setNote("Could not save.");
+      }
+    });
   }
 
   return (

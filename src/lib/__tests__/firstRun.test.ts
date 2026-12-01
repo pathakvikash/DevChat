@@ -17,6 +17,7 @@ describe("validators", () => {
     expect(cleanUseCases('["writing","x"]')).toBe('["writing"]');
     expect(cleanUseCases("{}")).toBeNull();
     expect(cleanUseCases("nope")).toBeNull();
+    expect(cleanUseCases("[1,\"data\"]")).toBe('["data"]');
   });
 
   it("default mode accepts chat, ask, agent only; unset reads as chat", () => {

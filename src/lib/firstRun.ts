@@ -23,6 +23,9 @@ export const MODE_CHOICES: { id: DefaultMode; label: string; hint: string }[] = 
 
 export const MAX_NAME = 40;
 
+/** localStorage flag: this browser has seen the home page after setup, so the home renders without waiting for /api/profile. */
+export const ONBOARDED_KEY = "vas:onboarded";
+
 /** Two starter prompts per use case. */
 export const STARTERS: Record<UseCaseId, [string, string]> = {
   coding: ["Explain this error message", "Review my code for bugs"],
@@ -42,14 +45,7 @@ export function cleanName(v: unknown): string | null {
 
 /** The saved `useCases` value (a JSON array) as known ids: deduped, at most six; anything unreadable is empty. */
 export function parseUseCases(raw: unknown): UseCaseId[] {
-  let list: unknown = raw;
-  if (typeof raw === "string") {
-    try {
-      list = JSON.parse(raw);
-    } catch {
-      return [];
-    }
-  }
+  const list = typeof raw === "string" ? safeJson(raw) : raw;
   if (!Array.isArray(list)) return [];
   const known = USE_CASES.map((u) => u.id) as string[];
   return [...new Set(list.filter((x): x is UseCaseId => known.includes(x)))].slice(0, 6);
@@ -57,7 +53,8 @@ export function parseUseCases(raw: unknown): UseCaseId[] {
 
 /** What the server stores for a `useCases` request value; null rejects it. */
 export function cleanUseCases(v: unknown): string | null {
-  return typeof v === "string" && Array.isArray(safeJson(v)) ? JSON.stringify(parseUseCases(v)) : null;
+  const list = typeof v === "string" ? safeJson(v) : null;
+  return Array.isArray(list) ? JSON.stringify(parseUseCases(list)) : null;
 }
 
 function safeJson(s: string): unknown {

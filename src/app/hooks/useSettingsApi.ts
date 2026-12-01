@@ -26,12 +26,16 @@ export async function fetchSettings(): Promise<SettingsData> {
   return res.json();
 }
 
-export async function saveSettings(payload: Record<string, string>): Promise<void> {
-  await fetch(BASE, {
+/** Resolves with the keys the server stored (it skips values it rejects); throws when the request fails. */
+export async function saveSettings(payload: Record<string, string | boolean>): Promise<string[] | undefined> {
+  const res = await fetch(BASE, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  if (!res.ok) throw new Error("Failed to save settings");
+  const { updated } = await res.json().catch(() => ({ updated: undefined }));
+  return updated;
 }
 
 export async function deleteSettings(keys: string[]): Promise<void> {
@@ -99,13 +103,46 @@ export async function startPairing(): Promise<PairingInfo> {
   return res.json();
 }
 
-/** The saved first name and the starter prompts for the saved use cases (empty until loaded, or when unset). */
-export function useProfile(): { name: string; starters: string[] } {
-  const [p, setP] = useState<{ name: string; starters: string[] }>({ name: "", starters: [] });
+export interface Profile {
+  name: string;
+  starters: string[];
+  /** No setup finished and no chats yet (see docs/design/first-run.md). */
+  needsFirstRun: boolean;
+}
+
+// One fetch per page life. Personalization and /start call forgetProfile() after saving.
+let cached: Promise<Profile> | null = null;
+let cachedValue: Profile | null = null;
+
+export function forgetProfile() {
+  cached = null;
+  cachedValue = null;
+}
+
+/** The profile (light route: no provider keys are decrypted). Shared by every caller until forgetProfile(). */
+export function fetchProfile(): Promise<Profile> {
+  cached ??= fetch("/api/profile")
+    .then((res) => {
+      if (!res.ok) throw new Error("Failed to fetch profile");
+      return res.json();
+    })
+    .then((d) => (cachedValue = { name: typeof d.profileName === "string" ? d.profileName : "", starters: startersFor(parseUseCases(d.useCases)), needsFirstRun: d.needsFirstRun === true }))
+    .catch((e) => {
+      cached = null;
+      throw e;
+    });
+  return cached;
+}
+
+/** The saved first name and starter prompts (empty until loaded, or when unset). `loaded` is true once the answer is in. */
+export function useProfile(): Profile & { loaded: boolean } {
+  const [p, setP] = useState<Profile | null>(cachedValue);
   useEffect(() => {
-    fetchSettings()
-      .then((s) => setP({ name: typeof s.profileName === "string" ? s.profileName : "", starters: startersFor(parseUseCases(s.useCases)) }))
-      .catch(() => {});
+    let live = true;
+    fetchProfile().then((v) => live && setP(v)).catch(() => {});
+    return () => {
+      live = false;
+    };
   }, []);
-  return p;
+  return { name: p?.name ?? "", starters: p?.starters ?? [], needsFirstRun: p?.needsFirstRun ?? false, loaded: !!p };
 }

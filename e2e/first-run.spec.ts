@@ -21,6 +21,7 @@ test("setup walks five screens with the keyboard and takes effect", async ({ pag
     await expect(name).toHaveValue("Sanity");
     await expect(name).toBeFocused();
     await name.fill("Ada");
+    await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled(); // Enter waits for the settings load
     await page.keyboard.press("Enter");
 
     // 2. use cases: Space ticks the focused one, Enter continues
@@ -116,7 +117,7 @@ test("setup works with clicks, Back keeps answers, Light re-skins at once and Se
   }
 });
 
-test("Skip marks the setup done and keeps nothing typed on that screen", async ({ page, request }) => {
+test("Skip marks the setup done and keeps what is on that screen", async ({ page, request }) => {
   try {
     await request.delete(KEYS, { data: { onboardedAt: true } });
     expect((await saved(request)).onboardedAt).toBeNull();
@@ -126,7 +127,7 @@ test("Skip marks the setup done and keeps nothing typed on that screen", async (
     await expect(page).toHaveURL("/");
     const s = await saved(request);
     expect(Date.parse(s.onboardedAt)).toBeGreaterThan(Date.now() - 60_000);
-    expect(s.profileName).toBeNull();
+    expect(s.profileName).toBe("Nobody");
     // A client date is never stored.
     await request.put(KEYS, { data: { onboardedAt: "1999-01-01" } });
     expect((await saved(request)).onboardedAt).toBe(s.onboardedAt);
@@ -144,5 +145,42 @@ test("the profile dialog's Memory switch makes new chats start with memory off",
     expect((await (await request.get(`/api/conversations/${id}`)).json()).memoryDisabled).toBe(true);
   } finally {
     await request.delete(`/api/conversations/${id}`);
+  }
+});
+
+test("a failed final save shows the error with Retry and a way on", async ({ page, request }) => {
+  try {
+    await request.delete(KEYS, { data: { onboardedAt: true } });
+    await page.goto("/start");
+    await page.getByRole("button", { name: "Skip setup" }).waitFor();
+    await page.route("**/api/settings/keys", (route) => (route.request().method() === "PUT" ? route.fulfill({ status: 500, body: "{}" }) : route.continue()));
+    await page.getByRole("button", { name: "Skip setup" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "Could not finish setup" })).toBeVisible();
+    await expect(page).toHaveURL(/\/start$/);
+    await expect(page.getByRole("link", { name: "Continue anyway" })).toHaveAttribute("href", "/c/new");
+    // Retry works once the server does.
+    await page.unroute("**/api/settings/keys");
+    await page.getByRole("button", { name: "Retry" }).click();
+    await expect(page).toHaveURL("/");
+  } finally {
+    await restore(request);
+  }
+});
+
+test("the home page sends a browser it does not know to /start when the profile says so, and never when it does", async ({ page, request }) => {
+  try {
+    await request.delete(KEYS, { data: { onboardedAt: true } });
+    await page.route("**/api/profile", (route) => route.fulfill({ json: { profileName: null, useCases: null, needsFirstRun: true } }));
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/start$/);
+    // A browser already marked onboarded shows the home at once.
+    await page.addInitScript(() => localStorage.setItem("vas:onboarded", "1"));
+    await page.route("**/api/profile", (route) => route.fulfill({ json: { profileName: null, useCases: null, needsFirstRun: false } }));
+    await page.goto("/");
+    await expect(page.getByRole("textbox", { name: "Message" })).toBeVisible();
+    await expect(page).toHaveURL("/");
+  } finally {
+    await page.unrouteAll();
+    await restore(request);
   }
 });

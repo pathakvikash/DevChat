@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import OrreryMark from "@/app/components/OrreryMark";
 import { useTheme } from "@/app/components/ThemeProvider";
-import { fetchSettings, saveSettings } from "@/app/hooks/useSettingsApi";
+import { fetchSettings, forgetProfile, saveSettings } from "@/app/hooks/useSettingsApi";
 import { fetchModels } from "@/app/hooks/useModelsApi";
 import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
 import { pickDefaultModel } from "@/lib/defaultModel";
-import { MAX_NAME, MODE_CHOICES, parseDefaultMode, parseUseCases, USE_CASES, type DefaultMode, type UseCaseId } from "@/lib/firstRun";
+import { MAX_NAME, MODE_CHOICES, ONBOARDED_KEY, parseDefaultMode, parseUseCases, USE_CASES, type DefaultMode, type UseCaseId } from "@/lib/firstRun";
 import type { ModelInfo } from "@/app/components/conversation/types";
 
 // Three answers to the same question, so the choice is something you can read.
@@ -45,7 +46,7 @@ const STEPS = 5;
 /** One choice in a radio group, drawn as a tile. The real input stays focusable for the keyboard. */
 function Tile({ name, value, checked, onChange, title, children }: { name: string; value: string; checked: boolean; onChange: () => void; title: string; children?: React.ReactNode }) {
   return (
-    <label className="glass-card flex cursor-pointer flex-col gap-1 rounded-[var(--glass-radius-md)] p-4 has-[:checked]:outline-2 has-[:checked]:outline-green-500 has-[:focus-visible]:outline-offset-2">
+    <label className="glass-card flex cursor-pointer flex-col gap-1 rounded-[var(--glass-radius-md)] p-4 has-[:checked]:outline-2 has-[:checked]:outline-green-500 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[var(--glass-accent-strong)]">
       <input type={name === "use" ? "checkbox" : "radio"} name={name} value={value} checked={checked} onChange={onChange} className="sr-only" />
       <span className="flex items-center justify-between gap-2 text-sm font-semibold">
         {title}
@@ -69,6 +70,13 @@ export default function StartPage() {
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [savedModel, setSavedModel] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Settings load: Continue and Finish wait for it (a late answer must not overwrite choices), and after a failed
+  // load only fields the person touched are saved, so defaults never replace real saved values.
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const touched = useRef(new Set<string>());
+  const [saveError, setSaveError] = useState(false); // a screen's save failed; the flow goes on
+  const [leaveError, setLeaveError] = useState<string | null>(null); // the final save failed; where it was heading
   const body = useRef<HTMLDivElement>(null);
 
   const name = typedName ?? (savedName || session?.user?.name?.trim().split(/\s+/)[0] || "");
@@ -82,7 +90,8 @@ export default function StartPage() {
         setMode(parseDefaultMode(s.defaultMode as string | null));
         setSavedModel(s.defaultModel ?? null);
       })
-      .catch(() => {});
+      .catch(() => setLoadFailed(true))
+      .finally(() => setLoaded(true));
     fetchModels().then(setModels).catch(() => setModels([]));
   }, []);
 
@@ -92,37 +101,56 @@ export default function StartPage() {
     (el?.querySelector<HTMLElement>("input:checked") ?? el?.querySelector<HTMLElement>("input"))?.focus();
   }, [step]);
 
-  const saveFor = (s: number): Record<string, string> =>
-    [
-      { profileName: name.trim().slice(0, MAX_NAME) },
-      { useCases: JSON.stringify(useCases) },
-      { answerStyle: style },
-      { defaultMode: mode },
-      {},
-    ][s];
+  const saveFor = (s: number): Record<string, string> => {
+    const key = ["profileName", "useCases", "answerStyle", "defaultMode"][s];
+    if (!key || (loadFailed && !touched.current.has(key))) return {};
+    return {
+      profileName: { profileName: name.trim().slice(0, MAX_NAME) },
+      useCases: { useCases: JSON.stringify(useCases) },
+      answerStyle: { answerStyle: style },
+      defaultMode: { defaultMode: mode },
+    }[key]!;
+  };
+  const touch = (key: string) => touched.current.add(key);
 
   async function go(delta: number) {
-    if (busy) return;
+    if (busy || !loaded) return;
     const next = step + delta;
     if (next >= STEPS) return void finish("/");
-    await saveSettings(saveFor(step)).catch(() => {}); // kept even if the person quits here
+    setBusy(true);
+    try {
+      await saveSettings(saveFor(step)); // kept even if the person quits here
+      forgetProfile();
+      setSaveError(false);
+    } catch {
+      setSaveError(true); // the flow goes on
+    }
+    setBusy(false);
     setStep(Math.max(0, next));
   }
 
-  /** Marks the setup done (also when skipped) and leaves. The server stamps the date. */
-  async function finish(to: string, save = true) {
+  /** Saves this screen, marks the setup done (also when skipped) and leaves. The server stamps the date.
+   *  If that fails the person stays here with Retry, or can go on to a new chat, which also ends the first-run state. */
+  async function finish(to: string) {
+    if (busy || !loaded) return;
     setBusy(true);
-    await fetch("/api/settings/keys", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...(save ? saveFor(step) : {}), onboarded: true }),
-    }).catch(() => {});
-    router.push(to);
+    setLeaveError(null);
+    try {
+      await saveSettings({ ...saveFor(step), onboarded: true });
+      forgetProfile();
+      try {
+        localStorage.setItem(ONBOARDED_KEY, "1");
+      } catch {}
+      router.push(to);
+    } catch {
+      setLeaveError(to);
+      setBusy(false);
+    }
   }
 
   // Enter = continue with what is shown. Buttons and links keep Enter for themselves.
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter" && !(e.target as HTMLElement).closest("button, a, select")) {
+    if (e.key === "Enter" && !e.repeat && !e.nativeEvent.isComposing && !(e.target as HTMLElement).closest("button, a, select")) {
       e.preventDefault();
       void go(1);
     }
@@ -137,7 +165,7 @@ export default function StartPage() {
     <main onKeyDown={onKeyDown} className="flex min-h-screen flex-col items-center bg-[var(--background)] px-4 py-6 text-[var(--foreground)]">
       <div className="flex w-full max-w-xl items-center justify-between">
         <OrreryMark decorative size={28} />
-        <button type="button" onClick={() => finish("/", false)} disabled={busy} className="focus-ring rounded-full px-3 py-1.5 text-sm text-[var(--foreground)]/60 hover:text-[var(--foreground)]">
+        <button type="button" onClick={() => finish("/")} disabled={busy || !loaded} className="focus-ring rounded-full px-3 py-1.5 text-sm text-[var(--foreground)]/60 hover:text-[var(--foreground)]">
           Skip setup
         </button>
       </div>
@@ -154,7 +182,7 @@ export default function StartPage() {
             <>
               <h1 className="mb-2 text-2xl font-bold">What should we call you?</h1>
               <p className="mb-4 text-sm text-[var(--foreground)]/60">Orrery uses it to greet you and in its answers. You can leave it empty.</p>
-              <input aria-label="Your name" value={name} maxLength={MAX_NAME} onChange={(e) => setTypedName(e.target.value)} placeholder="Your name" className="glass-input w-full rounded-[var(--glass-radius-md)] px-4 py-3 text-base" />
+              <input aria-label="Your name" value={name} maxLength={MAX_NAME} onChange={(e) => { touch("profileName"); setTypedName(e.target.value); }} placeholder="Your name" className="glass-input w-full rounded-[var(--glass-radius-md)] px-4 py-3 text-base" />
             </>
           )}
 
@@ -164,7 +192,7 @@ export default function StartPage() {
               <p className="mb-4 text-sm text-[var(--foreground)]/60">Pick any. They set the starter prompts you see. You can pick none.</p>
               <div className="grid grid-cols-2 gap-3">
                 {USE_CASES.map((u) => (
-                  <Tile key={u.id} name="use" value={u.id} title={u.label} checked={useCases.includes(u.id)} onChange={() => setUseCases(useCases.includes(u.id) ? useCases.filter((x) => x !== u.id) : [...useCases, u.id])} />
+                  <Tile key={u.id} name="use" value={u.id} title={u.label} checked={useCases.includes(u.id)} onChange={() => { touch("useCases"); setUseCases(useCases.includes(u.id) ? useCases.filter((x) => x !== u.id) : [...useCases, u.id]); }} />
                 ))}
               </div>
             </fieldset>
@@ -174,11 +202,11 @@ export default function StartPage() {
             <fieldset>
               <legend className="mb-2 text-2xl font-bold">How should answers sound?</legend>
               <p className="mb-4 text-sm text-[var(--foreground)]/60">Same question, three ways: &ldquo;Why is the sky blue?&rdquo;</p>
-              <div className="mb-4 flex gap-2" role="presentation">
+              <div className="mb-4 flex gap-2">
                 {STYLES.map((o) => (
                   <label key={o.id} className="flex-1 cursor-pointer">
-                    <input type="radio" name="style" value={o.id} checked={style === o.id} onChange={() => setStyle(o.id)} className="peer sr-only" />
-                    <span className="glass-button block rounded-[var(--glass-radius-md)] px-3 py-2 text-center text-sm peer-checked:outline-2 peer-checked:outline-green-500 peer-checked:font-semibold peer-focus-visible:outline-offset-2">
+                    <input type="radio" name="style" value={o.id} checked={style === o.id} onChange={() => { touch("answerStyle"); setStyle(o.id); }} className="peer sr-only" />
+                    <span className="glass-button block rounded-[var(--glass-radius-md)] px-3 py-2 text-center text-sm peer-checked:outline-2 peer-checked:outline-green-500 peer-checked:font-semibold peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--glass-accent-strong)]">
                       {o.label}
                     </span>
                   </label>
@@ -196,7 +224,7 @@ export default function StartPage() {
               <p className="mb-4 text-sm text-[var(--foreground)]/60">This is how new chats start. You can switch any chat later.</p>
               <div className="flex flex-col gap-3">
                 {MODE_CHOICES.map((m) => (
-                  <Tile key={m.id} name="mode" value={m.id} title={m.label} checked={mode === m.id} onChange={() => setMode(m.id)}>
+                  <Tile key={m.id} name="mode" value={m.id} title={m.label} checked={mode === m.id} onChange={() => { touch("defaultMode"); setMode(m.id); }}>
                     <span className="text-sm text-[var(--foreground)]/60">{m.hint}</span>
                   </Tile>
                 ))}
@@ -236,13 +264,23 @@ export default function StartPage() {
           )}
         </div>
 
+        {saveError && !leaveError && (
+          <p role="alert" className="mt-4 text-sm text-amber-500">Could not save this answer. You can go on and change it in Settings later.</p>
+        )}
+        {leaveError && (
+          <p role="alert" className="mt-4 text-sm text-amber-500">
+            Could not finish setup.{" "}
+            <button type="button" onClick={() => finish(leaveError)} className="focus-ring rounded underline">Retry</button>{" "}
+            or <Link href="/c/new" className="focus-ring rounded underline">Continue anyway</Link>
+          </p>
+        )}
         <div className="mt-8 flex items-center justify-between">
           <button type="button" onClick={() => go(-1)} disabled={step === 0 || busy} className="focus-ring flex items-center gap-1 rounded-full px-3 py-2 text-sm text-[var(--foreground)]/70 hover:text-[var(--foreground)] disabled:invisible">
             <ArrowLeft size={16} aria-hidden /> Back
           </button>
           <div className="flex items-center gap-3">
             <span className="hidden text-xs text-[var(--foreground)]/40 sm:inline">or press Enter</span>
-            <button type="button" onClick={() => go(1)} disabled={busy} className="glass-button-primary flex items-center gap-2 rounded-[var(--glass-radius-md)] px-5 py-2.5 font-medium text-white disabled:opacity-50">
+            <button type="button" onClick={() => go(1)} disabled={busy || !loaded} className="focus-ring glass-button-primary flex items-center gap-2 rounded-[var(--glass-radius-md)] px-5 py-2.5 font-medium text-white disabled:opacity-50">
               {step === STEPS - 1 ? "Finish" : "Continue"} <ArrowRight size={16} aria-hidden />
             </button>
           </div>

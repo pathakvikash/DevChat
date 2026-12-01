@@ -104,6 +104,8 @@ export default function ProfileDialog({
     try {
       await saveSettings({ customInstructions: instructions });
       setInstructionsSaved(true);
+    } catch {
+      // stays unsaved: the Save button remains
     } finally {
       setSavingInstructions(false);
     }
