@@ -82,8 +82,10 @@ let gen = 0; // bumps on every frame `hello`: a new page instance restarts its c
 let current; // resolves the bar that is up
 const queue = [];
 function denyAll() {
+  // Empty the queue first: resolving the shown bar would otherwise show the next old request.
+  const old = queue.splice(0);
   current?.(false);
-  for (const q of queue.splice(0)) q.resolve(false);
+  for (const q of old) q.resolve(false);
 }
 function next() {
   if (current) return;

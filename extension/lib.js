@@ -67,6 +67,6 @@ export function scriptErrorMessage(url, err) {
 
 // Shorten a page title for the approval bar; bidi controls could reorder the text around it.
 export const clip = (s, n) => {
-  s = String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "");
+  s = String(s ?? "").replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
   return s.length > n ? `${s.slice(0, n)}…` : s;
 };
