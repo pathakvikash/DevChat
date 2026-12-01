@@ -131,10 +131,12 @@ export default function ConversationPane({ conversationId, focused, initialPromp
     return () => registerStop?.(conversationId, null);
   }, [conversationId, registerStop]);
   useEffect(() => { setPaneCaps?.(conversationId, p.modelCaps); }, [conversationId, p.modelCaps, setPaneCaps]);
+  const loadedId = p.conversation?.id;
   useEffect(() => {
+    if (!loadedId) return; // not loaded yet: keep the parent the split view already recorded
     setPaneParent?.(conversationId, isSide && parentId ? parentId : null);
     return () => setPaneParent?.(conversationId, null);
-  }, [conversationId, isSide, parentId, setPaneParent]);
+  }, [conversationId, loadedId, isSide, parentId, setPaneParent]);
 
   const panel = usePanel(conversationId);
   const { hostTools } = useFolders();
