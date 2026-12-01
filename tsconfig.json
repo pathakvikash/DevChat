@@ -47,7 +47,9 @@
     ".next-sanity-s2/types/**/*.ts",
     ".next-sanity-s2/dev/types/**/*.ts",
     ".next-sanity-ext/types/**/*.ts",
-    ".next-sanity-ext/dev/types/**/*.ts"
+    ".next-sanity-ext/dev/types/**/*.ts",
+    ".next-sanity-3297/types/**/*.ts",
+    ".next-sanity-3297/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

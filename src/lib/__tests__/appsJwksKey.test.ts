@@ -4,10 +4,11 @@ const state = vi.hoisted(() => ({
   row: null as null | { id: string; userId: null; key: string; value: string },
   findUnique: vi.fn(),
   create: vi.fn(),
+  update: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({
   prisma: {
-    appSetting: { findUnique: state.findUnique, create: state.create },
+    appSetting: { findUnique: state.findUnique, create: state.create, update: state.update },
   },
 }));
 
@@ -65,5 +66,29 @@ describe("Orrery JWKS signing key", () => {
 
     expect(key.kid).toBe("winner-kid");
     expect(lookup).toBe(2);
+  });
+
+  it("replaces a stored key that no longer decrypts (AUTH_SECRET rotated)", async () => {
+    const { privateKey } = await generateKeyPair("ES256", { extractable: true });
+    process.env.AUTH_SECRET = "old-secret";
+    state.row = {
+      id: "orrery-signing-key",
+      userId: null,
+      key: "orrery-signing-key",
+      value: encryptValue(JSON.stringify({ kid: "old-kid", privateKey: await exportJWK(privateKey) })),
+    };
+    process.env.AUTH_SECRET = "new-secret";
+    state.update.mockReset().mockImplementation(async ({ data }) => {
+      state.row = { ...state.row!, ...data };
+      return state.row;
+    });
+
+    vi.resetModules();
+    const { getSigningKey: getFreshSigningKey } = await import("@/lib/apps/signingKey");
+    const key = await getFreshSigningKey();
+
+    expect(state.update).toHaveBeenCalledTimes(1);
+    expect(key.kid).not.toBe("old-kid");
+    expect(JSON.parse(decryptValue(state.row!.value)).kid).toBe(key.kid);
   });
 });
