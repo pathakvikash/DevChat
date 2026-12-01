@@ -101,12 +101,12 @@ describe("kit ES256 verification with Orrery JWKS", () => {
     await expect(verifyOrreryToken(`Bearer ${none}`, { appId: APP, orreryUrl: "https://orrery.test", jwks: true })).rejects.toThrow(/unsupported alg/);
   });
 
-  it("accepts a JWKS entry with a private field but never publishes it", async () => {
+  it("rejects a JWKS entry with a private field and never publishes it", async () => {
     const privateJwk = privateKey.export({ format: "jwk" });
     const jwkWithPrivateField = { ...publicJwk, d: privateJwk.d };
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ keys: [jwkWithPrivateField] }));
     const token = await signJwksAppToken({ appId: APP, email: "person@example.com" });
-    await expect(verifyOrreryToken(`Bearer ${token}`, { appId: APP, orreryUrl: "https://orrery.test", jwks: true })).resolves.toMatchObject({ email: "person@example.com" });
+    await expect(verifyOrreryToken(`Bearer ${token}`, { appId: APP, orreryUrl: "https://orrery.test", jwks: true })).rejects.toThrow(/invalid signing key/);
 
     signing.getSigningKey.mockResolvedValue({ kid, privateKey, publicJwk: jwkWithPrivateField });
     const response = await getJwks();

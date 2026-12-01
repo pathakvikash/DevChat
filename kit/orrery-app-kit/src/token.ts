@@ -138,7 +138,7 @@ async function jwkFor(kid: string, url: string): Promise<Record<string, unknown>
     found = keys.keys.find((k) => k.kid === kid);
   }
   if (!found) throw new OrreryAuthError("unknown signing key");
-  if (found.kty !== "EC" || found.crv !== "P-256" || typeof found.x !== "string" || typeof found.y !== "string")
+  if (found.kty !== "EC" || found.crv !== "P-256" || typeof found.x !== "string" || typeof found.y !== "string" || found.d !== undefined)
     throw new OrreryAuthError("invalid signing key");
   return found;
 }

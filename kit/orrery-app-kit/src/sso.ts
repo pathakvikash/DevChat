@@ -22,7 +22,7 @@ export function ssoHandler(o: SsoOptions): (req: Request) => Promise<Response> {
     try {
       const { email } = await verifyHandoffToken(url.searchParams.get("token"), {
         secret: o.secret,
-        jwks: o.secret === undefined,
+        jwks: !o.secret,
         appId: o.appId,
         issuer: o.issuer,
         jtiStore: o.jtiStore,

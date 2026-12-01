@@ -27,7 +27,7 @@ export function envAuthenticate(): (req: Request) => Promise<{ email: string }> 
     const secret = process.env.ORRERY_APP_SECRET;
     return await verifyOrreryToken(req.headers.get("authorization"), {
       secret,
-      jwks: secret === undefined,
+      jwks: !secret,
       appId: process.env.ORRERY_APP_ID ?? "",
       issuer: process.env.ORRERY_ISSUER || "orrery",
     });
