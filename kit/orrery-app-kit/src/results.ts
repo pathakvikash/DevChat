@@ -63,7 +63,8 @@ export const model3d = (file: string, title?: string, opts: { link?: string; lin
   format: "stl",
   ...(title && { title }),
   file,
-  ...opts,
+  ...(opts.link && { link: opts.link }),
+  ...(opts.linkParams && { linkParams: opts.linkParams }),
 });
 
 export const job = (jobId: string, statusTool: string, opts: { title?: string; pollMs?: number } = {}): OrreryResult => ({

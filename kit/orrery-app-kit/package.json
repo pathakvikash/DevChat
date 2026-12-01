@@ -5,7 +5,7 @@
   "license": "MIT",
   "author": "Vikash Pathak",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": ["./suite-strip.js"],
   "engines": { "node": ">=20" },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -22,5 +22,6 @@
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": { "react": ">=18" },
-  "peerDependenciesMeta": { "react": { "optional": true } }
+  "peerDependenciesMeta": { "react": { "optional": true } },
+  "devDependencies": { "typescript": "^5", "@types/node": "^20", "@types/react": "^19" }
 }
