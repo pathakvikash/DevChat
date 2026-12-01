@@ -28,5 +28,6 @@ That Orrery must allow this extension id (it does by default; `ORRERY_EXTENSION_
 
 ## Privacy
 
-Page text is read only when Orrery asks for it during a chat, or when you use a menu item. Nothing is sent
-anywhere except your Orrery server.
+The page you are looking at is read without asking when the AI needs it during a chat (or when you use a menu
+item). Listing your open tabs, or reading any other tab, needs your Allow click each time. Whatever is read is
+sent to your model provider and saved in that chat's history.

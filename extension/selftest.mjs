@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { isValidServer, clampMaxChars, isBridgeMessage, buildMenus, freshPending, scriptErrorMessage } from "./lib.js";
+import { isValidServer, clampMaxChars, isBridgeMessage, buildMenus, freshPending, scriptErrorMessage, needsApproval } from "./lib.js";
 
 assert(isValidServer("https://a.com") && isValidServer("http://localhost:3000"));
 assert(!isValidServer("ftp://a.com") && !isValidServer("nope") && !isValidServer("javascript:alert(1)"));
@@ -20,6 +20,9 @@ assert(scriptErrorMessage("chrome://settings", "x").includes("chrome://"));
 assert(scriptErrorMessage("https://chromewebstore.google.com/x", "x").includes("Web Store"));
 assert(scriptErrorMessage("file:///a.txt", "x").includes("file URLs"));
 assert(scriptErrorMessage("https://a.com/x.pdf", "x").includes("PDF"));
+
+assert(needsApproval("listTabs", {}, 1) && needsApproval("readPage", { tabId: 2 }, 1) && needsApproval("readPage", { tabId: 0 }, 1));
+assert(!needsApproval("readPage", {}, 1) && !needsApproval("readPage", { tabId: 1 }, 1) && !needsApproval("readPage", { tabId: null }, 1) && !needsApproval("screenshot", {}, 1));
 
 const mf = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url)));
 const files = [mf.side_panel.default_path, mf.background.service_worker, ...Object.values(mf.icons), "panel.js", "panel.css", "lib.js"];

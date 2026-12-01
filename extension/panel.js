@@ -1,6 +1,6 @@
 import {
   NS, DEFAULT_SERVER, isValidServer, clampMaxChars, isBridgeMessage,
-  freshPending, pageReader, scriptErrorMessage,
+  freshPending, pageReader, scriptErrorMessage, needsApproval,
 } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
@@ -70,11 +70,39 @@ window.addEventListener("message", async (e) => {
   }
 });
 
+// One approval bar at a time; requests queue behind it. The bar lives here, outside the framed page, so Orrery cannot answer it.
+let gate = Promise.resolve();
+function approve(text) {
+  const p = gate.then(
+    () =>
+      new Promise((resolve) => {
+        const done = (ok) => {
+          $("approval").hidden = true;
+          resolve(ok);
+        };
+        $("approval-text").textContent = text;
+        $("allow").onclick = () => done(true);
+        $("deny").onclick = () => done(false);
+        $("approval").hidden = false;
+        $("allow").focus();
+      }),
+  );
+  gate = p;
+  return p;
+}
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const DECLINED = "The user declined.";
+
 async function handle(method, p) {
   if (method === "readPage") {
     const tab = p.tabId != null ? await chrome.tabs.get(p.tabId) : await activeTab();
     if (!tab) throw new Error("No active tab.");
     if (tab.windowId !== winId) throw new Error("That tab is in another browser window.");
+    if (needsApproval(method, p, (await activeTab())?.id)) {
+      let host = "";
+      try { host = new URL(tab.url).host; } catch {}
+      if (!(await approve(`Orrery wants to read the tab “${clip(tab.title ?? "", 80)}” (${host}).`))) throw new Error(DECLINED);
+    }
     const max = clampMaxChars(p.maxChars);
     try {
       const [r] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageReader, args: [max] });
@@ -84,6 +112,7 @@ async function handle(method, p) {
     }
   }
   if (method === "listTabs") {
+    if (!(await approve("Orrery wants to see the titles and links of the open tabs in this window."))) throw new Error(DECLINED);
     return (await chrome.tabs.query({ windowId: winId }))
       .filter((t) => /^https?:/.test(t.url ?? ""))
       .map((t) => ({ id: t.id, title: t.title, url: t.url, active: t.active }));

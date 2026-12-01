@@ -31,6 +31,14 @@ export function buildMenus(actions) {
   ];
 }
 
+// Privacy gate: the active tab is read freely; listing tabs or reading any other tab needs the user's click.
+export function needsApproval(method, params, activeTabId) {
+  if (method === "listTabs") return true;
+  if (method !== "readPage") return false;
+  const id = params?.tabId;
+  return id != null && id !== activeTabId;
+}
+
 export function freshPending(p, now) {
   return !!p && typeof p.at === "number" && now - p.at <= 60000;
 }

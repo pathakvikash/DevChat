@@ -99,20 +99,44 @@ test("the bridge connects and /api/chat carries browserTools", async () => {
   expect(body.browserTab).toMatchObject({ title: "Orrery" });
 });
 
-test("listTabs and readPage answer from the real tabs", async () => {
+/** Starts a call, waits for the connector's approval bar (in panel.html, outside the frame), and clicks the given button. */
+async function callAndAnswer(button: "Allow" | "Deny", method: string, params: object = {}, barText?: RegExp) {
+  const result = callFromFrame(method, params);
+  const bar = panel.locator("#approval");
+  await expect(bar).toBeVisible();
+  if (barText) await expect(bar).toHaveText(barText);
+  await expect(panel.locator("#allow")).toBeFocused();
+  await bar.getByRole("button", { name: button }).click();
+  await expect(bar).toBeHidden();
+  return result;
+}
+
+test("listTabs and readPage answer from the real tabs once the user allows", async () => {
   await expect(camera()).toBeVisible({ timeout: 60_000 });
   // The panel is opened as a tab here, so its own tab is the "active tab of its window"; the test page is addressed by id.
-  const tabs = await callFromFrame("listTabs");
+  const tabs = await callAndAnswer("Allow", "listTabs", {}, /titles and links of the open tabs/);
   expect(tabs.ok).toBe(true);
   const list = tabs.value as Array<{ id: number; title: string; url: string }>;
   const target = list.find((t) => t.url === TEST_URL);
   expect(target?.title).toBe("Quokka Facts");
-  const page = await callFromFrame("readPage", { tabId: target!.id });
+  const page = await callAndAnswer("Allow", "readPage", { tabId: target!.id }, /read the tab “Quokka Facts” \(page\.test\)/);
   expect(page.ok).toBe(true);
   expect(page.value).toMatchObject({ title: "Quokka Facts", text: ARTICLE, truncated: false });
-  // Chrome-internal pages report why they cannot be read instead of hanging.
+  // The active tab (here the panel itself, a chrome-extension page) needs no click and reports why it cannot be read.
   const own = await callFromFrame("readPage", {});
   expect(own.ok).toBe(false);
+  await expect(panel.locator("#approval")).toBeHidden();
+});
+
+test("Deny answers 'declined' and reads nothing", async () => {
+  await expect(camera()).toBeVisible({ timeout: 60_000 });
+  const tabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, TEST_URL);
+  const read = await callAndAnswer("Deny", "readPage", { tabId });
+  expect(read.ok).toBe(false);
+  expect(read.error).toMatch(/declined/);
+  const list = await callAndAnswer("Deny", "listTabs");
+  expect(list.ok).toBe(false);
+  expect(list.error).toMatch(/declined/);
 });
 
 test("a pending right-click action reaches the panel of its own window only", async () => {

@@ -6,7 +6,7 @@ import type { BrowserAction } from "@/lib/browserExtension";
 
 const NS = "orrery-ext";
 const V = 1;
-const CALL_TIMEOUT_MS = 20_000;
+const CALL_TIMEOUT_MS = 120_000; // long enough for the user to answer an approval bar
 const EXT_FLAG = "vas:ext";
 
 export interface BrowserTab {
@@ -106,14 +106,14 @@ export function startBrowserBridge() {
   window.parent.postMessage({ ns: NS, v: V, type: "hello" }, "*");
 }
 
-/** Calls a panel method (readPage, listTabs, screenshot). Rejects after 20 s or when the panel says no. */
+/** Calls a panel method (readPage, listTabs, screenshot). Rejects after 120 s or when the panel says no. */
 export function callBrowser<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   if (!parentOrigin) return Promise.reject(new Error("The Orrery browser panel is not connected."));
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error(`The browser panel did not answer ${method} within 20 seconds.`));
+      reject(new Error(`The browser panel did not answer ${method} within ${CALL_TIMEOUT_MS / 1000} seconds.`));
     }, CALL_TIMEOUT_MS);
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
     post({ type: "call", id, method, params });

@@ -57,13 +57,18 @@ Handshake:
 
 Requests (Orrery → panel) and replies:
 - `{ns,v,type:"call", id, method, params}` → `{ns,v,type:"result", id, ok:true, value}` or `{…, ok:false, error}`.
-- Orrery gives up after 20 s with an error.
+- Orrery gives up after 120 s with an error (a call may wait for the user's approval).
 
 | method | params | value |
 |---|---|---|
-| `readPage` | `{ tabId?: number, maxChars?: number }` (default active tab; a `tabId` from another window is rejected; maxChars 30000, cap 100000) | `{ tabId, url, title, text, selection, truncated }` |
-| `listTabs` | `{}` | `[{ id, title, url, active }]` for the panel's window, http(s) only |
+| `readPage` | `{ tabId?: number, maxChars?: number }` (default active tab, no prompt; a `tabId` of another tab in the window shows an Allow/Deny bar; a `tabId` from another window is rejected; maxChars 30000, cap 100000) | `{ tabId, url, title, text, selection, truncated }` |
+| `listTabs` | `{}` | `[{ id, title, url, active }]` for the panel's window, http(s) only; shows an Allow/Deny bar |
 | `screenshot` | `{}` | `{ dataUrl }` (PNG of the visible part of the active tab) |
+
+Privacy: the active tab is read without asking when the AI needs it. Listing tabs and reading any other tab need
+the user's click on an Allow/Deny bar that the panel itself shows (outside the framed page, so Orrery cannot skip or
+fake it). Allow is per request, requests queue one bar at a time, Deny answers `{ok:false, error:"The user declined."}`.
+Whatever is read is sent to the model provider and saved in that chat's history.
 
 Events (panel → Orrery):
 - `{ns,v,type:"tab", tab:{id,title,url}}` when the active tab changes or finishes loading.
