@@ -106,7 +106,10 @@ describe("kit ES256 verification with Orrery JWKS", () => {
     const jwkWithPrivateField = { ...publicJwk, d: privateJwk.d };
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ keys: [jwkWithPrivateField] }));
     const token = await signJwksAppToken({ appId: APP, email: "person@example.com" });
-    await expect(verifyOrreryToken(`Bearer ${token}`, { appId: APP, orreryUrl: "https://orrery.test", jwks: true })).rejects.toThrow(/invalid signing key/);
+    // A fresh JWKS URL so an earlier test's cached public-only key is not reused.
+    await expect(
+      verifyOrreryToken(`Bearer ${token}`, { appId: APP, orreryUrl: "https://orrery.test", jwksUrl: "https://orrery.test/keys-with-d.json", jwks: true }),
+    ).rejects.toThrow(/invalid signing key/);
 
     signing.getSigningKey.mockResolvedValue({ kid, privateKey, publicJwk: jwkWithPrivateField });
     const response = await getJwks();
