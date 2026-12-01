@@ -15,7 +15,11 @@ export interface OrreryManifest {
   capabilities?: ("table" | "timeseries" | "ohlc" | "model3d" | "job" | "link")[];
   deepLinks?: Record<string, string>;
   permission: "read" | "actions";
+  /** Composer suggestions: a read-only tool Orrery calls with `{ query, limit }`. */
+  suggest?: { tool: string; label: string; minChars?: number };
 }
+
+const samePath = (p: string) => p.startsWith("/") && !p.startsWith("//") && !p.includes("\\");
 
 /** Returns the manifest (defaults filled) or throws one readable error listing every problem. */
 export function defineManifest(m: OrreryManifest): OrreryManifest {
@@ -43,15 +47,23 @@ export function defineManifest(m: OrreryManifest): OrreryManifest {
   if (!isUrl(x.mcp?.url)) errs.push("mcp.url: valid URL required");
   if (!["none", "orrery-jwt"].includes(x.auth)) errs.push('auth: "none" or "orrery-jwt"');
   if (!["read", "actions"].includes(x.permission)) errs.push('permission: "read" or "actions"');
-  if (x.sso !== undefined && !(typeof x.sso?.path === "string" && x.sso.path.startsWith("/"))) errs.push('sso.path: must start with "/"');
+  if (x.sso !== undefined && !(typeof x.sso?.path === "string" && samePath(x.sso.path))) errs.push('sso.path: must be a path on the app (start with "/", not "//", no backslash)');
   const caps = x.capabilities ?? [];
   if (!Array.isArray(caps) || caps.some((c: unknown) => !RESULT_TYPES.includes(c as string))) errs.push(`capabilities: subset of ${RESULT_TYPES.join(", ")}`);
+  if (x.suggest !== undefined) {
+    const s = x.suggest;
+    if (typeof s?.tool !== "string" || s.tool.length < 1 || s.tool.length > 128) errs.push("suggest.tool: string of 1-128 chars required");
+    if (typeof s?.label !== "string" || s.label.trim().length < 1 || s.label.trim().length > 24 || !/^[^\u0000-\u001f\u007f-\u009f<>\p{Cf}\uFE00-\uFE0F]+$/u.test(s.label.trim()))
+      errs.push("suggest.label: plain text of 1-24 chars required");
+    if (s?.minChars !== undefined && !(Number.isInteger(s.minChars) && s.minChars >= 0 && s.minChars <= 10)) errs.push("suggest.minChars: integer 0-10");
+  }
   const links = x.deepLinks ?? {};
-  if (typeof links !== "object" || Array.isArray(links) || Object.values(links).some((v) => typeof v !== "string" || !v.startsWith("/")))
-    errs.push('deepLinks: values must be strings starting with "/"');
+  if (typeof links !== "object" || Array.isArray(links) || Object.values(links).some((v) => typeof v !== "string" || !samePath(v)))
+    errs.push('deepLinks: values must be paths on the app (start with "/", not "//", no backslash)');
   if (isUrl(x.baseUrl)) {
     const base = new URL(x.baseUrl);
-    if (base.protocol !== "https:" && base.hostname !== "localhost") errs.push("baseUrl: https required (http only for localhost)");
+    if (base.protocol !== "https:" && !(base.protocol === "http:" && (base.hostname === "localhost" || base.hostname === "127.0.0.1")))
+      errs.push("baseUrl: https required (http only for localhost / 127.0.0.1)");
     for (const [k, v] of [["mcp.url", x.mcp?.url], ["icon", x.icon]] as const)
       if (v !== undefined && isUrl(v) && new URL(v).origin !== base.origin) errs.push(`${k}: must share origin ${base.origin}`);
   }
