@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { isValidServer, clampMaxChars, isBridgeMessage, buildMenus, freshPending, scriptErrorMessage, needsApproval } from "./lib.js";
+import { isValidServer, clampMaxChars, isBridgeMessage, buildMenus, freshPending, scriptErrorMessage, needsApproval, clip } from "./lib.js";
 
 assert(isValidServer("https://a.com") && isValidServer("http://localhost:3000"));
 assert(!isValidServer("ftp://a.com") && !isValidServer("nope") && !isValidServer("javascript:alert(1)"));
@@ -28,3 +28,5 @@ const mf = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url)))
 const files = [mf.side_panel.default_path, mf.background.service_worker, ...Object.values(mf.icons), "panel.js", "panel.css", "lib.js"];
 for (const f of files) assert(existsSync(new URL(`./${f}`, import.meta.url)), `missing ${f}`);
 console.log("selftest ok");
+
+assert.equal(clip("a\u202Eb\u2066c\u2069d", 80), "abcd") && assert.equal(clip("x".repeat(90), 80).length, 81);

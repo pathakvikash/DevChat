@@ -46,6 +46,9 @@ describe("parseBrowserActions", () => {
     expect(JSON.parse(keepWebTextMarker(old, next)!)).toEqual([{ type: "text", text: "b" }, WEB_TEXT_PART]);
     expect(keepWebTextMarker(JSON.stringify([{ type: "text", text: "a" }]), next)).toBe(next);
     expect(keepWebTextMarker(old, old)).toBe(old);
+    // A workflow-posted message carries the mark on its data-agent-message part.
+    const wf = JSON.stringify([{ type: "data-agent-message", data: { from: "workflow", webText: true } }, { type: "text", text: "a" }]);
+    expect(JSON.parse(keepWebTextMarker(wf, next)!)).toEqual([{ type: "text", text: "b" }, WEB_TEXT_PART]);
   });
   it("rejects what breaks a limit", () => {
     expect(parseBrowserActions("x")).toBeNull();

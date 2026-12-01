@@ -34,7 +34,7 @@ export const isBrowserFile = (f: File): boolean => browserFiles.has(f);
 export function keepWebTextMarker(oldParts: string | null, newParts: string | null): string | null {
   if (!oldParts?.includes('"webText":true') || newParts?.includes('"webText":true')) return newParts;
   try {
-    const kept = (JSON.parse(oldParts) as { type?: string; data?: { webText?: unknown } }[]).find((p) => p?.type === "data-web-text" && p?.data?.webText === true);
+    const kept = (JSON.parse(oldParts) as { data?: { webText?: unknown } }[]).find((p) => p?.data?.webText === true);
     return kept ? JSON.stringify([...(newParts ? JSON.parse(newParts) : []), WEB_TEXT_PART]) : newParts;
   } catch {
     return newParts;

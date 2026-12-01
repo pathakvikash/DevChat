@@ -92,7 +92,9 @@ export function useMessageActions({
       } else {
         setMessages((prev: any[]) =>
           prev.map((m) =>
-            m.id === messageId ? { ...m, parts: [{ type: "text", text: content }] } : m,
+            m.id === messageId
+              ? { ...m, parts: [...(m.parts ?? []).filter((p: any) => p?.type === "data-web-text"), { type: "text", text: content }] }
+              : m,
           ),
         );
       }

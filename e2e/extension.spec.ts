@@ -105,7 +105,10 @@ async function callAndAnswer(button: "Allow" | "Deny", method: string, params: o
   const bar = panel.locator("#approval");
   await expect(bar).toBeVisible();
   if (barText) await expect(bar).toHaveText(barText);
-  await expect(panel.locator("#allow")).toBeFocused();
+  // Focus stays in the framed composer; Allow is inert at first so a stray key or double-click cannot approve.
+  await expect(panel.locator("#allow")).not.toBeFocused();
+  await expect(panel.locator("#allow")).toBeDisabled();
+  await expect(panel.locator("#allow")).toBeEnabled();
   await bar.getByRole("button", { name: button }).click();
   await expect(bar).toBeHidden();
   return result;
@@ -126,6 +129,19 @@ test("listTabs and readPage answer from the real tabs once the user allows", asy
   const own = await callFromFrame("readPage", {});
   expect(own.ok).toBe(false);
   await expect(panel.locator("#approval")).toBeHidden();
+});
+
+test("a click on Allow inside the inert window does not approve", async () => {
+  await expect(camera()).toBeVisible({ timeout: 60_000 });
+  const result = callFromFrame("listTabs");
+  const allow = panel.locator("#allow");
+  await expect(panel.locator("#approval")).toBeVisible();
+  await expect(allow).toBeDisabled();
+  await allow.click({ force: true });
+  await expect(panel.locator("#approval")).toBeVisible();
+  await expect(allow).toBeEnabled();
+  await panel.getByRole("button", { name: "Deny" }).click();
+  expect((await result).error).toMatch(/declined/);
 });
 
 test("Deny answers 'declined' and reads nothing", async () => {

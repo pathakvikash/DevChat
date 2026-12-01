@@ -69,6 +69,10 @@ Requests (Orrery → panel) and replies:
 Privacy: the active tab is read without asking when the AI needs it. Listing tabs and reading any other tab need
 the user's click on an Allow/Deny bar that the panel itself shows (outside the framed page, so Orrery cannot skip or
 fake it). Allow is per request, requests queue one bar at a time, Deny answers `{ok:false, error:"The user declined."}`.
+The bar never takes keyboard focus (the composer keeps it), and Allow is inert for 500 ms after the bar appears,
+so typing or a double-click cannot approve it. A bar expires after 115 s (Orrery gives up at 120 s) and counts as
+declined. A reload of the framed page denies the bar and everything queued. After Allow, if the tab's URL or window
+changed since the bar was shown, the call fails with "The tab changed; ask again."
 Whatever is read is sent to the model provider and saved in that chat's history.
 
 Events (panel → Orrery):

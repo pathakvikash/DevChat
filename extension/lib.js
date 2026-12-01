@@ -64,3 +64,9 @@ export function scriptErrorMessage(url, err) {
   if (/\.pdf($|[?#])/i.test(url ?? "") || /pdf/i.test(m)) return "The PDF viewer cannot be read by the extension.";
   return `Cannot read this page: ${m}`;
 }
+
+// Shorten a page title for the approval bar; bidi controls could reorder the text around it.
+export const clip = (s, n) => {
+  s = String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "");
+  return s.length > n ? `${s.slice(0, n)}…` : s;
+};

@@ -1,6 +1,6 @@
 import {
   NS, DEFAULT_SERVER, isValidServer, clampMaxChars, isBridgeMessage,
-  freshPending, pageReader, scriptErrorMessage, needsApproval,
+  freshPending, pageReader, scriptErrorMessage, needsApproval, clip,
 } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
@@ -56,44 +56,67 @@ window.addEventListener("message", async (e) => {
   const m = e.data;
   if (!isBridgeMessage(m)) return;
   if (m.type === "hello") {
+    gen++;
+    denyAll();
     send({ type: "ready", tab: tabInfo(await activeTab()) });
     ready = true;
     deliverPending();
   } else if (m.type === "actions" && Array.isArray(m.actions)) {
     chrome.storage.local.set({ actions: m.actions });
   } else if (m.type === "call") {
+    const g = gen;
+    const reply = (r) => g === gen && send({ type: "result", id: m.id, ...r });
     try {
-      send({ type: "result", id: m.id, ok: true, value: await handle(m.method, m.params ?? {}) });
+      reply({ ok: true, value: await handle(m.method, m.params ?? {}) });
     } catch (err) {
-      send({ type: "result", id: m.id, ok: false, error: String(err?.message ?? err) });
+      reply({ ok: false, error: String(err?.message ?? err) });
     }
   }
 });
 
 // One approval bar at a time; requests queue behind it. The bar lives here, outside the framed page, so Orrery cannot answer it.
-let gate = Promise.resolve();
-function approve(text) {
-  const p = gate.then(
-    () =>
-      new Promise((resolve) => {
-        const done = (ok) => {
-          $("approval").hidden = true;
-          resolve(ok);
-        };
-        $("approval-text").textContent = text;
-        $("allow").onclick = () => done(true);
-        $("deny").onclick = () => done(false);
-        $("approval").hidden = false;
-        $("allow").focus();
-      }),
-  );
-  gate = p;
-  return p;
+// Focus stays in the framed composer; Allow is inert for 500 ms so a stray key or double-click cannot approve it.
+const TTL = 115000; // Orrery gives up at 120 s
+const INERT = 500;
+let gen = 0; // bumps on every frame `hello`: a new page instance restarts its call ids
+let current; // resolves the bar that is up
+const queue = [];
+function denyAll() {
+  current?.(false);
+  for (const q of queue.splice(0)) q.resolve(false);
 }
-const clip = (s, n) => (s.length > n ? `${s.slice(0, n)}…` : s);
+function next() {
+  if (current) return;
+  const q = queue.shift();
+  if (!q) return;
+  if (Date.now() >= q.deadline) { q.resolve(false); return next(); }
+  const timers = [];
+  const allow = $("allow");
+  current = (ok) => {
+    timers.forEach(clearTimeout);
+    current = undefined;
+    allow.disabled = false;
+    $("approval").hidden = true;
+    q.resolve(ok);
+    next();
+  };
+  $("approval-text").textContent = q.text;
+  allow.disabled = true;
+  allow.onclick = () => current?.(true);
+  $("deny").onclick = () => current?.(false);
+  timers.push(setTimeout(() => (allow.disabled = false), INERT), setTimeout(() => current?.(false), q.deadline - Date.now()));
+  $("approval").hidden = false;
+}
+function approve(text, deadline = Date.now() + TTL) {
+  return new Promise((resolve) => {
+    queue.push({ text, deadline, resolve });
+    next();
+  });
+}
 const DECLINED = "The user declined.";
 
 async function handle(method, p) {
+  const asked = Date.now();
   if (method === "readPage") {
     const tab = p.tabId != null ? await chrome.tabs.get(p.tabId) : await activeTab();
     if (!tab) throw new Error("No active tab.");
@@ -101,7 +124,9 @@ async function handle(method, p) {
     if (needsApproval(method, p, (await activeTab())?.id)) {
       let host = "";
       try { host = new URL(tab.url).host; } catch {}
-      if (!(await approve(`Orrery wants to read the tab “${clip(tab.title ?? "", 80)}” (${host}).`))) throw new Error(DECLINED);
+      if (!(await approve(`Orrery wants to read the tab “${clip(tab.title, 80)}” (${host}).`, asked + TTL))) throw new Error(DECLINED);
+      const now = await chrome.tabs.get(tab.id);
+      if (now.url !== tab.url || now.windowId !== winId) throw new Error("The tab changed; ask again.");
     }
     const max = clampMaxChars(p.maxChars);
     try {
@@ -112,7 +137,7 @@ async function handle(method, p) {
     }
   }
   if (method === "listTabs") {
-    if (!(await approve("Orrery wants to see the titles and links of the open tabs in this window."))) throw new Error(DECLINED);
+    if (!(await approve("Orrery wants to see the titles and links of the open tabs in this window.", asked + TTL))) throw new Error(DECLINED);
     return (await chrome.tabs.query({ windowId: winId }))
       .filter((t) => /^https?:/.test(t.url ?? ""))
       .map((t) => ({ id: t.id, title: t.title, url: t.url, active: t.active }));
