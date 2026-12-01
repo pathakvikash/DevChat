@@ -211,6 +211,21 @@ export function SplitViewProvider({ children }: { children: React.ReactNode }) {
       const next: Record<string, PaneInfo> = {};
       for (const c of list) next[c.id] = { title: c.title, model: c.model, workingFolder: c.workingFolder ?? null };
       setInfo(next);
+      // After a reload a side chat's pane learns its parent only after its own fetch; a sidebar click
+      // before that would replace the side chat instead of its main chat. The list above holds only
+      // main chats, so ask each open main chat for its side chats and record the parents now.
+      const open = live.current.ids;
+      const orphans = open.filter((id) => !next[id] && !live.current.parentOf[id]);
+      if (orphans.length) {
+        const found: Record<string, string> = {};
+        await Promise.all(
+          open.filter((id) => next[id]).map(async (pid) => {
+            const sides = await listSideChats(pid).catch(() => []);
+            for (const s of sides) if (orphans.includes(s.id)) found[s.id] = pid;
+          }),
+        );
+        if (Object.keys(found).length) setParentOf((prev) => ({ ...found, ...prev }));
+      }
     } catch {
       // Titles are cosmetic; the panes still work without them.
     }
