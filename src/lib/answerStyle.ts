@@ -1,4 +1,4 @@
-export const ANSWER_STYLES = ["plain", "standard", "expert", "off"] as const;
+export const ANSWER_STYLES = ["plain", "standard", "expert", "visual", "off"] as const;
 export type AnswerStyle = (typeof ANSWER_STYLES)[number];
 
 /** The saved `answerStyle` setting; anything unset or unknown is "standard". */

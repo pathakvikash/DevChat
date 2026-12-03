@@ -4,7 +4,8 @@ import GoogleConnection from "@/app/components/GoogleConnection";
 import BridgeSettings from "@/app/components/BridgeSettings";
 import { useEffect, useState, useMemo, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import { Trash2, Save, RotateCcw, Loader2, Cable, Database, ExternalLink, Search, Terminal, Copy, Check, FolderPlus, AppWindow, Plus } from "lucide-react";
+import { signOut, useSession } from "next-auth/react";
+import { Trash2, Save, RotateCcw, Loader2, Cable, Database, ExternalLink, Search, Terminal, Copy, Check, FolderPlus, AppWindow, Plus, Download } from "lucide-react";
 import Link from "next/link";
 import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
 import {
@@ -21,7 +22,7 @@ import {
 } from "@/app/hooks/useSettingsApi";
 import { fetchModelCatalog } from "@/app/hooks/useModelsApi";
 import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
-import { MAX_NAME, MODE_CHOICES, parseDefaultMode, parseUseCases, USE_CASES, type DefaultMode, type UseCaseId } from "@/lib/firstRun";
+import { MAX_NAME, MODE_CHOICES, ONBOARDED_KEY, parseDefaultMode, parseUseCases, USE_CASES, type DefaultMode, type UseCaseId } from "@/lib/firstRun";
 import { PROVIDERS, type ProviderDef } from "@/lib/providers";
 import type { ProviderStatus } from "@/lib/models";
 import { actionsFromSetting, DEFAULT_BROWSER_ACTIONS, MAX_BROWSER_ACTIONS, parseBrowserActions, type BrowserAction } from "@/lib/browserExtension";
@@ -88,6 +89,7 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [modelsList, setModelsList] = useState<ModelInfo[]>([]);
+  const [extensionCopied, setExtensionCopied] = useState(false);
 
   const modelGroups = useMemo(() => groupModelsByProvider(modelsList), [modelsList]);
   const cliReady = useMemo(
@@ -274,6 +276,16 @@ export default function SettingsPage() {
       setTimeout(() => setCopied(false), 2000);
     } catch {
       // clipboard unavailable; the command is selectable
+    }
+  }
+
+  async function copyExtensionsAddress() {
+    try {
+      await navigator.clipboard.writeText("chrome://extensions");
+      setExtensionCopied(true);
+      setTimeout(() => setExtensionCopied(false), 2000);
+    } catch {
+      toast("Couldn't copy the Chrome extensions address.", "error");
     }
   }
 
@@ -572,10 +584,13 @@ export default function SettingsPage() {
                 <option value="plain">Plain</option>
                 <option value="standard">Standard</option>
                 <option value="expert">Expert</option>
+                <option value="visual">Visual</option>
                 <option value="off">Off</option>
               </select>
               <p className="text-xs text-zinc-500 mt-1">
-                Clear answers: plain words, answer first, says when it isn&apos;t sure.
+                {answerStyle === "visual"
+                  ? "Explanations use blocks you can open, not long text."
+                  : "Clear answers: plain words, answer first, says when it isn't sure."}
               </p>
             </div>
 
@@ -656,15 +671,24 @@ export default function SettingsPage() {
 
             {/* Browser side panel */}
             <div id="browser" className="glass-card rounded-[var(--glass-radius-xl)] p-6">
-              <h2 className="text-xl font-bold mb-1">Browser</h2>
+              <h2 className="text-xl font-bold mb-1">Browser extension</h2>
               <p className="text-sm text-zinc-400 mb-3">
-                The Orrery Chrome extension opens Orrery in the side panel next to any tab. Chat can read the page you are on, list your tabs and
-                attach a screenshot, and you can right-click selected text to ask Orrery about it. Your chats, models and settings all stay in Orrery.
+                Open Orrery beside any tab to chat with page context, selected text, and screenshots.
               </p>
-              <ol className="list-decimal pl-5 mb-4 space-y-1 text-sm text-zinc-300">
-                <li>Open <code className="font-mono">chrome://extensions</code> and turn on Developer mode.</li>
-                <li>Click Load unpacked and pick the <code className="font-mono">extension</code> folder of the Orrery repo.</li>
-                <li>Pin Orrery, then click it on any tab.</li>
+              <a href="/orrery-extension.zip" download className="focus-ring mb-4 inline-flex items-center gap-2 rounded-[var(--glass-radius-md)] px-4 py-2 glass-button-primary text-white">
+                <Download size={16} aria-hidden />
+                Download extension
+              </a>
+              <ol className="mb-4 list-decimal space-y-2 pl-5 text-sm text-zinc-300">
+                <li className="flex flex-wrap items-center gap-2">
+                  Open <code className="font-mono">chrome://extensions</code>
+                  <button type="button" onClick={copyExtensionsAddress} className="focus-ring inline-flex items-center gap-1 rounded-[var(--glass-radius-md)] px-2 py-1 glass-button text-xs">
+                    {extensionCopied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
+                    {extensionCopied ? "Copied" : "Copy"}
+                  </button>
+                </li>
+                <li>Turn on Developer mode.</li>
+                <li>Drag the unzipped <code className="font-mono">extension</code> folder onto the page, or click <strong>Load unpacked</strong> and select it.</li>
               </ol>
               <BrowserActionsSection />
             </div>
@@ -770,6 +794,7 @@ export default function SettingsPage() {
             ) : (
               <p className="text-zinc-400">Failed to load analytics</p>
             )}
+            <AccountDeletionSection />
           </div>
         </main>
   );
@@ -995,6 +1020,8 @@ function PersonalizationSection() {
   const [mode, setMode] = useState<DefaultMode>("chat");
   const [loaded, setLoaded] = useState(false);
   const [note, setNote] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   useEffect(() => {
     apiFetchSettings()
@@ -1023,13 +1050,37 @@ function PersonalizationSection() {
     });
   }
 
+  async function resetSetup() {
+    setResetting(true);
+    setResetError(null);
+    try {
+      const res = await fetch("/api/settings/keys", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboardedAt: true }),
+      });
+      if (!res.ok) throw new Error(`Request failed (${res.status})`);
+      forgetProfile();
+      try {
+        localStorage.removeItem(ONBOARDED_KEY);
+      } catch {}
+      window.top?.location.assign("/start");
+    } catch {
+      setResetError("Could not reset setup. Please try again.");
+      setResetting(false);
+    }
+  }
+
   return (
     <div id="personalization" className="glass-card rounded-[var(--glass-radius-xl)] p-6">
       <h2 className="text-xl font-bold mb-1">Personalization</h2>
       <p className="text-sm text-zinc-500 mb-4">
-        Shapes the greeting, the starter prompts and how new chats begin.{" "}
-        <Link href="/start" target="_top" className="underline hover:text-zinc-300">Run setup again</Link>
+        Shapes the greeting, the starter prompts and how new chats begin.
       </p>
+      <button type="button" onClick={() => void resetSetup()} disabled={!loaded || resetting} className="focus-ring mb-4 rounded-[var(--glass-radius-md)] px-3 py-2 text-sm glass-button text-zinc-300 disabled:opacity-50">
+        {resetting ? "Opening setup…" : "Run setup again"}
+      </button>
+      {resetError && <p className="mb-3 text-sm text-red-400" role="alert">{resetError}</p>}
       <fieldset disabled={!loaded} className="space-y-4">
         <div>
           <label htmlFor="profile-name" className="block text-sm font-medium mb-1">Name</label>
@@ -1086,6 +1137,58 @@ function PersonalizationSection() {
       </fieldset>
       <p className="text-xs text-zinc-500 mt-3" role="status">{note}</p>
     </div>
+  );
+}
+
+function AccountDeletionSection() {
+  const { data: session } = useSession();
+  const email = session?.user?.email ?? "";
+  const [confirmation, setConfirmation] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirmed = !!email && confirmation.trim().toLowerCase() === email.toLowerCase();
+
+  async function deleteAccount() {
+    if (!confirmed || deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/account", { method: "DELETE" });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `Request failed (${res.status})`);
+      await signOut({ redirect: false });
+      window.location.assign("/");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete the account.");
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <section className="glass-card rounded-[var(--glass-radius-xl)] border border-red-900/60 p-6">
+      <h2 className="mb-2 text-xl font-bold text-red-400">Delete account</h2>
+      <p className="mb-4 text-sm text-zinc-400">
+        Permanently delete your account and its data. This cannot be undone. Other devices stay signed in until their session expires. Type your email address to confirm.
+      </p>
+      <label htmlFor="delete-account-email" className="mb-1 block text-sm font-medium text-zinc-300">Your email</label>
+      <input
+        id="delete-account-email"
+        type="email"
+        value={confirmation}
+        onChange={(e) => setConfirmation(e.target.value)}
+        autoComplete="email"
+        className="mb-3 w-full max-w-md glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm"
+      />
+      <button
+        type="button"
+        onClick={() => void deleteAccount()}
+        disabled={!confirmed || deleting}
+        className="focus-ring flex items-center gap-2 rounded-[var(--glass-radius-md)] px-4 py-2 glass-button-danger text-red-400 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <Trash2 size={16} aria-hidden />
+        {deleting ? "Deleting account…" : "Delete account"}
+      </button>
+      {error && <p className="mt-3 text-sm text-red-400" role="alert">{error}</p>}
+    </section>
   );
 }
 

@@ -42,6 +42,53 @@ export const FEATURES_HUB = {
 export const MARKETING_PAGES: readonly MarketingPage[] = [
   {
     section: "features",
+    slug: "visual-answers",
+    title: "Visual AI Answers: Open Blocks in Chat | Orrery",
+    description:
+      "Read explanations as takeaways, expandable detail, verdicts, tabs, bento blocks and flows instead of a wall of bullets. Choose Visual answer style in Settings.",
+    h1: "Visual answers that make the core idea stick",
+    label: "Visual answers",
+    blurb: "Switch to Visual answer style for interactive blocks, short facts and details you can open.",
+    intro:
+      "Orrery can turn explanations, comparisons and how-tos into designed chat blocks while keeping code, short answers and casual chat plain.",
+    sections: [
+      {
+        h2: "Choose Visual in Answer style",
+        p: "Visual answer style adds structured knowledge blocks to the model's answer format.",
+        bullets: [
+          "A title, icon-led fact chips and a short intro lead into a bento grid.",
+          "Expandable rows keep supporting detail out of the way until you open it.",
+          "Steps make how-tos scannable; Flow shows a sequence and a bright takeaway closes the answer.",
+        ],
+      },
+      {
+        h2: "Readable when a block cannot be shown",
+        p: "If a model returns an invalid visual spec, Orrery shows a plain fallback instead of raw JSON or a blank message.",
+        bullets: [
+          "Existing generative UI data and forms keep their normal behavior.",
+          "You can still select, copy and continue chatting.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "Where do I turn on Visual answers?",
+        a: "Open Settings, find Answer style and choose Visual. Explanations will use knowledge blocks when they help.",
+      },
+      {
+        q: "Does every answer become a visual block?",
+        a: "No. One-line answers, code-only answers and casual chat stay plain text.",
+      },
+      {
+        q: "What happens if a visual block is invalid?",
+        a: "Orrery keeps the readable prose, shows a plain fallback, and never exposes raw JSON or a blank bubble.",
+      },
+    ],
+    related: ["/features/agents", "/features/workflows", "/use-cases/research"],
+    screenshot: { src: "/marketing/visual-answers.webp", alt: "Orrery chat showing a structured visual answer", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
     slug: "agents",
     title: "AI Agent That Does Tasks: Agent Mode | Orrery",
     description:
@@ -203,10 +250,10 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         h2: "How to install it",
-        p: "The extension is not in the Chrome Web Store. You load it yourself from the Orrery source.",
+        p: "The extension is not in the Chrome Web Store. Download it from Settings > Browser extension, unzip the archive, and load its extension folder in Chrome.",
         bullets: [
           "Open chrome://extensions and turn on Developer mode.",
-          "Get the source from the public repository and choose Load unpacked, then pick its extension folder.",
+          "Drag the unzipped extension folder onto the page, or click Load unpacked and select it.",
           "Click the Orrery icon, or use the keyboard shortcut, to open the panel.",
         ],
         link: { text: "Orrery on GitHub", href: "https://github.com/pathakvikash/DevChat" },
@@ -215,7 +262,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     faq: [
       {
         q: "Is the extension in the Chrome Web Store?",
-        a: "No. Today you install it by turning on Developer mode at chrome://extensions and loading the extension folder from the Orrery source with Load unpacked.",
+        a: "No. Download it from Settings > Browser extension, unzip it, then turn on Developer mode at chrome://extensions and load the extension folder.",
       },
       {
         q: "Does it read every page I visit?",

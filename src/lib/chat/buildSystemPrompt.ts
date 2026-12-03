@@ -9,7 +9,7 @@ import { MODE_POLICY } from "./modes";
 import { countTokens } from "@/lib/tokens";
 import { getSettingsKey } from "@/lib/settings";
 import { folderPrompt } from "@/lib/files/folderTools";
-import { GENERATIVE_UI_STUB, shouldInlineUiGuide, uiGuideText } from "@/lib/generativeUi/guide";
+import { GENERATIVE_UI_STUB, shouldInlineUiGuide, uiGuideText, VISUAL_GUIDE } from "@/lib/generativeUi/guide";
 import { loadParentContext, type MainContext } from "./loadParentContext";
 import type { AgentTarget } from "./agentMessages";
 import { appsPromptSection } from "@/lib/apps/chatTools";
@@ -104,6 +104,9 @@ export function honestyBase({ modelId, useTools, fetchUrl, mayFallBack, cli }: H
 /** The default "clear answers" style; null when off. Honesty rules (no invented facts) live in honestyBase. */
 export function styleSection(level: AnswerStyle): string | null {
   if (level === "off") return null;
+  if (level === "visual") {
+    return "For explanations and comparisons, use a ```spec bento answer: Title, icon Chips, Intro, then 3-4 BentoCells with different tones and an icon on every cell, ending with Takeaway. Use Steps for how-tos; start yes/no questions with Verdict. Use Flow inside a cell for a sequence and Expandable only for useful depth. One-line answers, code-only answers and casual chat stay plain. Every fact must be true; never add filler.";
+  }
   return [
     "Lead with the answer in the first sentence, then the reasons.",
     level === "expert"
@@ -248,7 +251,8 @@ export async function buildSystemPrompt(
     .filter(Boolean)
     .join("\n\n");
 
-  const style = styleSection(parseAnswerStyle(await getSettingsKey(opts.userId, "answerStyle")));
+  const answerStyle = parseAnswerStyle(await getSettingsKey(opts.userId, "answerStyle"));
+  const style = styleSection(answerStyle);
 
   const customInstructions = await getSettingsKey(opts.userId, "customInstructions");
   const name = nameLine(await getSettingsKey(opts.userId, "profileName"));
@@ -312,10 +316,14 @@ export async function buildSystemPrompt(
 
   // Tool models load the guide on demand (loadUiGuide); the rest get it inline only when it is likely needed.
   const generativeUi = useTools
-    ? GENERATIVE_UI_STUB
-    : shouldInlineUiGuide(messages)
-      ? uiGuideText()
-      : null;
+    ? answerStyle === "visual"
+      ? `${VISUAL_GUIDE}\nFor a Table, Chart or form, call the loadUiGuide tool first and follow it.`
+      : GENERATIVE_UI_STUB
+    : answerStyle === "visual"
+      ? VISUAL_GUIDE
+      : shouldInlineUiGuide(messages, answerStyle)
+        ? uiGuideText(answerStyle)
+        : null;
 
   const apps = useTools ? appsPromptSection(opts.apps ?? []) : null;
 

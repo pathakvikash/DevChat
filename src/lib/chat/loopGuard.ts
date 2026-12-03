@@ -1,3 +1,5 @@
+import { specErrorInText } from "@/lib/generativeUi/composeSubmit";
+
 /** A step as the SDK reports it to `prepareStep` and `stopWhen`: enough to spot loops. */
 export interface GuardStep {
   text?: string;
@@ -33,14 +35,22 @@ export function nextStepSettings({
   stepNumber,
   maxSteps,
   toolOnlyLimit,
+  forceTextAfterTools,
 }: {
   steps: GuardStep[];
   stepNumber: number;
   maxSteps: number;
   toolOnlyLimit?: number;
+  forceTextAfterTools?: readonly string[];
 }): { toolChoice: "none" } | undefined {
   if (repeatedCall(steps)) return TEXT_ONLY;
   if (toolOnlyLimit && steps.length >= toolOnlyLimit && steps.slice(-toolOnlyLimit).every(isToolOnly)) return TEXT_ONLY;
+  if (forceTextAfterTools?.length) {
+    const latest = steps[steps.length - 1];
+    if (latest?.toolCalls?.some((call) =>
+      forceTextAfterTools.includes(call.toolName) && !callFailed(latest, call)
+    )) return TEXT_ONLY;
+  }
   if (stepNumber >= maxSteps - 1) return TEXT_ONLY;
   return undefined;
 }
@@ -51,4 +61,15 @@ export function nextStepSettings({
  */
 export function ignoredTextStep(steps: GuardStep[], toolOnlyLimit: number): boolean {
   return steps.length > toolOnlyLimit && steps.slice(-toolOnlyLimit).every(isToolOnly);
+}
+
+/**
+ * The note for a one-time same-turn rewrite: set when the step's text holds a ```spec block that
+ * cannot render. The retry starts with an /elements reset so the broken elements do not linger.
+ */
+export function specRetryNote(step: GuardStep | undefined): string | null {
+  const error = step ? specErrorInText(step.text ?? "") : null;
+  return error
+    ? `Your \`\`\`spec block cannot be displayed: ${error.slice(0, 300)}. Write the visual answer again now, in the correct format: one short sentence, then a fresh \`\`\`spec block whose first lines are {"op":"add","path":"/elements","value":{}} and the /root line. Do not mention this note.`
+    : null;
 }

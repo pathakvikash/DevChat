@@ -10,7 +10,7 @@ import {
 } from "@/lib/utils/messageParts";
 import { useEffect, useMemo, useRef } from "react";
 import { useJsonRenderMessage, Renderer, StateProvider, ActionProvider, useStateStore } from "@json-render/react";
-import { boundFieldPaths, boundValues, composeUiSubmit, sanitizeSpec } from "@/lib/generativeUi/composeSubmit";
+import { boundFieldPaths, boundValues, composeUiSubmit, readableSpecFallback, sanitizeSpec, validateGenerativeUiSpec } from "@/lib/generativeUi/composeSubmit";
 import { registry, SubmitOutcomeContext } from "@/lib/generativeUi/registry";
 import { splitQuoteBlocks } from "@/lib/utils/quoteReply";
 import { cutNotesIn } from "@/lib/utils/fileMentions";
@@ -26,6 +26,8 @@ interface MessageContentProps {
   onClarificationAnswer?: (toolCallId: string, answer: string) => void;
   /** Generative-UI form submit; set only on the last assistant message while idle. */
   onUiSubmit?: (text: string) => boolean;
+  /** Re-sends the question when the visual answer could not be drawn (the message's regenerate). */
+  onRetry?: () => void;
   /** Side chat: tool calls fold to one line, and prose has no width cap. */
   compact?: boolean;
   /** A user-role message that is formatted text (a workflow's "Post to a chat"): drawn as markdown, with diagrams. */
@@ -71,6 +73,7 @@ export default function MessageContent({
   onOpenArtifact,
   onClarificationAnswer,
   onUiSubmit,
+  onRetry,
   compact = false,
   markdown = false,
 }: MessageContentProps) {
@@ -82,6 +85,7 @@ export default function MessageContent({
   // for reconstructing the spec for the Renderer, not for text extraction.
   const { spec, hasSpec } = useJsonRenderMessage(allParts as any);
   const safeSpec = useMemo(() => (spec ? sanitizeSpec(spec) : spec), [spec]);
+  const validSpec = useMemo(() => validateGenerativeUiSpec(safeSpec), [safeSpec]);
 
   return (
     <>
@@ -139,18 +143,28 @@ export default function MessageContent({
                 ))}
                 </>
               ) : (
-                <MarkdownMessage content={(p as any).text} streaming={isStreaming} fromWorkflow={isUser && markdown} />
+                <MarkdownMessage content={readableSpecFallback((p as any).text ?? "")} streaming={isStreaming} fromWorkflow={isUser && markdown} />
               )}
             </div>
           );
         }
         return null;
       })}
-      {isAssistant && hasSpec && spec && (
+      {isAssistant && hasSpec && spec && validSpec && (
         <div className="max-w-2xl">
           <StateProvider>
             <UiRenderer spec={safeSpec} loading={isStreaming} onSubmit={onUiSubmit} />
           </StateProvider>
+        </div>
+      )}
+      {isAssistant && hasSpec && !isStreaming && (!spec || !validSpec) && (
+        <div className="max-w-2xl text-sm text-zinc-500">
+          This visual answer could not be displayed.
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="focus-ring ml-2 underline hover:text-[var(--foreground)]">
+              Try again
+            </button>
+          )}
         </div>
       )}
       {isStreaming && !toolParts?.length && (

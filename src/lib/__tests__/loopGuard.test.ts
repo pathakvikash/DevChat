@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ignoredTextStep, nextStepSettings } from "@/lib/chat/loopGuard";
+import { ignoredTextStep, nextStepSettings, specRetryNote } from "@/lib/chat/loopGuard";
 
 const call = (toolName: string, input: object = {}) => ({ text: "", toolCalls: [{ toolName, input }] });
 const words = { text: "a real sentence that is longer than twenty characters", toolCalls: [] };
@@ -32,6 +32,15 @@ describe("nextStepSettings", () => {
 
   it("forces text on the last allowed step", () => {
     expect(nextStepSettings({ steps: [words], stepNumber: 14, maxSteps: 15 })).toEqual({ toolChoice: "none" });
+  });
+
+  it("forces a text-only continuation after a visual-mode web search", () => {
+    expect(nextStepSettings({
+      steps: [call("webSearch", { query: "MLflow overview" })],
+      stepNumber: 1,
+      maxSteps: 15,
+      forceTextAfterTools: ["webSearch"],
+    })).toEqual({ toolChoice: "none" });
   });
 
   it("leaves an ordinary step alone", () => {
@@ -73,5 +82,26 @@ describe("ignoredTextStep (fallback for providers that ignore toolChoice none)",
   it("does not stop when the forced step wrote its answer", () => {
     const steps = [call("a"), call("b"), call("c"), words];
     expect(ignoredTextStep(steps, 3)).toBe(false);
+  });
+});
+
+describe("specRetryNote", () => {
+  const fence = (lines: string[]) => ({ text: `Hi.\n\`\`\`spec\n${lines.join("\n")}\n\`\`\`` });
+  const root = '{"op":"add","path":"/root","value":"m"}';
+
+  it("is null for plain text and for a spec that renders", () => {
+    expect(specRetryNote({ text: "just words" })).toBeNull();
+    expect(specRetryNote(undefined)).toBeNull();
+    expect(specRetryNote(fence([root, '{"op":"add","path":"/elements/m","value":{"type":"Takeaway","props":{"text":"ok"},"children":[]}}']))).toBeNull();
+  });
+
+  it("carries the concrete error for a spec that cannot render", () => {
+    const note = specRetryNote(fence([root, '{"op":"add","path":"/elements/m","value":{"type":"Takeaway","props":{},"children":[]}}']));
+    expect(note).toContain('Takeaway "m": props.text');
+    expect(note).toContain("Write the visual answer again");
+  });
+
+  it("explains a fence with no usable patch lines", () => {
+    expect(specRetryNote(fence(['{', '  "root": "m"', '}']))).toContain("no valid patch lines");
   });
 });

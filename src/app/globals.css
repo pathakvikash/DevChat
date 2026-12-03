@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* The app is dark unless data-theme="light"; make Tailwind's dark: follow that, not the OS setting. */
+@custom-variant dark (&:where(:not([data-theme="light"], [data-theme="light"] *)));
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);

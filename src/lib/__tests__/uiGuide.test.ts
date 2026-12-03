@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { buildSystemPrompt } from "@/lib/chat/buildSystemPrompt";
 import { buildTools, resolveActiveToolIds } from "@/lib/chat/buildTools";
-import { GENERATIVE_UI_STUB, shouldInlineUiGuide, uiGuideText } from "@/lib/generativeUi/guide";
+import { GENERATIVE_UI_STUB, shouldInlineUiGuide, uiGuideText, VISUAL_GUIDE } from "@/lib/generativeUi/guide";
 import { TOOL_REGISTRY } from "@/lib/registry";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -17,6 +17,14 @@ const opts = (o: Record<string, any> = {}) => ({
 });
 
 describe("shouldInlineUiGuide", () => {
+  it("visual style includes knowledge rules without keyword checks", () => {
+    expect(shouldInlineUiGuide([user("what is mlflow")], "visual")).toBe(true);
+    expect(uiGuideText("visual")).toContain("Title, icon Chips, Intro");
+  });
+  it("standard keeps keyword checks and omits visual-only rules", () => {
+    expect(shouldInlineUiGuide([user("what is mlflow")], "standard")).toBe(false);
+    expect(uiGuideText("standard")).not.toContain("Title, icon Chips, Intro");
+  });
   it("matches visual keywords in the latest user message", () => {
     expect(shouldInlineUiGuide([user("Compare these two")])).toBe(true);
     expect(shouldInlineUiGuide([user("show me the numbers")])).toBe(true);
@@ -148,5 +156,30 @@ describe("honest replies", () => {
     expect(GENERATIVE_UI_STUB).toContain("Sample data");
     expect(uiGuideText()).toContain("Sample data");
     expect(TOOL_REGISTRY.createArtifact.modelDescription).toContain("Sample data");
+  });
+});
+
+describe("compact visual guide", () => {
+  it("visual style inlines it in the prompt, with or without tools", async () => {
+    const { getSettingsKey } = await import("@/lib/settings");
+    vi.mocked(getSettingsKey).mockImplementation(async (_u: string, k: string) => (k === "answerStyle" ? "visual" : null) as never);
+    try {
+      for (const useTools of [true, false]) {
+        const r = await buildSystemPrompt(opts({ useTools, messages: [user("what is mlflow")] }));
+        expect(r.sections.generativeUi).toContain(VISUAL_GUIDE);
+        expect(r.text.length).toBeLessThan(uiGuideText().length);
+      }
+    } finally {
+      vi.mocked(getSettingsKey).mockReset();
+    }
+  });
+
+  it("stays small and its worked example renders", async () => {
+    expect(VISUAL_GUIDE.length).toBeLessThan(3200);
+    expect(VISUAL_GUIDE).toContain("never all neutral");
+    expect(VISUAL_GUIDE).toContain("each with a related tone, icon, bold lead and detail");
+    const example = VISUAL_GUIDE.slice(VISUAL_GUIDE.indexOf("```spec\n{"));
+    const { specErrorInText } = await import("@/lib/generativeUi/composeSubmit");
+    expect(specErrorInText(example)).toBeNull();
   });
 });

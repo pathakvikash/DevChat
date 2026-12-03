@@ -5,6 +5,7 @@ import {
   normalizeToolParts,
   normalizeMessageToolParts,
   splitAtQueuedMessages,
+  summarizeSpecParts,
 } from "@/lib/chat/normalizeToolParts";
 
 /** Count tool calls vs tool results across converted model messages. Any
@@ -149,8 +150,8 @@ describe("summarizeSpecParts", () => {
     specPart("/root", "el-0"),
     specPart("/elements/el-0", { type: "Stack", props: {}, children: ["el-1", "el-2"] }),
     specPart("/elements/el-1", { type: "Table", props: { dataArtifactId: "art_1" }, children: [] }),
-    specPart("/elements/el-2", { type: "Chart", props: { dataArtifactId: "art_1" }, children: [] }),
-    specPart("/elements/el-3", { type: "Chart", props: {}, children: [] }),
+    specPart("/elements/el-2", { type: "Chart", props: { type: "bar", dataArtifactId: "art_1" }, children: [] }),
+    specPart("/elements/el-3", { type: "Chart", props: { type: "bar" }, children: [] }),
   ];
 
   it("tells the next turn what was rendered instead of losing it", async () => {
@@ -169,6 +170,19 @@ describe("summarizeSpecParts", () => {
     );
     const text = (model[0].content as any[]).map((c) => c.text ?? "").join("\n");
     expect(text).not.toContain('"op"');
+  });
+
+  it("tells the next turn why a spec failed, with the concrete error", () => {
+    const bad = [
+      { type: "text", text: "Here you go." },
+      specPart("/root", "m"),
+      specPart("/elements/m", { type: "Text", props: { text: "hi" }, children: [] }),
+    ];
+    const out = summarizeSpecParts(bad) as { type: string; text?: string }[];
+    const note = out.find((p) => p.type === "text" && p.text?.includes("failed to render"))?.text ?? "";
+    expect(note).toContain('Text "m": props.content');
+    expect(note).toContain("Write the spec again");
+    expect(note.length).toBeLessThan(450);
   });
 
   it("leaves a reply with no spec untouched", () => {

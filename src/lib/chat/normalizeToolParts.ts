@@ -1,3 +1,5 @@
+import { applySpecStreamPatch } from "@json-render/core";
+import { sanitizeSpec, specError } from "@/lib/generativeUi/composeSubmit";
 import { quoteSearchResults } from "./quotePastChat";
 import { AGENT_MESSAGE_PART, buildAgentMessagePart, frameAgentMessageParts, parseAgentMessagePart } from "./agentMessages";
 
@@ -85,6 +87,17 @@ export function specElementTypes(parts: any[]): string[] {
   });
 }
 
+/** Why the spec the `data-spec` parts build cannot render, or null when it can. */
+function specPartsError(parts: { type?: unknown; data?: { patch?: unknown } }[]): string | null {
+  let spec: Record<string, unknown> | null = null;
+  for (const p of parts) {
+    if (p?.type !== SPEC_PART) continue;
+    spec ??= {};
+    try { applySpecStreamPatch(spec, (p.data?.patch ?? p.data) as Parameters<typeof applySpecStreamPatch>[1]); } catch { /* a bad patch changes nothing */ }
+  }
+  return specError(spec && sanitizeSpec(spec as Parameters<typeof sanitizeSpec>[0]));
+}
+
 /** Replace `data-spec` parts with a one-line note: `convertToModelMessages` drops `data-*`
  *  parts, and re-sending raw JSONL would burn context and invite stale patch streams. */
 export function summarizeSpecParts(parts: unknown): unknown {
@@ -106,11 +119,13 @@ export function summarizeSpecParts(parts: unknown): unknown {
     }
   }
 
+  const failure = specPartsError(parts);
   const components = [...counts]
     .map(([name, n]) => (n > 1 ? `${name} ×${n}` : name))
     .join(", ");
-  const note =
-    `[You rendered a UI here: ${components || "no components"}` +
+  const note = failure
+    ? `[Your \`\`\`spec block here failed to render: ${failure.slice(0, 300)}. Write the spec again in the correct format.]`
+    : `[You rendered a UI here: ${components || "no components"}` +
     `${dataIds.size ? ` from data artifact ${[...dataIds].join(", ")}` : ""}. ` +
     "The spec's JSONL is not kept in this transcript — to change what is shown, " +
     "emit a new complete ```spec block.]";
