@@ -13,7 +13,17 @@ export const GENERATIVE_UI_RULES = [
 ];
 
 /** The full guide: component catalog plus rules. Served by the loadUiGuide tool. */
-export const uiGuideText = () => catalog.prompt({ mode: "inline", customRules: GENERATIVE_UI_RULES });
+export const uiGuideText = (style: "plain" | "standard" | "expert" | "visual" | "off" = "standard") =>
+  catalog.prompt({
+    mode: "inline",
+    customRules:
+      style === "visual"
+        ? [
+            "For explanations, comparisons, how-tos and yes/no questions, start with Takeaway, then use 2-6 Expandable rows or a Bento/Tabs group. Use Chips for small facts, Flow for sequences and Verdict for yes/no/depends decisions. Keep text short and put depth inside Expandable. Do not force visual blocks into one-line answers, code-only answers or casual chat.",
+            ...GENERATIVE_UI_RULES,
+          ]
+        : GENERATIVE_UI_RULES,
+  });
 
 /** What every tool-capable chat carries instead of the guide. */
 export const GENERATIVE_UI_STUB =
@@ -30,7 +40,8 @@ const hasSpec = (ms: any[]) =>
   ms.some((m) => textOf(m).includes("```spec") || partsOf(m).some((p) => typeof p?.type === "string" && /^data-(spec|ui)/.test(p.type)));
 
 /** Models without tools cannot call loadUiGuide: inline the guide only when the latest user message asks for something visual, or a spec is already in history. */
-export function shouldInlineUiGuide(messages: unknown[]): boolean {
+export function shouldInlineUiGuide(messages: unknown[], style: "plain" | "standard" | "expert" | "visual" | "off" = "standard"): boolean {
+  if (style === "visual") return true;
   const ms = (messages ?? []) as any[];
   if (hasSpec(ms)) return true;
   const last = [...ms].reverse().find((m) => m?.role === "user");

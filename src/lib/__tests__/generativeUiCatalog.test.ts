@@ -1,11 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { catalog } from "@/lib/generativeUi/catalog";
-import { boundFieldPaths, boundValues, composeUiSubmit, sanitizeSpec } from "@/lib/generativeUi/composeSubmit";
+import { boundFieldPaths, boundValues, composeUiSubmit, readableSpecFallback, sanitizeSpec, validateGenerativeUiSpec } from "@/lib/generativeUi/composeSubmit";
 
 // `catalog.data` is the definition object handed to defineCatalog, so the raw
 // zod4 prop schemas are reachable without exporting them separately.
 const chart = catalog.data.components.Chart.props;
 const table = catalog.data.components.Table.props;
+
+describe("generative UI catalog: knowledge components", () => {
+  it.each([
+    ["Takeaway", { text: "Core idea", label: null }],
+    ["Chips", { items: [{ label: "Fast", tone: "green" }] }],
+    ["Expandable", { title: "Details", summary: "More", tone: null, defaultOpen: false }],
+    ["Verdict", { answer: "yes", headline: "Use it", reason: "It fits." }],
+    ["Tabs", { tabs: [{ id: "a", label: "One" }, { id: "b", label: "Two" }] }],
+    ["Bento", { columns: 2 }],
+    ["BentoCell", { title: "Cell", tone: "blue", span: 1 }],
+    ["Flow", { steps: [{ label: "Train", tone: "blue" }, { label: "Deploy", tone: "green" }] }],
+  ])("%s accepts a valid spec", (name, props) => {
+    const schema = (catalog.data.components as Record<string, { props: { safeParse: (v: unknown) => { success: boolean } } }>)[String(name)].props;
+    expect(schema.safeParse(props).success).toBe(true);
+  });
+
+  it("rejects over-long text and too many items", () => {
+    expect(catalog.data.components.Takeaway.props.safeParse({ text: "x".repeat(161), label: null }).success).toBe(false);
+    expect(catalog.data.components.Chips.props.safeParse({
+      items: Array.from({ length: 9 }, (_, i) => ({ label: `Item ${i}`, tone: null })),
+    }).success).toBe(false);
+    expect(catalog.data.components.Flow.props.safeParse({
+      steps: [{ label: "Only", tone: null }],
+    }).success).toBe(false);
+  });
+});
 
 const nulls = {
   data: null,
@@ -41,6 +67,27 @@ describe("generative UI catalog: data-driven Chart/Table", () => {
 
   it("Table still accepts inline headers and rows", () => {
     expect(table.safeParse({ ...nulls, headers: ["a"], rows: [["1"]] }).success).toBe(true);
+  });
+});
+
+describe("generative UI spec fallback", () => {
+  it("validates known components and rejects unknown or missing roots", () => {
+    expect(validateGenerativeUiSpec({
+      root: "take",
+      elements: { take: { type: "Takeaway", props: { text: "Core idea", label: null } } },
+    })).toBe(true);
+    expect(validateGenerativeUiSpec({
+      root: "bad",
+      elements: { bad: { type: "UnknownComponent", props: {} } },
+    })).toBe(false);
+  });
+
+  it("turns a spec fence into readable fallback text, never raw JSON", () => {
+    const fallback = readableSpecFallback("Before\n```spec\n{\"op\":\"add\",\"path\":\"/root\",\"value\":\"r\"}\n```\nAfter");
+    expect(fallback).toContain("Before");
+    expect(fallback).toContain("After");
+    expect(fallback).toContain("could not be displayed");
+    expect(fallback).not.toContain("\"op\"");
   });
 });
 

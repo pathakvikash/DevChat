@@ -104,6 +104,9 @@ export function honestyBase({ modelId, useTools, fetchUrl, mayFallBack, cli }: H
 /** The default "clear answers" style; null when off. Honesty rules (no invented facts) live in honestyBase. */
 export function styleSection(level: AnswerStyle): string | null {
   if (level === "off") return null;
+  if (level === "visual") {
+    return "For explanations, comparisons, how-tos and yes/no questions, answer with a ```spec block built from the knowledge components: start with a Takeaway, then 2-6 Expandable rows or a Bento/Tabs group, Chips for small facts, Flow for a sequence, Verdict for a yes/no question. Keep each text short; depth goes inside Expandable. One-line answers, code-only answers and casual chat stay plain text. Every fact must be true; never fill a block to make the layout look complete.";
+  }
   return [
     "Lead with the answer in the first sentence, then the reasons.",
     level === "expert"
@@ -248,7 +251,8 @@ export async function buildSystemPrompt(
     .filter(Boolean)
     .join("\n\n");
 
-  const style = styleSection(parseAnswerStyle(await getSettingsKey(opts.userId, "answerStyle")));
+  const answerStyle = parseAnswerStyle(await getSettingsKey(opts.userId, "answerStyle"));
+  const style = styleSection(answerStyle);
 
   const customInstructions = await getSettingsKey(opts.userId, "customInstructions");
   const name = nameLine(await getSettingsKey(opts.userId, "profileName"));
@@ -312,9 +316,11 @@ export async function buildSystemPrompt(
 
   // Tool models load the guide on demand (loadUiGuide); the rest get it inline only when it is likely needed.
   const generativeUi = useTools
-    ? GENERATIVE_UI_STUB
-    : shouldInlineUiGuide(messages)
-      ? uiGuideText()
+    ? answerStyle === "visual"
+      ? uiGuideText(answerStyle)
+      : GENERATIVE_UI_STUB
+    : shouldInlineUiGuide(messages, answerStyle)
+      ? uiGuideText(answerStyle)
       : null;
 
   const apps = useTools ? appsPromptSection(opts.apps ?? []) : null;

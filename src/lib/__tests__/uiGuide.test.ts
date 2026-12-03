@@ -17,6 +17,14 @@ const opts = (o: Record<string, any> = {}) => ({
 });
 
 describe("shouldInlineUiGuide", () => {
+  it("visual style includes knowledge rules without keyword checks", () => {
+    expect(shouldInlineUiGuide([user("what is mlflow")], "visual")).toBe(true);
+    expect(uiGuideText("visual")).toContain("start with Takeaway");
+  });
+  it("standard keeps keyword checks and omits visual-only rules", () => {
+    expect(shouldInlineUiGuide([user("what is mlflow")], "standard")).toBe(false);
+    expect(uiGuideText("standard")).not.toContain("start with Takeaway");
+  });
   it("matches visual keywords in the latest user message", () => {
     expect(shouldInlineUiGuide([user("Compare these two")])).toBe(true);
     expect(shouldInlineUiGuide([user("show me the numbers")])).toBe(true);

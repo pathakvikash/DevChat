@@ -7,6 +7,89 @@ import { z } from "zod4";
 
 export const catalog = defineCatalog(schema, {
   components: {
+    Takeaway: {
+      props: z.object({
+        text: z.string().max(160),
+        label: z.string().max(24).nullable(),
+      }),
+      description: "A coloured banner that states the core idea. Start an explanation with it.",
+    },
+    Chips: {
+      props: z.object({
+        items: z.array(z.object({
+          label: z.string().max(24),
+          tone: z.union([
+            z.literal("blue"), z.literal("purple"), z.literal("green"),
+            z.literal("amber"), z.literal("red"), z.literal("neutral"),
+          ]).nullable(),
+        })).max(8),
+      }),
+      description: "Small fact pills for compact values or labels.",
+    },
+    Expandable: {
+      props: z.object({
+        title: z.string().max(60),
+        summary: z.string().max(120),
+        tone: z.union([
+          z.literal("blue"), z.literal("purple"), z.literal("green"),
+          z.literal("amber"), z.literal("red"), z.literal("neutral"),
+        ]).nullable(),
+        defaultOpen: z.boolean().nullable(),
+      }),
+      description: "A native expandable row for secondary detail; use 2-6 rows instead of a long explanation.",
+    },
+    Verdict: {
+      props: z.object({
+        answer: z.union([z.literal("yes"), z.literal("no"), z.literal("depends")]),
+        headline: z.string().max(80),
+        reason: z.string().max(400),
+      }),
+      description: "A big yes/no/depends answer whose reason opens on click.",
+    },
+    Tabs: {
+      props: z.object({
+        tabs: z.array(z.object({
+          id: z.string(),
+          label: z.string().max(24),
+        })).min(2).max(6),
+      }),
+      description: "A keyboard-accessible tabbed group for alternatives or stages.",
+    },
+    TabPanel: {
+      props: z.object({
+        tabId: z.string(),
+      }),
+      description: "A panel keyed to a Tabs tab.",
+    },
+    Bento: {
+      props: z.object({
+        columns: z.union([z.literal(2), z.literal(3)]).nullable(),
+      }),
+      description: "An uneven grid of related facts or comparison blocks.",
+    },
+    BentoCell: {
+      props: z.object({
+        title: z.string().max(40),
+        tone: z.union([
+          z.literal("blue"), z.literal("purple"), z.literal("green"),
+          z.literal("amber"), z.literal("red"), z.literal("neutral"),
+        ]).nullable(),
+        span: z.union([z.literal(1), z.literal(2)]).nullable(),
+      }),
+      description: "A coloured cell inside a Bento grid.",
+    },
+    Flow: {
+      props: z.object({
+        steps: z.array(z.object({
+          label: z.string().max(20),
+          tone: z.union([
+            z.literal("blue"), z.literal("purple"), z.literal("green"),
+            z.literal("amber"), z.literal("red"), z.literal("neutral"),
+          ]).nullable(),
+        })).min(2).max(6),
+      }),
+      description: "A sequence of 2-6 labelled steps joined by arrows.",
+    },
     Card: {
       props: z.object({
         title: z.string(),

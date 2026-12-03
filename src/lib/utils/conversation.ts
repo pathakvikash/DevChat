@@ -93,6 +93,34 @@ export function extractLatestCode(
  * and a synthetic "compression" role message is prepended when a summary
  * exists.
  */
+export function partsFromStoredSpecContent(content: string): RawPart[] {
+  const parts: RawPart[] = [];
+  const re = /```spec\s*\n([\s\S]*?)\n```/g;
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(content))) {
+    const prose = content.slice(cursor, match.index).trim();
+    if (prose) parts.push({ type: "text", text: prose });
+    for (const line of match[1].split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const patch = JSON.parse(trimmed);
+        parts.push({ type: "data-spec", data: { type: "patch", patch } });
+      } catch {
+        // Keep malformed specs as readable fallback text, never as raw JSON.
+        if (!parts.some((p) => p.type === "text" && p.text?.includes("This visual answer could not be displayed"))) {
+          parts.push({ type: "text", text: "This visual answer could not be displayed. Try asking again." });
+        }
+      }
+    }
+    cursor = match.index + match[0].length;
+  }
+  const tail = content.slice(cursor).trim();
+  if (tail) parts.push({ type: "text", text: tail });
+  return parts.length ? parts : [{ type: "text", text: content }];
+}
+
 export function buildMessagesFromConversation(
   conv: RawConversation,
 ): AppMessage[] {
@@ -111,7 +139,9 @@ export function buildMessagesFromConversation(
         parts = [{ type: "text", text: m.content }];
       }
     } else {
-      parts = [{ type: "text", text: m.content }];
+      parts = m.content.includes("```spec")
+        ? partsFromStoredSpecContent(m.content) as RawPart[]
+        : [{ type: "text", text: m.content }];
     }
     return {
       id: m.id,

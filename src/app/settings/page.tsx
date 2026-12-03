@@ -572,10 +572,13 @@ export default function SettingsPage() {
                 <option value="plain">Plain</option>
                 <option value="standard">Standard</option>
                 <option value="expert">Expert</option>
+                <option value="visual">Visual</option>
                 <option value="off">Off</option>
               </select>
               <p className="text-xs text-zinc-500 mt-1">
-                Clear answers: plain words, answer first, says when it isn&apos;t sure.
+                {answerStyle === "visual"
+                  ? "Explanations use blocks you can open, not long text."
+                  : "Clear answers: plain words, answer first, says when it isn't sure."}
               </p>
             </div>
 

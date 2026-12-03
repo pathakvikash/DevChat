@@ -1,3 +1,5 @@
+import { catalog } from "./catalog";
+
 const MAX_VALUE = 2000;
 const MAX_TOTAL = 8000;
 const FIELD_TYPES = new Set(["Input", "Checkbox", "Select"]);
@@ -5,6 +7,27 @@ const BOUND_PROPS = ["value", "checked"];
 
 type El = { type?: string; props?: Record<string, any>; on?: Record<string, any>; watch?: unknown; [k: string]: any };
 type Spec = { elements?: Record<string, El>; [k: string]: any };
+
+/** Validates model-authored specs against the same component prop schemas used by the catalog. */
+export function validateGenerativeUiSpec(spec: unknown): spec is Spec {
+  if (!spec || typeof spec !== "object") return false;
+  const s = spec as Spec;
+  if (!s.elements || typeof s.elements !== "object" || Array.isArray(s.elements)) return false;
+  for (const el of Object.values(s.elements)) {
+    if (!el || typeof el !== "object" || typeof el.type !== "string") return false;
+    if (["Stack", "Row", "Column", "Grid"].includes(el.type)) continue;
+    const component = (catalog.data.components as Record<string, { props: { safeParse: (value: unknown) => { success: boolean } } }>)[el.type];
+    if (!component) return false;
+    if (!component.props.safeParse(el.props ?? {}).success) return false;
+  }
+  return typeof s.root === "string" && s.root in s.elements;
+}
+
+/** Removes raw spec JSON from text and leaves only readable prose plus a fallback line. */
+export function readableSpecFallback(text: string): string {
+  const stripped = text.replace(/```spec[\s\S]*?```/gi, "\n\nThis visual answer could not be displayed. Try asking again.\n\n");
+  return stripped.replace(/\n{3,}/g, "\n\n").trim();
+}
 
 /**
  * A spec is model-authored (or came from a tool result), so it is not trusted to trigger anything:

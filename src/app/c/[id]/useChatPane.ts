@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { generateId, type UIMessage } from "ai";
 import { useToast } from "@/app/components/Toast";
-import { AUTO_MODEL_KEY, noteModelReplaced, takeModelNote } from "@/app/hooks/useConversationsApi";
+import { AUTO_MODEL_KEY, generateTitle, noteModelReplaced, shouldAutoTitle, takeModelNote } from "@/app/hooks/useConversationsApi";
 import type { QueuedItem } from "@/app/components/QueuedMessages";
 import { fetchModels } from "@/app/hooks/useModelsApi";
 import { useBridgeProbe } from "@/app/hooks/useBridge";
@@ -185,6 +185,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
   const [compressFocus, setCompressFocus] = useState("");
   // Bumped by each manual /compress, so a late clear from an earlier reply's refresh (onFinish) cannot hide its status row.
   const compressRunRef = useRef(0);
+  const autoTitleStartedRef = useRef(false);
 
   /* ─── Settings persistence ─────────────────────────────────────────────── */
 
@@ -631,12 +632,30 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
     const all = finish?.messages ?? messages;
     // The status is already ready or error here, though React has not rendered it.
     loadingRef.current = false;
+    const stopped = !!(finish?.isAbort || finish?.isError);
+    const continues = !!(finish?.message && shouldAutoContinue(finish.message.parts as AnyPart[]));
+    const assistantCount = all.filter((m) => m.role === "assistant").length;
+    if (shouldAutoTitle({
+      firstAssistantReply: !stopped && !continues && assistantCount === 1,
+      title: conversation?.title,
+      temporary: conversation?.temporary,
+      side: isSide,
+      subagent: isSubagent,
+      alreadyStarted: autoTitleStartedRef.current,
+    })) {
+      autoTitleStartedRef.current = true;
+      void generateTitle(conversationId)
+        .then((result) => {
+          if (!result.title) return;
+          setConversation((prev) => (prev ? { ...prev, title: result.title! } : prev));
+          window.dispatchEvent(new CustomEvent("vas:title-updated", { detail: { id: conversationId, title: result.title } }));
+        })
+        .catch(() => {});
+    }
     if (reloadAfterStopRef.current) {
       reloadAfterStopRef.current = false;
       void reloadAfterStop();
     }
-    const stopped = !!(finish?.isAbort || finish?.isError);
-    const continues = !!(finish?.message && shouldAutoContinue(finish.message.parts as AnyPart[]));
     // Queued messages still waiting: after a Stop or an error they go back to the input; after a normal end
     // they go out as the next message. A reply that auto-continues keeps them.
     if (mountedRef.current && queueRef.current.length && !continues) {

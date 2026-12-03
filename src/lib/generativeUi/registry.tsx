@@ -146,8 +146,138 @@ const ALERT_CLASSES: Record<AlertVariant, string> = {
 
 const SAFE_URL_RE = /^https?:\/\//i;
 
+type KnowledgeTone = "blue" | "purple" | "green" | "amber" | "red" | "neutral";
+
+const TONE_CLASSES: Record<KnowledgeTone, string> = {
+  blue: "border-blue-200 bg-blue-50 text-blue-950 dark:border-blue-800/60 dark:bg-blue-950/40 dark:text-blue-100",
+  purple: "border-violet-200 bg-violet-50 text-violet-950 dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-100",
+  green: "border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-100",
+  amber: "border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-100",
+  red: "border-red-200 bg-red-50 text-red-950 dark:border-red-800/60 dark:bg-red-950/40 dark:text-red-100",
+  neutral: "border-[var(--glass-border)] bg-[var(--glass-bg)] text-zinc-900 dark:text-zinc-100",
+};
+
+const TabContext = createContext<{ active: string | null }>({ active: null });
+
 export const { registry } = defineRegistry(catalog, {
   components: {
+    Takeaway: ({ props }) => (
+      <div className="my-2 rounded-[var(--glass-radius-md)] border border-blue-200 bg-blue-50 px-4 py-3 text-blue-950 dark:border-blue-800/60 dark:bg-blue-950/40 dark:text-blue-100">
+        {props.label && <p className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-70">{props.label}</p>}
+        <p className="text-sm font-semibold leading-5">{props.text}</p>
+      </div>
+    ),
+    Chips: ({ props }) => (
+      <div className="my-2 flex flex-wrap gap-2">
+        {props.items.map((item, i) => (
+          <span
+            key={`${item.label}-${i}`}
+            className={`rounded-full border px-2.5 py-1 text-xs font-medium ${TONE_CLASSES[(item.tone ?? "neutral") as KnowledgeTone]}`}
+          >
+            {item.label}
+          </span>
+        ))}
+      </div>
+    ),
+    Expandable: ({ props, children }) => (
+      <details
+        open={props.defaultOpen ?? undefined}
+        className={`my-2 rounded-[var(--glass-radius-md)] border px-3 py-2 ${TONE_CLASSES[(props.tone ?? "neutral") as KnowledgeTone]}`}
+      >
+        <summary className="cursor-pointer list-none">
+          <span className="font-semibold text-sm">{props.title}</span>
+          {props.summary && <span className="ml-2 text-xs opacity-75">{props.summary}</span>}
+        </summary>
+        <div className="mt-2 border-t border-current/10 pt-2">{children}</div>
+      </details>
+    ),
+    Verdict: ({ props }) => {
+      const label = props.answer === "depends" ? "Depends" : props.answer === "yes" ? "Yes" : "No";
+      const tone = props.answer === "yes" ? "green" : props.answer === "no" ? "red" : "amber";
+      return (
+        <details className={`my-2 rounded-[var(--glass-radius-md)] border p-3 ${TONE_CLASSES[tone]}`}>
+          <summary className="cursor-pointer list-none">
+            <span className="inline-flex rounded-full border border-current/20 px-2.5 py-1 text-xs font-bold uppercase">{label}</span>
+            <span className="ml-2 text-sm font-semibold">{props.headline}</span>
+          </summary>
+          <p className="mt-2 border-t border-current/10 pt-2 text-sm leading-5">{props.reason}</p>
+        </details>
+      );
+    },
+    Tabs: ({ props, children }) => {
+      const [active, setActive] = useState(props.tabs[0]?.id ?? null);
+      return (
+        <TabContext.Provider value={{ active }}>
+          <div className="my-2">
+            <div role="tablist" aria-label="Tabs" className="flex flex-wrap gap-1 border-b border-[var(--glass-border)]">
+              {props.tabs.map((tab, i) => (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  id={`tab-${tab.id}`}
+                  aria-selected={active === tab.id}
+                  tabIndex={active === tab.id ? 0 : -1}
+                  onClick={() => setActive(tab.id)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                    event.preventDefault();
+                    const delta = event.key === "ArrowRight" ? 1 : -1;
+                    const next = (i + delta + props.tabs.length) % props.tabs.length;
+                    setActive(props.tabs[next].id);
+                    document.getElementById(`tab-${props.tabs[next].id}`)?.focus();
+                  }}
+                  className={`px-3 py-2 text-xs font-medium border-b-2 -mb-px ${
+                    active === tab.id
+                      ? "border-blue-500 text-blue-700 dark:text-blue-300"
+                      : "border-transparent text-zinc-600 dark:text-zinc-400"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="pt-3">{children}</div>
+          </div>
+        </TabContext.Provider>
+      );
+    },
+    TabPanel: ({ props, children }) => {
+      const { active } = useContext(TabContext);
+      return active === props.tabId ? (
+        <div role="tabpanel" aria-labelledby={`tab-${props.tabId}`} className="text-sm">
+          {children}
+        </div>
+      ) : null;
+    },
+    Bento: ({ props, children }) => (
+      <div
+        className={`my-2 grid grid-cols-1 gap-2 ${props.columns === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
+      >
+        {children}
+      </div>
+    ),
+    BentoCell: ({ props, children }) => (
+      <div
+        className={`rounded-[var(--glass-radius-md)] border p-3 ${TONE_CLASSES[(props.tone ?? "neutral") as KnowledgeTone]} ${
+          props.span === 2 ? "sm:col-span-2" : ""
+        }`}
+      >
+        <p className="text-sm font-semibold">{props.title}</p>
+        {children && <div className="mt-2 text-sm">{children}</div>}
+      </div>
+    ),
+    Flow: ({ props }) => (
+      <div className="my-2 flex flex-wrap items-center gap-2">
+        {props.steps.map((step, i) => (
+          <div key={`${step.label}-${i}`} className="flex items-center gap-2">
+            <span className={`rounded-[var(--glass-radius-md)] border px-3 py-2 text-xs font-semibold ${TONE_CLASSES[(step.tone ?? "neutral") as KnowledgeTone]}`}>
+              {step.label}
+            </span>
+            {i < props.steps.length - 1 && <span aria-hidden className="text-zinc-400">{"→"}</span>}
+          </div>
+        ))}
+      </div>
+    ),
     Card: ({ props, children }) => (
       <div className="my-2 glass-card rounded-[var(--glass-radius-md)] overflow-hidden">
         <div className="px-4 py-3">

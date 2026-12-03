@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { buildSystemPrompt, honestyBase, styleSection } from "@/lib/chat/buildSystemPrompt";
 import { parseAnswerStyle } from "@/lib/answerStyle";
+import { shouldAutoTitle } from "@/app/hooks/useConversationsApi";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/rag", () => ({ searchKb: vi.fn() }));
@@ -35,11 +36,29 @@ describe("styleSection", () => {
   it("expert swaps the plain-words sentence", () =>
     expect(styleSection("expert")).toBe(`${LEAD} Be terse; field terms are fine. ${REST}`));
   it("off gives nothing", () => expect(styleSection("off")).toBeNull());
+  it("visual uses knowledge blocks", () => {
+    expect(styleSection("visual")).toContain("Takeaway");
+    expect(styleSection("visual")).toContain("Expandable");
+  });
 });
 
 describe("parseAnswerStyle", () => {
   it.each([undefined, null, "", "loud"])("%s -> standard", (v) => expect(parseAnswerStyle(v)).toBe("standard"));
-  it.each(["plain", "standard", "expert", "off"])("keeps %s", (v) => expect(parseAnswerStyle(v)).toBe(v));
+  it.each(["plain", "standard", "expert", "visual", "off"])("keeps %s", (v) => expect(parseAnswerStyle(v)).toBe(v));
+});
+
+describe("shouldAutoTitle", () => {
+  it("allows only the first reply in a default-title main chat", () => {
+    expect(shouldAutoTitle({ firstAssistantReply: true, title: "New Chat" })).toBe(true);
+    expect(shouldAutoTitle({ firstAssistantReply: false, title: "New Chat" })).toBe(false);
+    expect(shouldAutoTitle({ firstAssistantReply: true, title: "Renamed" })).toBe(false);
+  });
+  it("excludes temporary, side, sub-agent and already-started chats", () => {
+    expect(shouldAutoTitle({ firstAssistantReply: true, title: "New Chat", temporary: true })).toBe(false);
+    expect(shouldAutoTitle({ firstAssistantReply: true, title: "New Chat", side: true })).toBe(false);
+    expect(shouldAutoTitle({ firstAssistantReply: true, title: "New Chat", subagent: true })).toBe(false);
+    expect(shouldAutoTitle({ firstAssistantReply: true, title: "New Chat", alreadyStarted: true })).toBe(false);
+  });
 });
 
 describe("buildSystemPrompt style", () => {

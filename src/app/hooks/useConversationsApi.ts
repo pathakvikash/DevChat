@@ -98,3 +98,19 @@ export async function generateTitle(id: string): Promise<{ title?: string }> {
   if (!res.ok) throw new Error("Failed to generate title");
   return res.json();
 }
+
+export function shouldAutoTitle(input: {
+  firstAssistantReply: boolean;
+  title: string | null | undefined;
+  temporary?: boolean;
+  side?: boolean;
+  subagent?: boolean;
+  alreadyStarted?: boolean;
+}): boolean {
+  return input.firstAssistantReply
+    && input.title === "New Chat"
+    && !input.temporary
+    && !input.side
+    && !input.subagent
+    && !input.alreadyStarted;
+}

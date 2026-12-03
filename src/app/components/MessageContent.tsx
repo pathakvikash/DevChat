@@ -10,7 +10,7 @@ import {
 } from "@/lib/utils/messageParts";
 import { useEffect, useMemo, useRef } from "react";
 import { useJsonRenderMessage, Renderer, StateProvider, ActionProvider, useStateStore } from "@json-render/react";
-import { boundFieldPaths, boundValues, composeUiSubmit, sanitizeSpec } from "@/lib/generativeUi/composeSubmit";
+import { boundFieldPaths, boundValues, composeUiSubmit, readableSpecFallback, sanitizeSpec, validateGenerativeUiSpec } from "@/lib/generativeUi/composeSubmit";
 import { registry, SubmitOutcomeContext } from "@/lib/generativeUi/registry";
 import { splitQuoteBlocks } from "@/lib/utils/quoteReply";
 import { cutNotesIn } from "@/lib/utils/fileMentions";
@@ -82,6 +82,7 @@ export default function MessageContent({
   // for reconstructing the spec for the Renderer, not for text extraction.
   const { spec, hasSpec } = useJsonRenderMessage(allParts as any);
   const safeSpec = useMemo(() => (spec ? sanitizeSpec(spec) : spec), [spec]);
+  const validSpec = useMemo(() => validateGenerativeUiSpec(safeSpec), [safeSpec]);
 
   return (
     <>
@@ -139,19 +140,22 @@ export default function MessageContent({
                 ))}
                 </>
               ) : (
-                <MarkdownMessage content={(p as any).text} streaming={isStreaming} fromWorkflow={isUser && markdown} />
+                <MarkdownMessage content={readableSpecFallback((p as any).text ?? "")} streaming={isStreaming} fromWorkflow={isUser && markdown} />
               )}
             </div>
           );
         }
         return null;
       })}
-      {isAssistant && hasSpec && spec && (
+      {isAssistant && hasSpec && spec && validSpec && (
         <div className="max-w-2xl">
           <StateProvider>
             <UiRenderer spec={safeSpec} loading={isStreaming} onSubmit={onUiSubmit} />
           </StateProvider>
         </div>
+      )}
+      {isAssistant && hasSpec && (!spec || !validSpec) && (
+        <div className="max-w-2xl text-sm text-zinc-500">This visual answer could not be displayed. Try asking again.</div>
       )}
       {isStreaming && !toolParts?.length && (
         <span className="ml-1 animate-pulse">▊</span>
