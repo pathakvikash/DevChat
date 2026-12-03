@@ -5,6 +5,11 @@ import { createChat, deleteAllChats, openChat, regenerateButtons, send } from ".
 // Review checklist this mirrors: docs/design/ux-guidelines.md section 5 (light + dark, desktop + ~400px,
 // no horizontal scroll, empty and loaded states).
 const THEMES = ["dark", "light"] as const;
+const SETTINGS_SCREENS = [
+  { path: "/settings", title: "General", screenshot: "settings-general" },
+  { path: "/settings/preferences", title: "Preferences", screenshot: "settings-preferences" },
+  { path: "/settings/ai", title: "AI settings", screenshot: "settings-ai" },
+] as const;
 
 /** A fixed sidebar: one pinned chat, one plain chat, and the chat each test opens. */
 async function seed(request: APIRequestContext, model: "mock/echo" | "mock/tool" = "mock/echo") {
@@ -81,6 +86,18 @@ for (const theme of THEMES) {
     await expectNoHorizontalScroll(page);
     await expect(page).toHaveScreenshot(`settings-${theme}.png`);
   });
+
+  for (const screen of SETTINGS_SCREENS) {
+    test(`${screen.title} settings, ${theme}`, async ({ page, request }) => {
+      await prepare(page, theme);
+      await seed(request);
+      await page.goto(screen.path);
+      await expect(page.getByRole("heading", { name: screen.title, exact: true })).toBeVisible();
+      await settle(page, theme);
+      await expectNoHorizontalScroll(page);
+      await expect(page).toHaveScreenshot(`${screen.screenshot}-${theme}.png`);
+    });
+  }
 
   // Opened at the fixtures root, so the list is the same on every machine; the real paths are masked.
   test(`folder dialog, ${theme}`, async ({ page, request }, testInfo) => {

@@ -1,12 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useSession } from "next-auth/react";
 import { forgetProfile, saveSettings as apiSaveSettings } from "@/app/hooks/useSettingsApi";
 import { useSettings } from "@/app/settings/_sections/SettingsContext";
-import { MAX_NAME, MODE_CHOICES, ONBOARDED_KEY, USE_CASES, type DefaultMode } from "@/lib/firstRun";
+import { MAX_NAME, ONBOARDED_KEY } from "@/lib/firstRun";
 
 export default function PersonalizationSection() {
-  const { settingsLoading, settingsLoadFailed, profileName: name, setProfileName: setName, useCases, setUseCases, defaultMode: mode, setDefaultMode: setMode } = useSettings();
+  const { data: session, status: sessionStatus } = useSession();
+  const { settingsLoading, settingsLoadFailed, profileName: name, setProfileName: setName } = useSettings();
   const [note, setNote] = useState("");
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -58,24 +60,8 @@ export default function PersonalizationSection() {
           <input id="profile-name" value={name} maxLength={MAX_NAME} onChange={(e) => setName(e.target.value)} onBlur={() => save({ profileName: name })} placeholder="What should we call you?" className="w-full glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm" />
         </div>
         <div>
-          <span className="mb-1 block text-sm font-medium">What you use Orrery for</span>
-          <div className="flex flex-wrap gap-2">
-            {USE_CASES.map((useCase) => {
-              const active = useCases.includes(useCase.id);
-              return <button key={useCase.id} type="button" aria-pressed={active} onClick={() => {
-                const next = active ? useCases.filter((item) => item !== useCase.id) : [...useCases, useCase.id];
-                setUseCases(next);
-                save({ useCases: JSON.stringify(next) });
-              }} className={`rounded-full px-3.5 py-1.5 text-sm ${active ? "glass-button-primary text-white" : "glass-button text-zinc-300"}`}>{useCase.label}</button>;
-            })}
-          </div>
-        </div>
-        <div>
-          <label htmlFor="default-mode" className="mb-1 block text-sm font-medium">New chats start as</label>
-          <select id="default-mode" value={mode} onChange={(e) => { setMode(e.target.value as DefaultMode); save({ defaultMode: e.target.value }); }} className="w-full glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm">
-            {MODE_CHOICES.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
-          </select>
-          <p className="mt-1 text-xs text-zinc-500">{MODE_CHOICES.find((choice) => choice.id === mode)?.hint}</p>
+          <label htmlFor="profile-email" className="mb-1 block text-sm font-medium">Email</label>
+          <input id="profile-email" type="email" value={sessionStatus === "loading" ? "Loading…" : session?.user?.email ?? "Not available"} readOnly autoComplete="email" className="w-full glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm opacity-70" />
         </div>
       </fieldset>
       <p className="mt-3 text-xs text-zinc-500" role="status">{note}</p>

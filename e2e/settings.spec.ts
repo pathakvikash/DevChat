@@ -1,11 +1,13 @@
 import { test, expect } from "./fixtures";
-import { PROVIDERS } from "../src/lib/providers";
 
-test("general settings loads personalization and selection actions", async ({ page }) => {
+test("general settings shows profile details and setup controls", async ({ page }) => {
   await page.goto("/settings");
   await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Selection actions" })).toBeVisible();
+  await expect(page.getByLabel("Name")).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveAttribute("readonly", "");
+  await expect(page.getByRole("button", { name: "Run setup again" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Selection actions" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Answer style" })).toHaveCount(0);
   await expect(page.getByLabel("Answer style")).toHaveCount(0);
 });
@@ -20,12 +22,21 @@ test("the AI settings page loads providers and the saved default model", async (
   const defaultModel = page.getByLabel("Default model");
   await expect(defaultModel).toHaveValue("mock/echo");
   await expect(defaultModel.locator("option", { hasText: "Mock Slow" })).toHaveCount(1);
-  // No provider API keys. LM Studio is probed at its default local URL, so it reads "N models available"
-  // on a machine that happens to run LM Studio; every other provider is "Not configured".
-  const lmstudio = page.getByText("LM Studio", { exact: true }).locator("xpath=following-sibling::*[1]");
-  await expect(lmstudio).toHaveText(/Not configured|\d+ models? available/);
-  const lmNotConfigured = (await lmstudio.textContent()) === "Not configured" ? 1 : 0;
-  await expect(page.getByText("Not configured")).toHaveCount(PROVIDERS.length - 1 + lmNotConfigured);
+  const providerSection = page.locator("#providers");
+  const addProvider = providerSection.getByRole("button", { name: "Add provider" });
+  await expect(addProvider).toBeVisible();
+  const available = providerSection.getByRole("region", { name: "Available providers" });
+  if (await addProvider.getAttribute("aria-expanded") !== "true") await addProvider.click();
+  await expect(available.getByLabel("Search providers")).toBeVisible();
+  const firstProvider = available.getByRole("button").first();
+  await expect(firstProvider).toBeVisible();
+  const providerLabel = (await firstProvider.locator("span").first().textContent())?.trim();
+  if (!providerLabel) throw new Error("The provider list had no label");
+  await firstProvider.click();
+  await expect(available.getByLabel(`${providerLabel} API key`)).toBeVisible();
+  if (providerLabel !== "Custom OpenAI-compatible") {
+    await expect(available.getByRole("link", { name: "Get a key" }).first()).toBeVisible();
+  }
 });
 
 test("Save Settings confirms and the choice sticks", async ({ page, request }) => {

@@ -8,6 +8,7 @@ import { SettingsProvider } from "@/app/settings/_sections/SettingsContext";
 
 const PAGES = [
   { title: "General", href: "/settings" },
+  { title: "Preferences", href: "/settings/preferences" },
   { title: "AI settings", href: "/settings/ai" },
   { title: "Connectors", href: "/settings/connectors" },
   { title: "Browser extension", href: "/settings/extension" },
