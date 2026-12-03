@@ -72,8 +72,9 @@ test("removing a folder in Settings makes the chat fail closed", async ({ page, 
   expect((await request.post("/api/folders", { data: { path: ADDED } })).ok()).toBeTruthy();
   expect((await request.patch(`/api/conversations/${id}`, { data: { workingFolder: ADDED } })).ok()).toBeTruthy();
 
-  await page.goto("/settings");
+  await page.goto("/settings/connectors");
   await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: /^Manage/ }).last().click();
   await page.getByRole("button", { name: /^Remove .*project\/src$/ }).click();
   await expect(page.getByText("Folder removed. Chats using it will ask you to pick another.")).toBeVisible();
 

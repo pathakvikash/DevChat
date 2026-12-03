@@ -7,7 +7,7 @@ import {
   Wifi, WifiOff, Bot, Mail, MessageSquare, Monitor, Building2, LogIn, ExternalLink,
 } from "lucide-react";
 import Link from "next/link";
-import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
+import { SidebarToggleButton } from "@/app/components/AppShell";
 import CenteredDialog from "@/app/components/ui/CenteredDialog";
 import { useToast } from "@/app/components/Toast";
 
@@ -285,12 +285,12 @@ export default function McpSettingsPage() {
 
   const content = (
       <>
-        <main className="text-[var(--foreground)] p-8">
-          <div className="sticky top-0 z-10 bg-[var(--background)] -mt-8 pt-8 flex items-center justify-between gap-3 flex-wrap mb-8">
+        <main className="text-[var(--foreground)]">
+          <div className="mb-6 flex items-center justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-4 min-w-0">
               {!embed && <SidebarToggleButton />}
               {!embed && (
-                <Link href="/settings" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
+                <Link href="/settings/connectors" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
                   <ArrowLeft size={16} /> Settings
                 </Link>
               )}
@@ -300,6 +300,7 @@ export default function McpSettingsPage() {
               className="flex items-center gap-2 glass-button-primary text-white rounded-[var(--glass-radius-md)] px-5 py-2.5 font-medium"
             ><Plus size={18} /> Add Server</button>
           </div>
+          <p className="mb-6 max-w-4xl text-sm text-zinc-400">Connect, configure and authorize external tools through the Model Context Protocol.</p>
 
           {loading ? (
             <div className="flex items-center justify-center py-20">
@@ -559,5 +560,5 @@ export default function McpSettingsPage() {
       </>
   );
 
-  return embed ? content : <AppShell>{content}</AppShell>;
+  return content;
 }

@@ -9,7 +9,7 @@ test("Answer style is saved, survives a reload and changes the system prompt", a
   const used = async () => (await (await request.get(`/api/conversations/${chat}/context`)).json()).breakdown.base as number;
 
   try {
-    await page.goto("/settings");
+    await page.goto("/settings/ai");
     const select = page.getByLabel("Answer style");
     await expect(select).toHaveValue("visual");
     await expect(page.getByText("Explanations use blocks you can open, not long text.")).toBeVisible();
@@ -25,8 +25,8 @@ test("Answer style is saved, survives a reload and changes the system prompt", a
     expect((await (await request.get("/api/settings/keys")).json()).answerStyle).toBe("off");
     expect(await used()).toBeLessThan(visual);
 
-    // The embedded dialog renders the same page.
-    await page.goto("/settings?embed=1");
+    // The embedded dialog renders the same AI settings page.
+    await page.goto("/settings/ai?embed=1");
     await expect(page.getByLabel("Answer style")).toHaveValue("off");
 
     await select.selectOption("standard");

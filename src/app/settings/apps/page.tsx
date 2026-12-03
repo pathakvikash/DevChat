@@ -6,7 +6,7 @@ import Link from "next/link";
 import {
   AppWindow, ArrowLeft, Check, Copy, Loader2, Plus, RefreshCw, ShieldAlert, ShieldCheck, Trash2, XCircle,
 } from "lucide-react";
-import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
+import { SidebarToggleButton } from "@/app/components/AppShell";
 import { useToast } from "@/app/components/Toast";
 import { AppIcon } from "@/app/components/AppIcon";
 import type { AppManifest, AppRecord, AppTool } from "@/lib/apps/types";
@@ -170,16 +170,17 @@ function AppsContent() {
   const perm = preview ? permissionCopy(preview.manifest.permission) : null;
 
   const content = (
-    <main className="text-[var(--foreground)] p-4 sm:p-8">
-      <div className="sticky top-0 z-10 bg-[var(--background)] -mt-4 sm:-mt-8 pt-4 sm:pt-8 flex items-center gap-4 flex-wrap mb-8">
+    <main className="text-[var(--foreground)]">
+      <div className="mb-6 flex items-center gap-4 flex-wrap">
         {!embed && <SidebarToggleButton />}
         {!embed && (
-          <Link href="/settings" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
+          <Link href="/settings/connectors" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
             <ArrowLeft size={16} /> Settings
           </Link>
         )}
         <h1 className="text-xl sm:text-2xl md:text-3xl font-bold">Apps</h1>
       </div>
+      <p className="mb-6 max-w-4xl text-sm text-zinc-400">Register and manage the apps whose tools are available in your Orrery workspace.</p>
 
       <div className="space-y-6 max-w-4xl">
         {readOnlyMode && (
@@ -314,7 +315,7 @@ function AppsContent() {
     </main>
   );
 
-  return embed ? content : <AppShell>{content}</AppShell>;
+  return content;
 }
 
 export default function AppsSettingsPage() {

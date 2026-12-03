@@ -255,12 +255,12 @@ export default function StartPage() {
                     <span className="text-[var(--foreground)]/60">{modelName}</span>
                   </p>
                 ) : (
-                  <button type="button" onClick={() => finish("/settings#providers")} className={rowClass}>
+                  <button type="button" onClick={() => finish("/settings/ai")} className={rowClass}>
                     <span>No model yet. Connect a model</span>
                     <ArrowRight size={16} aria-hidden />
                   </button>
                 )}
-                <button type="button" onClick={() => finish("/settings#browser")} className={rowClass}>
+                <button type="button" onClick={() => finish("/settings/extension")} className={rowClass}>
                   <span>Add Orrery to your browser</span>
                   <ArrowRight size={16} aria-hidden />
                 </button>
