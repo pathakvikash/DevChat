@@ -2,7 +2,7 @@
 
 // Talks to the Orrery Chrome extension's side panel (the parent window) over postMessage. Protocol: docs/design/browser-extension.md.
 import { useSyncExternalStore } from "react";
-import type { BrowserAction } from "@/lib/browserExtension";
+import { parseBrowserTab, type BrowserAction } from "@/lib/browserExtension";
 
 const NS = "orrery-ext";
 const V = 1;
@@ -54,9 +54,6 @@ function set(next: Partial<Snapshot>) {
   stateListeners.forEach((l) => l());
 }
 
-const isTab = (t: unknown): t is BrowserTab =>
-  !!t && typeof t === "object" && typeof (t as BrowserTab).url === "string" && typeof (t as BrowserTab).title === "string";
-
 function post(msg: Record<string, unknown>) {
   if (!parentOrigin) return;
   window.parent.postMessage({ ns: NS, v: V, ...msg }, parentOrigin);
@@ -73,14 +70,14 @@ function onMessage(event: MessageEvent) {
     case "ready":
       if (parentOrigin) return;
       parentOrigin = event.origin;
-      set({ connected: true, tab: isTab(d.tab) ? d.tab : null });
+      set({ connected: true, tab: null });
       if (lastActions) post({ type: "actions", actions: lastActions });
       postTheme();
       themeWatch ??= new MutationObserver(postTheme);
       themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       return;
-    case "tab":
-      if (parentOrigin) set({ tab: isTab(d.tab) ? d.tab : null });
+    case "tab-info":
+      if (parentOrigin) set({ tab: parseBrowserTab(d.tab) });
       return;
     case "action":
       if (parentOrigin && typeof d.actionId === "string" && typeof d.text === "string") {

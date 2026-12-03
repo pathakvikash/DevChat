@@ -214,25 +214,27 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     slug: "browser",
     title: "AI Chat in Your Browser Side Panel | Orrery",
     description:
-      "Open Orrery in Chrome's side panel to chat about the page you are on. It reads the active tab when needed and asks before it reads any other tab.",
+      "Open Orrery in Chrome's side panel for page-aware prompts. Tab titles and paths suggest tasks; page text and other tabs are read only after your approval.",
     h1: "AI chat in your browser's side panel",
     label: "browser side panel",
-    blurb: "Chat next to any tab, with the page you are on in reach and a click to approve anything else.",
+    blurb: "Chat next to any tab, with local page-aware prompts and a click before any page text is read.",
     intro:
-      "Orrery has a small Chrome extension that opens Orrery in the browser's side panel. It is only a connector: your models, chats, history and settings stay in Orrery, so the chat beside a tab is the same chat you use everywhere else.",
+      "Orrery has a small Chrome extension that opens Orrery in the browser's side panel. It is only a connector: your models, chats, history and settings stay in Orrery. On an empty chat, Orrery uses the tab's title and origin-and-path URL to suggest prompts locally; it does not read page text until you approve a read.",
     sections: [
       {
         h2: "Chat next to any tab",
         p: "Click the Orrery toolbar icon, or press Ctrl+Shift+Y (Command+Shift+Y on a Mac), and Orrery opens beside the page.",
         bullets: [
           "It is your own Orrery: the same models, history, Ask and Agent modes, memory and MCP tools.",
+          "An empty chat shows prompt suggestions based on the tab's title and URL, without reading its contents.",
+          "The composer keeps its controls compact in the narrow side panel; attachments and the folder picker are under +.",
           "If the panel asks you to sign in, use its Sign in button, which opens Orrery in a normal tab, then press Retry.",
           "The gear in the panel points the extension at a different Orrery address.",
         ],
       },
       {
-        h2: "It reads the page you are on",
-        p: "When the AI needs the page during a chat, it reads the text of the tab you are looking at.",
+        h2: "Approve page reads",
+        p: "When the AI needs page text during a chat, the extension shows an Allow or Deny bar before reading the tab you are looking at.",
         bullets: [
           "Attach a screenshot of the visible part of the tab with the camera button in the message box.",
           "Select text on a page and right-click for Ask Orrery, or for your own actions such as a prompt template for the selection.",
@@ -240,11 +242,12 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         ],
       },
       {
-        h2: "It asks before reading other tabs",
-        p: "Listing your open tabs, or reading any tab other than the one you are on, shows an Allow or Deny bar in the panel every time.",
+        h2: "Your page stays private until you approve",
+        p: "The suggestions use only the tab title and origin-and-path URL. Reading page text or listing other tabs shows an Allow or Deny bar every time.",
         bullets: [
           "The bar is drawn by the extension outside the chat page, so the page cannot skip or fake it.",
           "A bar nobody answers expires and counts as a decline.",
+          "Search queries and URL fragments are not sent with tab metadata.",
           "Whatever is read is sent to your model provider and saved in that chat's history.",
         ],
       },
@@ -266,7 +269,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         q: "Does it read every page I visit?",
-        a: "No. It reads the tab you are on only when the AI needs it during a chat or when you use a right-click action. Other tabs need your Allow click each time.",
+        a: "No. Orrery shares the active tab's title and origin-and-path URL to suggest prompts, but reads no page text until you click Allow. Listing tabs also needs your Allow click each time.",
       },
       {
         q: "Which models does it use?",

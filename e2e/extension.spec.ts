@@ -13,12 +13,14 @@ declare const chrome: any;
 const EXT_DIR = path.join(__dirname, "..", "extension");
 const PANEL = "chrome-extension://mechfdnnlkabgaedohchmkhmolikbibe/panel.html";
 const TEST_URL = "https://page.test/article";
+const GITHUB_PR_URL = "https://github.com/acme/orbit/pull/42?private=1#issuecomment-7";
 const ARTICLE = "Quokkas smile at the camera on Rottnest Island.";
 
 let context: BrowserContext;
 let sw: Worker;
 let userDataDir: string;
 let panel: Page;
+let targetPage: Page;
 let frame: FrameLocator;
 const chatBodies: Array<Record<string, unknown>> = [];
 
@@ -36,6 +38,9 @@ test.beforeAll(async ({ baseURL }) => {
   await context.route("https://page.test/**", (route) =>
     route.fulfill({ contentType: "text/html", body: `<title>Quokka Facts</title><nav>menu junk</nav><article>${ARTICLE}</article>` }),
   );
+  await context.route("https://github.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Orbit pull request 42</title><main>Private review content.</main>" }),
+  );
   await context.route("**/api/chat", (route) => {
     try {
       chatBodies.push(route.request().postDataJSON());
@@ -51,11 +56,13 @@ test.afterAll(async () => {
 
 test.beforeEach(async () => {
   for (const p of context.pages()) await p.close();
-  const target = await context.newPage();
-  await target.goto(TEST_URL);
+  targetPage = await context.newPage();
+  await targetPage.goto(TEST_URL);
   panel = await context.newPage();
   await panel.goto(PANEL);
   frame = panel.frameLocator("#frame");
+  const targetId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, TEST_URL);
+  await sw.evaluate((id) => chrome.tabs.update(id, { active: true }), targetId);
 });
 
 const composerIn = () => frame.getByRole("textbox", { name: "Message", exact: true });
@@ -96,7 +103,70 @@ test("the bridge connects and /api/chat carries browserTools", async () => {
   await expect(frame.getByText("You said: hello bridge")).toBeVisible({ timeout: 60_000 });
   const body = chatBodies.at(-1)!;
   expect(body.browserTools).toBe(true);
-  expect(body.browserTab).toMatchObject({ title: "Orrery" });
+  expect(body.browserTab).toMatchObject({ title: "Quokka Facts", url: TEST_URL });
+});
+
+test("page suggestions use tab metadata and a click sends the prompt", async () => {
+  await targetPage.goto(GITHUB_PR_URL);
+  const targetId = await sw.evaluate(async () =>
+    (await chrome.tabs.query({ url: "https://github.com/*" })).find((tab: { title?: string }) => tab.title === "Orbit pull request 42")?.id,
+  );
+  expect(targetId).toBeDefined();
+  await sw.evaluate((id) => chrome.tabs.update(id, { active: true }), targetId);
+
+  await expect(frame.getByTestId("panel-suggestions")).toBeVisible({ timeout: 30_000 });
+  await expect(frame.getByText("Reading: Orbit pull request 42")).toBeVisible();
+  const suggestions = frame.getByRole("group", { name: "Suggested prompts for this page" });
+  await expect(suggestions.getByRole("button")).toHaveText(["Summarise this PR", "Review the changes"]);
+
+  chatBodies.length = 0;
+  await suggestions.getByRole("button", { name: "Summarise this PR" }).click();
+  await expect(frame.getByText("You said: Summarise this PR")).toBeVisible({ timeout: 60_000 });
+  expect(JSON.stringify(chatBodies.at(-1))).toContain("Summarise this PR");
+  expect(chatBodies.at(-1)?.browserTab).toEqual({
+    title: "Orbit pull request 42",
+    url: "https://github.com/acme/orbit/pull/42",
+  });
+});
+
+test("the compact composer fits its controls on one row at a narrow width", async () => {
+  await panel.setViewportSize({ width: 400, height: 800 });
+  const controls = frame.getByTestId("chat-composer-controls");
+  await expect(controls).toBeVisible({ timeout: 60_000 });
+  await expect(frame.getByTestId("composer-model").locator("[data-model-picker]")).toBeVisible();
+  await expect(frame.getByTestId("composer-mode")).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Send" })).toBeVisible();
+
+  const layout = await controls.evaluate((row) => {
+    const root = row.getBoundingClientRect();
+    const selectors = [
+      '[data-testid="composer-plus"]',
+      '[data-testid="composer-model"] [data-model-picker]',
+      '[data-testid="composer-mode"]',
+      '[data-testid="composer-context"]',
+      'button[aria-label="Send"]',
+    ];
+    const boxes = selectors
+      .map((selector) => row.querySelector<HTMLElement>(selector))
+      .filter((element): element is HTMLElement => !!element && element.getBoundingClientRect().width > 0)
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+      });
+    return {
+      boxes,
+      rowTop: root.top,
+      rowBottom: root.bottom,
+      rowLeft: root.left,
+      rowRight: root.right,
+      clientWidth: row.clientWidth,
+      scrollWidth: row.scrollWidth,
+    };
+  });
+  expect(layout.boxes.length).toBeGreaterThanOrEqual(4);
+  expect(Math.max(...layout.boxes.map((box) => box.bottom)) - Math.min(...layout.boxes.map((box) => box.top))).toBeLessThan(40);
+  expect(layout.boxes.every((box) => box.left >= layout.rowLeft - 1 && box.right <= layout.rowRight + 1)).toBe(true);
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
 });
 
 /** Starts a call, waits for the connector's approval bar (in panel.html, outside the frame), and clicks the given button. */
@@ -125,9 +195,10 @@ test("listTabs and readPage answer from the real tabs once the user allows", asy
   const page = await callAndAnswer("Allow", "readPage", { tabId: target!.id }, /read the tab “Quokka Facts” \(page\.test\)/);
   expect(page.ok).toBe(true);
   expect(page.value).toMatchObject({ title: "Quokka Facts", text: ARTICLE, truncated: false });
-  // The active tab (here the panel itself, a chrome-extension page) needs no click and reports why it cannot be read.
-  const own = await callFromFrame("readPage", {});
+  const panelTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, PANEL);
+  const own = await callAndAnswer("Allow", "readPage", { tabId: panelTabId }, /read the tab/);
   expect(own.ok).toBe(false);
+  expect(own.error).toMatch(/Chrome internal pages/);
   await expect(panel.locator("#approval")).toBeHidden();
 });
 

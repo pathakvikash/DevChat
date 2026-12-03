@@ -8,6 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
 import { callBrowser, useBrowserBridge } from "@/lib/browserBridge";
 import { markBrowserFile } from "@/lib/browserExtension";
+import { panelSuggestions } from "@/lib/panelSuggestions";
 import QuoteCards from "./QuoteCards";
 import QueuedMessages, { type QueuedItem } from "./QueuedMessages";
 import DragOverlay from "./DragOverlay";
@@ -85,6 +86,8 @@ interface ChatInputProps {
   mentionCuts?: Record<string, { kept: number; total: number }>;
   /** Messages typed during a reply, shown as chips above the input. */
   queued?: QueuedItem[];
+  /** The conversation has no messages yet; browser-panel prompts are only shown in this state. */
+  isEmptyChat?: boolean;
   /** Enter or Queue during a reply: queue what is typed. */
   onQueue?: () => void;
   onQueueEdit?: (id: string, text: string) => void;
@@ -136,6 +139,7 @@ export default function ChatInput({
   setMentions,
   mentionCuts = {},
   queued = [],
+  isEmptyChat = false,
   onQueue = () => {},
   onQueueEdit = () => {},
   onQueueRemove = () => {},
@@ -395,7 +399,7 @@ export default function ChatInput({
   );
 
   // In the Orrery browser panel: attach a picture of the visible tab, through the same path as any picked image.
-  const { connected: inBrowserPanel } = useBrowserBridge();
+  const { connected: inBrowserPanel, tab } = useBrowserBridge();
   const [shooting, setShooting] = useState(false);
   const takeScreenshot = useCallback(async () => {
     setShooting(true);
@@ -466,6 +470,8 @@ export default function ChatInput({
 
   const canSubmit = input.trim() || files.length > 0 || mentions.length > 0 || quotes.length > 0;
   const showSuggestion = Boolean(suggestion && !input && !isLoading && onAcceptSuggestion);
+  const visiblePanelSuggestions =
+    inBrowserPanel && isEmptyChat && !input && !isLoading ? panelSuggestions(tab) : [];
 
   // The textarea is disabled while a reply runs, so a focus request made then waits for the reply to end.
   const wantFocusRef = useRef(false);
@@ -479,6 +485,11 @@ export default function ChatInput({
     const el = textareaRef.current;
     if (el?.disabled) wantFocusRef.current = true;
     else el?.focus();
+  }
+
+  function sendPanelSuggestion(prompt: string) {
+    setInput(prompt);
+    requestAnimationFrame(() => formRef.current?.requestSubmit());
   }
 
   function submitFromKey(e: React.KeyboardEvent) {
@@ -518,7 +529,7 @@ export default function ChatInput({
     <>
       <DragOverlay isVisible={isDragging} fileCount={files.length} />
 
-      <div className="glass-nav px-4 py-3">
+      <div className="glass-nav chat-composer-container px-4 py-3">
         {isCompressing && (
           <div className="mb-3 flex items-center gap-2 text-sm text-[var(--foreground)]">
             <Loader2 size={14} aria-hidden className="animate-spin motion-reduce:animate-none text-amber-400" />
@@ -622,6 +633,26 @@ export default function ChatInput({
           </div>
         )}
 
+        {visiblePanelSuggestions.length > 0 && (
+          <div className="mb-2 space-y-1.5" data-testid="panel-suggestions">
+            <p className="truncate px-1 text-[11px] text-zinc-500" title={tab?.title}>
+              Reading: <span className="text-zinc-400">{tab?.title}</span>
+            </p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Suggested prompts for this page">
+              {visiblePanelSuggestions.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  onClick={() => sendPanelSuggestion(prompt)}
+                  className="focus-ring rounded-full glass-button px-2.5 py-1 text-xs text-zinc-300 transition hover:text-[var(--foreground)]"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <form
           ref={formRef}
           onSubmit={onSubmit}
@@ -629,8 +660,9 @@ export default function ChatInput({
           onDragLeave={handleDragLeave}
           onDragOver={handleDragOver}
           onDrop={handleDrop}
+          data-testid="chat-composer-form"
           className={`
-            relative flex flex-col gap-1 rounded-[var(--glass-radius-xl)] glass px-3 pt-2 pb-2 transition-all duration-200
+            chat-composer-form relative flex flex-col gap-1 rounded-[var(--glass-radius-xl)] glass px-3 pt-2 pb-2 transition-all duration-200
             ${
               isDragging
                 ? "shadow-[var(--glass-shadow-glow)] border-[var(--glass-accent)]"
@@ -839,12 +871,13 @@ export default function ChatInput({
           )}
 
           {/* Row 2: tools on the left, model and send on the right. */}
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-          <div className="flex min-w-0 items-center gap-1.5">
-          <div className="relative shrink-0" ref={plusRef}>
+          <div className="chat-composer-controls flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5" data-testid="chat-composer-controls">
+          <div className="chat-composer-left flex min-w-0 items-center gap-1.5">
+          <div className="chat-composer-plus relative shrink-0" ref={plusRef}>
             <button
               type="button"
               onClick={() => setPlusOpen(!plusOpen)}
+              data-testid="composer-plus"
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
               aria-label="Add files, web search, or knowledge base"
             >
@@ -870,6 +903,74 @@ export default function ChatInput({
                     <span className="ml-auto text-xs text-zinc-500">{files.length}</span>
                   )}
                 </button>
+                {onWorkingFolderChange && (
+                  <div className="chat-compact-menu-item px-2 py-1.5">
+                    <WorkingFolderPicker
+                      conversationId={conversationId}
+                      value={workingFolder ?? null}
+                      onChange={onWorkingFolderChange}
+                      disabled={isLoading}
+                      className="flex h-8 w-full items-center gap-1.5 rounded-[var(--glass-radius-md)] glass-button px-2 text-xs text-zinc-300"
+                    />
+                  </div>
+                )}
+                {inBrowserPanel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusOpen(false);
+                      void takeScreenshot();
+                    }}
+                    disabled={isLoading || shooting}
+                    className="chat-compact-menu-item flex w-full items-center gap-3 px-4 py-3 text-sm text-zinc-200 transition hover:bg-[var(--glass-bg-hover)] disabled:opacity-50"
+                  >
+                    {shooting ? <Loader2 size={16} className="animate-spin text-zinc-400" aria-hidden /> : <Camera size={16} className="text-zinc-400" aria-hidden />}
+                    <span>Attach screenshot</span>
+                  </button>
+                )}
+                {voiceSupported && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusOpen(false);
+                      dictateTo(null);
+                    }}
+                    disabled={isLoading || talkOpen}
+                    aria-label="Voice dictation"
+                    aria-pressed={micOn}
+                    className="chat-compact-menu-item flex w-full items-center gap-3 px-4 py-3 text-sm text-zinc-200 transition hover:bg-[var(--glass-bg-hover)] disabled:opacity-50"
+                  >
+                    {micOn ? <MicOff size={16} className="text-zinc-400" aria-hidden /> : <Mic size={16} className="text-zinc-400" aria-hidden />}
+                    <span>{micOn ? "Stop dictation" : "Voice dictation"}</span>
+                  </button>
+                )}
+                {voiceSupported && onTalk && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusOpen(false);
+                      stopVoice();
+                      onTalk();
+                    }}
+                    className="chat-compact-menu-item flex w-full items-center gap-3 px-4 py-3 text-sm text-zinc-200 transition hover:bg-[var(--glass-bg-hover)]"
+                  >
+                    <AudioLines size={16} className="text-zinc-400" aria-hidden />
+                    <span>Talk mode</span>
+                  </button>
+                )}
+                {suggestApps.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusOpen(false);
+                      setSuggestOpen(true);
+                    }}
+                    className="chat-compact-menu-item flex w-full items-center gap-3 px-4 py-3 text-sm text-zinc-200 transition hover:bg-[var(--glass-bg-hover)]"
+                  >
+                    <MessageSquareText size={16} className="text-zinc-400" aria-hidden />
+                    <span>{suggestLabel(suggestApps)}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -930,11 +1031,12 @@ export default function ChatInput({
             <button
               type="button"
               data-suggest-trigger
+              className="chat-composer-suggest-trigger flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)] disabled:opacity-50 disabled:pointer-events-none"
+              data-testid="composer-suggest-trigger"
               onClick={() => setSuggestOpen((o) => !o)}
               disabled={isLoading}
               aria-expanded={suggestOpen}
               title={`${suggestLabel(suggestApps)} from your apps`}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)] disabled:opacity-50 disabled:pointer-events-none"
             >
               <MessageSquareText size={14} aria-hidden />
               {suggestLabel(suggestApps)}
@@ -955,16 +1057,17 @@ export default function ChatInput({
               type="button"
               onClick={() => void takeScreenshot()}
               disabled={isLoading || shooting}
+              data-testid="composer-camera"
               aria-label="Attach a screenshot of the tab"
               title="Attach a screenshot of the tab"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)] disabled:opacity-50 disabled:pointer-events-none"
+              className="chat-composer-camera flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--glass-accent-strong)] disabled:opacity-50 disabled:pointer-events-none"
             >
               {shooting ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Camera size={14} aria-hidden />}
             </button>
           )}
 
             {onWorkingFolderChange && (
-              <div className="min-w-0">
+              <div className="chat-composer-folder min-w-0">
                 <WorkingFolderPicker
                   conversationId={conversationId}
                   value={workingFolder ?? null}
@@ -982,18 +1085,18 @@ export default function ChatInput({
             )}
           </div>
 
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="chat-composer-right ml-auto flex items-center gap-1.5">
             {contextUsage && (
               <ContextUsageCircle
                 usedTokens={contextUsage.usedTokens}
                 maxContextTokens={contextUsage.maxContextTokens}
                 contextPercent={contextUsage.contextPercent}
                 onClick={onContextClick}
-                className="mr-0.5"
+                className="chat-context-wrap mr-0.5"
               />
             )}
 
-            <div className="min-w-0">
+            <div className="chat-composer-model min-w-0" data-testid="composer-model">
               <ModelSelector
                 currentModel={model}
                 onModelChange={onModelChange}
@@ -1003,7 +1106,7 @@ export default function ChatInput({
               />
             </div>
 
-            {modeCtx && <ModeToggle mode={mode} onModeChange={modeCtx.setMode} toolsAvailable={modeCtx.modelCaps.toolsAvailable} />}
+            {modeCtx && <div className="chat-composer-mode" data-testid="composer-mode"><ModeToggle mode={mode} onModeChange={modeCtx.setMode} toolsAvailable={modeCtx.modelCaps.toolsAvailable} /></div>}
 
             {voiceSupported && (
               <button
@@ -1032,7 +1135,7 @@ export default function ChatInput({
                 }}
                 onContextMenu={(e) => e.preventDefault()}
                 disabled={isLoading || talkOpen}
-                className={`flex h-8 w-8 shrink-0 touch-none select-none items-center justify-center rounded-full transition-all [-webkit-touch-callout:none] ${
+                className={`chat-composer-voice flex h-8 w-8 shrink-0 touch-none select-none items-center justify-center rounded-full transition-all [-webkit-touch-callout:none] ${
                   micOn
                     ? "glass-button-primary text-white"
                     : "text-zinc-400 hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
@@ -1059,7 +1162,7 @@ export default function ChatInput({
                   stopVoice();
                   onTalk();
                 }}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all ${
+                className={`chat-composer-voice flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-all ${
                   talkOpen ? "glass-button-primary text-white" : "text-zinc-400 hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]"
                 }`}
                 title="Talk mode"

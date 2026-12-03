@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { isValidServer, clampMaxChars, isBridgeMessage, buildMenus, freshPending, scriptErrorMessage, needsApproval, clip } from "./lib.js";
+import { isValidServer, clampMaxChars, isBridgeMessage, buildMenus, freshPending, scriptErrorMessage, needsApproval, clip, safeTabInfo } from "./lib.js";
 
 assert(isValidServer("https://a.com") && isValidServer("http://localhost:3000"));
 assert(!isValidServer("ftp://a.com") && !isValidServer("nope") && !isValidServer("javascript:alert(1)"));
@@ -21,12 +21,17 @@ assert(scriptErrorMessage("https://chromewebstore.google.com/x", "x").includes("
 assert(scriptErrorMessage("file:///a.txt", "x").includes("file URLs"));
 assert(scriptErrorMessage("https://a.com/x.pdf", "x").includes("PDF"));
 
-assert(needsApproval("listTabs", {}, 1) && needsApproval("readPage", { tabId: 2 }, 1) && needsApproval("readPage", { tabId: 0 }, 1));
-assert(!needsApproval("readPage", {}, 1) && !needsApproval("readPage", { tabId: 1 }, 1) && !needsApproval("readPage", { tabId: null }, 1) && !needsApproval("screenshot", {}, 1));
+assert(needsApproval("listTabs") && needsApproval("readPage"));
+assert(!needsApproval("screenshot"));
 
 const mf = JSON.parse(readFileSync(new URL("./manifest.json", import.meta.url)));
 const files = [mf.side_panel.default_path, mf.background.service_worker, ...Object.values(mf.icons), "panel.js", "panel.css", "lib.js"];
 for (const f of files) assert(existsSync(new URL(`./${f}`, import.meta.url)), `missing ${f}`);
 assert.equal(clip("a\u202Eb\u2066c\u2069d\u200F", 80), "abcd");
 assert.equal(clip("x".repeat(90), 80).length, 81);
+const safeTab = safeTabInfo({ title: "t".repeat(250), url: "https://example.test/a?secret=1#part" });
+assert.equal(safeTab.title.length, 200);
+assert(safeTab.title.endsWith("…"));
+assert.equal(safeTab.url, "https://example.test/a");
+assert.equal(safeTabInfo({ title: "x", url: "file:///private/doc" }).url, "");
 console.log("selftest ok");

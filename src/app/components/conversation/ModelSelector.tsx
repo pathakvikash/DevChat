@@ -146,6 +146,7 @@ export default function ModelSelector({
   }, [models]);
 
   const currentModelInfo = models.find((m) => m.id === currentModel);
+  const currentModelName = currentModelInfo?.name || currentModel;
 
   const activeProvider = selectedProvider ?? currentModelInfo?.provider ?? modelGroups[0]?.provider;
 
@@ -176,6 +177,7 @@ export default function ModelSelector({
     <div className="relative" ref={containerRef}>
       <button
         data-model-picker
+        title={currentModelName}
         onClick={() => {
           if (disabled) return;
           setSelectedProvider(currentModelInfo?.provider ?? null);
@@ -191,7 +193,7 @@ export default function ModelSelector({
       >
         {size === "sm" ? (
           <div className="flex items-center gap-1 max-w-[160px]">
-            <span className="text-xs truncate">{(currentModelInfo?.name || currentModel).split('/').pop()}</span>
+            <span className="chat-model-name text-xs truncate">{currentModelName.split('/').pop()}</span>
             {currentModelInfo?.supportsVision && <Eye size={10} className="text-zinc-500 shrink-0" />}
             <ChevronDown size={12} className="shrink-0 text-zinc-500" />
           </div>

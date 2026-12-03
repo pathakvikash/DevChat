@@ -83,10 +83,16 @@ export function fillAction(prompt: string, text: string): string {
   return prompt.replace(/\{text\}/g, () => text);
 }
 
-/** The tab the client names in a chat request: both strings, each cut to 500 chars. Null when it is not that shape. */
+/** A tab descriptor from the extension. It contains no query, fragment, or page text. */
 export function parseBrowserTab(raw: unknown): { title: string; url: string } | null {
   if (!raw || typeof raw !== "object") return null;
   const { title, url } = raw as Record<string, unknown>;
   if (typeof title !== "string" || typeof url !== "string") return null;
-  return { title: title.slice(0, 500), url: url.slice(0, 500) };
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    return { title: title.slice(0, 200), url: `${parsed.origin}${parsed.pathname}` };
+  } catch {
+    return null;
+  }
 }

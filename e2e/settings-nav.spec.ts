@@ -13,6 +13,13 @@ test("settings routes are distinct, old URLs redirect, and extension details are
   await visit("/settings", "General");
   await expect(page.getByRole("heading", { name: "Answer style" })).toHaveCount(0);
   await expect(page.getByLabel("Answer style")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Selection actions" })).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toHaveAttribute("readonly", "");
+
+  await visit("/settings/preferences", "Preferences");
+  await expect(page.getByLabel("New chats start as")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Selection actions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Personalization" })).toHaveCount(0);
 
   await visit("/settings/ai", "AI settings");
   await expect(page.getByRole("heading", { name: "Answer style" })).toBeVisible();
