@@ -13,6 +13,8 @@ import { useBridge } from "@/app/hooks/useBridge";
 import { useFolders } from "@/app/hooks/useFolders";
 import { bridgeDisabledReason } from "@/lib/bridge/client";
 import { isBridgeLocalModel } from "@/lib/bridge/constants";
+import { BrandIcon } from "../BrandIcon";
+import { providerBrand } from "@/lib/brandIcons";
 
 interface ModelSelectorProps {
   currentModel: string;
@@ -237,12 +239,13 @@ export default function ModelSelector({
               <button
                 key={g.provider}
                 onClick={() => setSelectedProvider(g.provider)}
-                className={`whitespace-nowrap px-2.5 py-1 rounded text-xs font-medium transition ${
+                className={`whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium transition ${
                   activeProvider === g.provider
                     ? "glass-button-primary text-white"
                     : "glass-button text-zinc-300"
                 }`}
               >
+                <BrandIcon brand={providerBrand(g.provider)} size={12} />
                 {g.provider}
               </button>
             ))}
@@ -267,6 +270,7 @@ export default function ModelSelector({
                 }`}
               >
                 <div className="flex items-center gap-1.5">
+                  <BrandIcon brand={providerBrand(model.provider)} size={14} className="mr-0.5" />
                   <span className="font-medium">{model.name}</span>
                   {model.viaBridge && <span className="rounded bg-[var(--glass-bg-active)] px-1.5 py-0.5 text-[10px] text-zinc-400">via local bridge</span>}
                   <div className="flex items-center gap-0.5 ml-1">

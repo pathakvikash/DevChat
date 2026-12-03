@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "../BrandIcon";
 import SectionHeader from "../ui/SectionHeader";
 import { formatContext } from "@/lib/utils/messageParts";
 
@@ -28,7 +29,8 @@ export default function ModelInfoSection({
         </div>
         <div className="flex justify-between text-sm">
           <span className="text-zinc-400">Provider</span>
-          <span className="text-white">
+          <span className="inline-flex items-center gap-1.5 text-white">
+            {model.startsWith("ollama/") && <BrandIcon brand="ollama" size={14} />}
             {model.startsWith("ollama/")
               ? "Ollama (Local)"
               : model.split("-")[0]}

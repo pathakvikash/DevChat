@@ -1,3 +1,4 @@
+import { VISUAL_BRAND_SLUGS } from "@/lib/brandIcons";
 import { catalog } from "./catalog";
 import { DEFAULT_ANSWER_STYLE, type AnswerStyle } from "@/lib/answerStyle";
 
@@ -28,8 +29,9 @@ export const uiGuideText = (style: AnswerStyle = DEFAULT_ANSWER_STYLE) =>
 
 /** Visual answer style: the exact format for the knowledge components, small enough to always inline. */
 export const VISUAL_GUIDE = `Spec: exactly one \`\`\`spec ... \`\`\` block, one JSON patch per line. Add root "main", then /elements/<key> with type, props, children; add each child key separately, or use [].
-Props: Stack{}; Title{text,icon?}; Chips{items:[{label,tone?,icon?}]} (max 8); Intro{text}; Bento{columns?:2|3}; BentoCell{title,tone?,span?:1|2,icon?,lead?}; Takeaway{text,label?,icon?} (default label "Core takeaway"); Steps{items:[{title,detail?}]}; Verdict{answer:"yes"|"no"|"depends",headline,reason}; Expandable{title,summary?,tone?,defaultOpen?,icon?}; Flow{steps:[{label,tone?,icon?}]} (2-6); Image{src,alt,caption?}; Text{content}.
+Props: Stack{}; Title{text,icon?,brand?}; Chips{items:[{label,tone?,icon?,brand?}]} (max 8); Intro{text}; Bento{columns?:2|3}; BentoCell{title,tone?,span?:1|2,icon?,brand?,lead?}; Takeaway{text,label?,icon?} (default label "Core takeaway"); Steps{items:[{title,detail?}]}; Verdict{answer:"yes"|"no"|"depends",headline,reason}; Expandable{title,summary?,tone?,defaultOpen?,icon?}; Flow{steps:[{label,tone?,icon?}]} (2-6); Image{src,alt,caption?}; Text{content}.
 Icons: chart,database,box,api,rocket,layers,code,terminal,shield,clock,check,x,info,warning,book,cloud,cpu,git,users,key,search,settings,sparkles,flow. Tones: blue,purple,green,amber,red,neutral.
+Brand: set \`brand\` (lowercase slug from ${VISUAL_BRAND_SLUGS.join(",")}) when the item is that language, package, tool or company; it shows the real logo instead of the icon.
 Defaults: explanations use Title, icon Chips, Intro, Bento, Takeaway; use 3-4 cells, each with a related tone, icon, bold lead and detail; never all neutral. How-tos use Steps; yes/no starts with Verdict. Image only if supplied by user/tool. Never invent facts or image URLs. Short answers, code-only and casual chat stay plain.
 Worked example:
 \`\`\`spec

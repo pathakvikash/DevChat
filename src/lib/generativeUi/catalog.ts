@@ -11,6 +11,8 @@ const tone = z.union([
   z.literal("amber"), z.literal("red"), z.literal("neutral"),
 ]).nullish();
 const icon = z.enum(KNOWLEDGE_ICON_NAMES).nullish();
+// Any string passes: an unknown brand is dropped by sanitizeSpec and the icon shows instead.
+const brand = z.string().nullish();
 
 export const catalog = defineCatalog(schema, {
   components: {
@@ -28,7 +30,7 @@ export const catalog = defineCatalog(schema, {
     },
     Chips: {
       props: z.object({
-        items: z.array(z.object({ label: z.string(), tone, icon })).max(8),
+        items: z.array(z.object({ label: z.string(), tone, icon, brand })).max(8),
       }),
       description: "Icon-led language, fact or value pills near the title.",
     },
@@ -77,6 +79,7 @@ export const catalog = defineCatalog(schema, {
         tone,
         span: z.union([z.literal(1), z.literal(2)]).nullish(),
         icon,
+        brand,
         lead: z.string().nullish(),
       }),
       description: "A tinted bento cell with an icon, title, optional bold lead and supporting children.",
@@ -96,7 +99,7 @@ export const catalog = defineCatalog(schema, {
       description: "A short opening paragraph with an accent bar.",
     },
     Title: {
-      props: z.object({ text: z.string(), icon }),
+      props: z.object({ text: z.string(), icon, brand }),
       description: "The heading at the top of a designed knowledge answer.",
     },
     Steps: {

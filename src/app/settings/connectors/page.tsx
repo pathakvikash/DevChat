@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppWindow, Cable, ChevronDown, ChevronUp, FileSpreadsheet, FolderOpen, Puzzle } from "lucide-react";
@@ -21,6 +22,7 @@ function ConnectorCard({
   href,
   action,
   icon: Icon,
+  brand,
   expanded,
   onToggle,
   children,
@@ -30,13 +32,14 @@ function ConnectorCard({
   href?: string;
   action?: string;
   icon: typeof AppWindow;
+  brand?: string;
   expanded?: boolean;
   onToggle?: () => void;
   children?: React.ReactNode;
 }) {
   return <section className="glass-card rounded-[var(--glass-radius-xl)] p-4">
     <div className="flex items-center gap-3">
-      <Icon size={20} aria-hidden className="shrink-0 text-zinc-400" />
+      <BrandIcon brand={brand ?? ""} size={20} fallback={<Icon size={20} aria-hidden className="shrink-0 text-zinc-400" />} />
       <div className="min-w-0 flex-1">
         <h2 className="font-semibold">{name}</h2>
         <div className="truncate text-sm text-zinc-400">{status}</div>
@@ -80,7 +83,7 @@ export default function ConnectorsSettingsPage() {
     <div className="space-y-3">
       <ConnectorCard name="Apps" status={appsStatus} href="/settings/apps" action="Manage" icon={AppWindow} />
       <ConnectorCard name="MCP Servers" status={mcpStatus} href="/settings/mcp" action="Manage" icon={Cable} />
-      <ConnectorCard name="Google Sheets" status={expanded === "sheets" ? "Manage the Google Sheets connection" : <GoogleConnection compact showSettingsLink={false} returnTo="/settings/connectors" />} icon={FileSpreadsheet} expanded={expanded === "sheets"} onToggle={() => toggle("sheets")}>
+      <ConnectorCard name="Google Sheets" status={expanded === "sheets" ? "Manage the Google Sheets connection" : <GoogleConnection compact showSettingsLink={false} returnTo="/settings/connectors" />} icon={FileSpreadsheet} brand="googlesheets" expanded={expanded === "sheets"} onToggle={() => toggle("sheets")}>
         <GoogleSheetsSection />
       </ConnectorCard>
       <ConnectorCard name="Folders" status="Choose which folders models can access" icon={FolderOpen} expanded={expanded === "folders"} onToggle={() => toggle("folders")}>
@@ -90,7 +93,7 @@ export default function ConnectorsSettingsPage() {
           <FoldersSection />
         </section>
       </ConnectorCard>
-      <ConnectorCard name="Browser extension" status="Install and update Orrery for Chrome or Edge" href="/settings/extension" action="Details" icon={Puzzle} />
+      <ConnectorCard name="Browser extension" status="Install and update Orrery for Chrome or Edge" href="/settings/extension" action="Details" icon={Puzzle} brand="googlechrome" />
     </div>
   </main>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
 import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -368,11 +369,11 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
             )}
             {reconnect ? (
               <a href={connectHref(back)} className="focus-ring glass-button-primary inline-flex h-9 items-center gap-1.5 rounded-[var(--glass-radius-md)] px-3 text-sm font-medium text-white">
-                <Sheet size={14} aria-hidden="true" /> Reconnect Google
+                <BrandIcon brand="googlesheets" size={14} fallback={<Sheet size={14} aria-hidden="true" />} /> Reconnect Google
               </a>
             ) : (
               <button type="button" onClick={() => void sync()} aria-disabled={syncing} className="focus-ring glass-button aria-disabled:opacity-60 inline-flex h-9 items-center gap-1.5 rounded-[var(--glass-radius-md)] px-3 text-sm font-medium">
-                <Sheet size={14} aria-hidden="true" /> {syncing ? "Syncing…" : "Sync to Google Sheets"}
+                <BrandIcon brand="googlesheets" size={14} fallback={<Sheet size={14} aria-hidden="true" />} /> {syncing ? "Syncing…" : "Sync to Google Sheets"}
               </button>
             )}
             <a href={`/api/tables/${id}/export`} download className="focus-ring glass-button inline-flex h-9 items-center gap-1.5 rounded-[var(--glass-radius-md)] px-3 text-sm font-medium">

@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
 import { useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { useToast } from "@/app/components/Toast";
@@ -34,7 +35,7 @@ export default function BrowserExtensionSection() {
     </a>
     <h3 className="mt-7 text-base font-semibold">Install</h3>
     <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-zinc-300">
-      <li className="flex flex-wrap items-center gap-2">Open <code className="font-mono">chrome://extensions</code><button type="button" onClick={() => void copyExtensionsAddress()} className="focus-ring inline-flex items-center gap-1 rounded-[var(--glass-radius-md)] px-2 py-1 glass-button text-xs">{copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}{copied ? "Copied" : "Copy"}</button></li>
+      <li className="flex flex-wrap items-center gap-2">Open <BrandIcon brand="googlechrome" size={14} /><code className="font-mono">chrome://extensions</code><button type="button" onClick={() => void copyExtensionsAddress()} className="focus-ring inline-flex items-center gap-1 rounded-[var(--glass-radius-md)] px-2 py-1 glass-button text-xs">{copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}{copied ? "Copied" : "Copy"}</button></li>
       <li>Turn on Developer mode.</li>
       <li>Unzip the downloaded file, then click <strong>Load unpacked</strong> and select the <code className="font-mono">extension</code> folder.</li>
     </ol>
