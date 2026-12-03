@@ -27,17 +27,19 @@ Fallback: no npm access? Copy `src/` (and `suite-strip.js` if you want the strip
 | `src/sso.ts` | `ssoHandler()` for the `/sso` landing route |
 | `src/SuiteStrip.tsx`, `suite-strip.js` | "Part of Orrery" strip (React / plain JS) |
 
-The contract is `docs/design/apps-integration.md`. Env vars: `ORRERY_APP_SECRET` (shown once at registration), `ORRERY_APP_ID` (your manifest `id`), `ORRERY_ISSUER` (default `orrery`).
+The contract is `docs/design/apps-integration.md`. Env vars: `ORRERY_APP_SECRET` (optional; when set, enables HS256), `ORRERY_APP_ID` (your manifest `id`), `ORRERY_ISSUER` (HS256 default `orrery`), `ORRERY_URL` (JWKS issuer base, default `https://dev-chat-beta.vercel.app`) and optional `ORRERY_JWKS_URL`. Set `ORRERY_URL` when Orrery uses a custom domain. With no secret, the kit verifies ES256 tokens against Orrery's public JWKS.
+
+The Node kit supports both HS256 and JWKS modes. The FastAPI example below shows the existing HS256 recipe.
 
 ## Next.js (App Router), about 20 minutes
 
 ```ts
 // app/.well-known/orrery-app.json/route.ts
-import { defineManifest } from "@/orrery/manifest";
+import { defineManifest, orreryAuthMode } from "@/orrery/manifest";
 export const GET = () => Response.json(defineManifest({
   manifestVersion: 1, id: "statmesh", name: "StatMesh",
   baseUrl: "https://statmesh-ten.vercel.app", description: "...", goodFor: "Run statistics on a dataset.",
-  mcp: { url: "https://statmesh-ten.vercel.app/api/mcp" }, auth: "orrery-jwt",
+  mcp: { url: "https://statmesh-ten.vercel.app/api/mcp" }, auth: orreryAuthMode(),
   sso: { path: "/sso" }, capabilities: ["table"], deepLinks: { home: "/" }, permission: "read",
 }));
 
@@ -56,7 +58,7 @@ export const { POST, GET } = nextRouteHandler(createMcpHandler({
 // app/sso/route.ts
 import { ssoHandler } from "@/orrery/sso";
 export const GET = ssoHandler({
-  secret: process.env.ORRERY_APP_SECRET!, appId: process.env.ORRERY_APP_ID!,
+  secret: process.env.ORRERY_APP_SECRET, appId: process.env.ORRERY_APP_ID!,
   mintSession: (email) => `session=${signMySession(email)}; Path=/; HttpOnly; Secure; SameSite=Lax`,
 });
 ```
@@ -121,7 +123,7 @@ async def mcp(req: Request, authorization: str | None = Header(None)):
 
 ## Register in Orrery
 
-Sign in as the owner, open Settings > Apps, paste your base URL, review the preview (manifest, origin, tools, warnings), approve. Orrery shows the app secret once: put it in your app's env as `ORRERY_APP_SECRET`, with `ORRERY_APP_ID` set to the manifest `id` and `ORRERY_ISSUER=orrery`, then redeploy. Changing origin, permission or tool set later needs re-approval.
+For HS256 (`auth: "orrery-jwt"`), sign in as the owner, open Settings > Apps, paste your base URL, review the preview, approve, and paste the one-time secret into `ORRERY_APP_SECRET`. For secretless ES256 (`auth: "orrery-jwks"`), no secret is shown or copied; Orrery signs requests and your kit verifies them from its JWKS. Set `ORRERY_APP_ID` to your manifest `id`; optionally set `ORRERY_URL` for a non-default Orrery origin. Use `addToOrreryUrl("https://your-app.example")` to create a one-click registration link. Changing origin, permission or tool set later needs re-approval.
 
 ## Security notes
 

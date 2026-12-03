@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getApp, getAppSecret } from "@/lib/apps/registry";
-import { signHandoffToken } from "@/lib/apps/token";
+import { signHandoffToken, signJwksHandoffToken } from "@/lib/apps/token";
 import { buildGoUrl, GoError } from "@/lib/apps/go";
 import { withUser } from "@/lib/apps/http";
 
@@ -12,6 +12,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const q = req.nextUrl.searchParams;
     try {
       const url = await buildGoUrl(app, q.get("link"), q.get("params"), async () => {
+        if (app.auth === "orrery-jwks") return signJwksHandoffToken({ appId: app.id, email });
         const secret = await getAppSecret(app.id);
         if (!secret) throw new GoError("App has no secret");
         return signHandoffToken({ appId: app.id, email, secret });

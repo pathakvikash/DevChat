@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -71,7 +71,8 @@ function SecretBox({ secret, onDone }: { secret: string; onDone: () => void }) {
 }
 
 function AppsContent() {
-  const embed = useSearchParams().get("embed") === "1";
+  const searchParams = useSearchParams();
+  const embed = searchParams.get("embed") === "1";
   const { toast } = useToast();
   const [apps, setApps] = useState<AppRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,6 +86,7 @@ function AppsContent() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [saving, setSaving] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
+  const addChecked = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -113,7 +115,7 @@ function AppsContent() {
     return e instanceof Error ? e.message : fallback;
   }
 
-  async function runPreview(raw = url) {
+  const runPreview = useCallback(async (raw = url) => {
     const base = raw.trim().replace(/\/+$/, "");
     if (!base) return;
     setPreviewing(true); setPreviewError(null); setPreview(null);
@@ -121,16 +123,24 @@ function AppsContent() {
       setPreview(await call<Preview>("/api/apps/preview", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ url: base }) }));
     } catch (e) { setPreviewError(fail(e, "Could not read the app")); }
     finally { setPreviewing(false); }
-  }
+  }, [url]);
+
+  useEffect(() => {
+    const addUrl = searchParams.get("add");
+    if (loading || readOnlyMode || !addUrl || addChecked.current) return;
+    addChecked.current = true;
+    setUrl(addUrl);
+    void runPreview(addUrl);
+  }, [loading, readOnlyMode, runPreview, searchParams]);
 
   async function approve() {
     if (!preview) return;
     setSaving(true);
     try {
-      const out = await call<{ app: AppRecord; secret: string }>("/api/apps", {
+      const out = await call<{ app: AppRecord; secret?: string | null }>("/api/apps", {
         method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ url: url.trim().replace(/\/+$/, ""), approve: true }),
       });
-      setSecret(out.secret); setPreview(null); setUrl("");
+      setSecret(out.secret ?? null); setPreview(null); setUrl("");
       void load();
     } catch (e) { toast(fail(e, "Could not add the app"), "error"); }
     finally { setSaving(false); }
@@ -272,7 +282,11 @@ function AppsContent() {
                 </div>
                 <div>
                   {preview.toolsUnavailable ? (
-                    <p className="text-sm text-[var(--warn-text)]" data-testid="tools-unavailable">This app requires a signed request. Its tools are listed after you register it, set its secret in the app, and press Refresh; you then approve the list.</p>
+                    <p className="text-sm text-[var(--warn-text)]" data-testid="tools-unavailable">
+                      {preview.manifest.auth === "orrery-jwks"
+                        ? "This app requires a signed request. Its tools could not be listed; check the app and try again."
+                        : "This app requires a signed request. Its tools are listed after you register it, set its secret in the app, and press Refresh; you then approve the list."}
+                    </p>
                   ) : (
                     <>
                       <h4 className="text-sm font-medium mb-2">Tools ({preview.tools.length})</h4>

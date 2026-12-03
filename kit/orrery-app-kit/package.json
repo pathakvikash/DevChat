@@ -1,6 +1,6 @@
 {
   "name": "orrery-app-kit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Starter kit for apps that plug into Orrery: manifest, token and SSO verification, result builders, MCP handler.",
   "license": "MIT",
   "author": "Vikash Pathak",
