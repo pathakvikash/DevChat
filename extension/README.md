@@ -29,7 +29,7 @@ That Orrery must allow this extension id (it does by default; `ORRERY_EXTENSION_
 
 ## Privacy
 
-Page text is read only after you click Allow when the AI needs it during a chat or when you use a menu item.
-Listing your open tabs also needs your Allow click each time. Tab titles and origin-and-path URLs are shared
+The page you are looking at is read without asking when the AI needs it during a chat (or when you use a menu
+item). Listing your open tabs, or reading any other tab, needs your Allow click each time. Tab titles and origin-and-path URLs are shared
 with Orrery to suggest prompts; search queries and fragments are not. Whatever page text is read is sent to
 your model provider and saved in that chat's history.

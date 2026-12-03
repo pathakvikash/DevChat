@@ -51,7 +51,7 @@ Both sides post with an explicit target origin, never `"*"`.
 Handshake:
 1. Orrery, when `window.parent !== window` and ext mode: posts `{ns,v,type:"hello"}`. It does not know the
    parent origin yet, so this one message goes to target `"*"` and carries no data; then it waits for `ready`.
-2. Panel replies `{ns,v,type:"ready"}` to the server origin. Orrery stores `event.origin` as the parent origin and uses it for every later post.
+2. Panel replies `{ns,v,type:"ready",version}` to the server origin; `version` is the connector's manifest version. Orrery keeps it (first 20 characters) and shows an update link when it is missing or below `MIN_EXTENSION_VERSION` (`src/lib/browserExtension.ts`). Orrery stores `event.origin` as the parent origin and uses it for every later post.
 3. Panel sends `{ns,v,type:"tab-info", tab:{title,url}}`; the title is capped at 200 characters and the URL is origin plus path, with no query or fragment. It sends this again when the active tab changes or finishes loading.
 4. Orrery posts `{ns,v,type:"actions", actions:[{id,title,prompt}]}` (current selection actions) so the
    connector can rebuild its context menu.
@@ -65,11 +65,11 @@ Requests (Orrery → panel) and replies:
 
 | method | params | value |
 |---|---|---|
-| `readPage` | `{ tabId?: number, maxChars?: number }` (default active tab; every page read shows an Allow/Deny bar; a `tabId` from another window is rejected; maxChars 30000, cap 100000) | `{ tabId, url, title, text, selection, truncated }` |
+| `readPage` | `{ tabId?: number, maxChars?: number }` (default active tab, no prompt; a `tabId` of another tab in the window shows an Allow/Deny bar; a `tabId` from another window is rejected; maxChars 30000, cap 100000) | `{ tabId, url, title, text, selection, truncated }` |
 | `listTabs` | `{}` | `[{ id, title, url, active }]` for the panel's window, http(s) only; shows an Allow/Deny bar |
 | `screenshot` | `{}` | `{ dataUrl }` (PNG of the visible part of the active tab) |
 
-Privacy: every page read and tab listing needs the user's click on an Allow/Deny bar that the panel itself shows (outside the framed page, so Orrery cannot skip or
+Privacy: the active tab is read without asking when the AI needs it. Listing tabs and reading any other tab need the user's click on an Allow/Deny bar that the panel itself shows (outside the framed page, so Orrery cannot skip or
 fake it). Allow is per request, requests queue one bar at a time, Deny answers `{ok:false, error:"The user declined."}`.
 The bar never takes keyboard focus (the composer keeps it), and Allow is inert for 500 ms after the bar appears,
 so typing or a double-click cannot approve it. A bar expires after 115 s (Orrery gives up at 120 s) and counts as

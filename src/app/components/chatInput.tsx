@@ -6,8 +6,9 @@ import { useToast } from "./Toast";
 import { Plus, Upload, Globe, BookOpen, Settings, X, Slash, Mic, MicOff, AudioLines, ArrowRight, ArrowUp, Square, Loader2, Paperclip, AtSign, FileText, MessageSquareText, Camera } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
+import Link from "next/link";
 import { callBrowser, useBrowserBridge } from "@/lib/browserBridge";
-import { markBrowserFile } from "@/lib/browserExtension";
+import { isExtensionOutdated, markBrowserFile } from "@/lib/browserExtension";
 import { panelSuggestions } from "@/lib/panelSuggestions";
 import QuoteCards from "./QuoteCards";
 import QueuedMessages, { type QueuedItem } from "./QueuedMessages";
@@ -399,7 +400,7 @@ export default function ChatInput({
   );
 
   // In the Orrery browser panel: attach a picture of the visible tab, through the same path as any picked image.
-  const { connected: inBrowserPanel, tab } = useBrowserBridge();
+  const { connected: inBrowserPanel, tab, version: extensionVersion } = useBrowserBridge();
   const [shooting, setShooting] = useState(false);
   const takeScreenshot = useCallback(async () => {
     setShooting(true);
@@ -631,6 +632,12 @@ export default function ChatInput({
           <div className="relative">
             <AppSuggestPopover apps={suggestApps} label={suggestLabel(suggestApps)} onInsert={insertSuggestion} onClose={closeSuggest} />
           </div>
+        )}
+
+        {inBrowserPanel && isExtensionOutdated(extensionVersion) && (
+          <p className="mb-2 px-1 text-[11px] text-zinc-500" data-testid="extension-update">
+            <Link href="/settings/extension" target="_blank" rel="noopener noreferrer" className="underline hover:text-zinc-400">Extension update available</Link>
+          </p>
         )}
 
         {visiblePanelSuggestions.length > 0 && (

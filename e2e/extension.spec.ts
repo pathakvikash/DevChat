@@ -95,6 +95,19 @@ test("the panel frames Orrery, signed in", async () => {
   await expect(panel.locator("#frame")).toHaveAttribute("src", /\/c\/new\?ext=1$/);
 });
 
+test("an old connector version shows the update link, the current one does not", async () => {
+  await expect(camera()).toBeVisible({ timeout: 60_000 });
+  await expect(frame.getByTestId("extension-update")).toHaveCount(0);
+  // Report 0.1.0 in `ready`, as an out-of-date copy would.
+  await panel.addInitScript(() => {
+    const real = chrome.runtime.getManifest.bind(chrome.runtime);
+    chrome.runtime.getManifest = () => ({ ...real(), version: "0.1.0" });
+  });
+  await panel.reload();
+  await expect(frame.getByTestId("extension-update")).toContainText("Extension update available", { timeout: 60_000 });
+  await expect(frame.getByTestId("extension-update").getByRole("link")).toHaveAttribute("href", "/settings/extension");
+});
+
 test("the bridge connects and /api/chat carries browserTools", async () => {
   await expect(camera()).toBeVisible({ timeout: 60_000 });
   chatBodies.length = 0;
@@ -184,8 +197,15 @@ async function callAndAnswer(button: "Allow" | "Deny", method: string, params: o
   return result;
 }
 
+/** Makes the panel's own tab the active one, so the test page counts as another tab (reads of it need Allow). */
+async function activatePanelTab() {
+  const id = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, PANEL);
+  await sw.evaluate((tabId) => chrome.tabs.update(tabId, { active: true }), id);
+}
+
 test("listTabs and readPage answer from the real tabs once the user allows", async () => {
   await expect(camera()).toBeVisible({ timeout: 60_000 });
+  await activatePanelTab();
   // The panel is opened as a tab here, so its own tab is the "active tab of its window"; the test page is addressed by id.
   const tabs = await callAndAnswer("Allow", "listTabs", {}, /titles and links of the open tabs/);
   expect(tabs.ok).toBe(true);
@@ -195,8 +215,8 @@ test("listTabs and readPage answer from the real tabs once the user allows", asy
   const page = await callAndAnswer("Allow", "readPage", { tabId: target!.id }, /read the tab “Quokka Facts” \(page\.test\)/);
   expect(page.ok).toBe(true);
   expect(page.value).toMatchObject({ title: "Quokka Facts", text: ARTICLE, truncated: false });
-  const panelTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, PANEL);
-  const own = await callAndAnswer("Allow", "readPage", { tabId: panelTabId }, /read the tab/);
+  // The active tab (here the panel itself, a chrome-extension page) needs no click and reports why it cannot be read.
+  const own = await callFromFrame("readPage", {});
   expect(own.ok).toBe(false);
   expect(own.error).toMatch(/Chrome internal pages/);
   await expect(panel.locator("#approval")).toBeHidden();
@@ -217,6 +237,7 @@ test("a click on Allow inside the inert window does not approve", async () => {
 
 test("Deny answers 'declined' and reads nothing", async () => {
   await expect(camera()).toBeVisible({ timeout: 60_000 });
+  await activatePanelTab();
   const tabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, TEST_URL);
   const read = await callAndAnswer("Deny", "readPage", { tabId });
   expect(read.ok).toBe(false);

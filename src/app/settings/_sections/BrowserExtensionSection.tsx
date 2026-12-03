@@ -33,7 +33,7 @@ export default function BrowserExtensionSection() {
       <li>Turn on Developer mode.</li>
       <li>Unzip the downloaded file, then click <strong>Load unpacked</strong> and select the <code className="font-mono">extension</code> folder.</li>
     </ol>
-    <p className="mt-5 text-sm text-zinc-400">To update, download the extension again, replace the existing files, then press <strong>Reload</strong> on the extensions page.</p>
+    <p className="mt-5 text-sm text-zinc-400">To update, download it again and unzip it over the same folder Chrome loaded (or remove Orrery and use <strong>Load unpacked</strong> on the new folder), then press <strong>Reload</strong> on the extensions page.</p>
     <p className="mt-2 text-sm text-zinc-400">Works in Chrome and Microsoft Edge.</p>
   </section>;
 }

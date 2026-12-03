@@ -3,6 +3,7 @@ import {
   DEFAULT_BROWSER_ACTIONS,
   DEFAULT_EXTENSION_ID,
   extensionIds,
+  isExtensionOutdated,
   fillAction,
   frameAncestors,
   parseBrowserActions,
@@ -105,5 +106,15 @@ describe("browser tools and untrusted text", () => {
     expect(s).not.toContain("secret");
     expect(s).toContain("browserReadPage");
     expect(browserSection({ title: "t", url: "not a url" })).toContain("a browser tab.");
+  });
+});
+
+describe("isExtensionOutdated", () => {
+  it("flags missing, old and unparseable versions only", () => {
+    expect(isExtensionOutdated(null)).toBe(true);
+    expect(isExtensionOutdated("0.1.0")).toBe(true);
+    expect(isExtensionOutdated("garbage")).toBe(true);
+    expect(isExtensionOutdated("0.2.0")).toBe(false);
+    expect(isExtensionOutdated("0.10.0")).toBe(false);
   });
 });
