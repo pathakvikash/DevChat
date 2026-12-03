@@ -1,19 +1,30 @@
 import { test, expect } from "./fixtures";
 
-test("settings offers the extension download and account deletion confirmation", async ({ page, request }) => {
-  await page.goto("/settings");
+test("the extension page offers a download and installation guidance", async ({ page, request }) => {
+  await page.goto("/settings/extension");
 
   await expect(page.getByRole("heading", { name: "Browser extension" })).toBeVisible();
   const download = page.getByRole("link", { name: "Download extension" });
   await expect(download).toHaveAttribute("href", "/orrery-extension.zip");
   const response = await request.head("/orrery-extension.zip");
   expect(response.status()).toBe(200);
-  await expect(page.getByText("Open chrome://extensions")).toBeVisible();
+  await expect(page.getByText(/Open chrome:\/\/extensions/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Copy" })).toBeVisible();
   await expect(page.getByText("Turn on Developer mode.")).toBeVisible();
+  await expect(page.getByText(/Works in Chrome and Microsoft Edge/)).toBeVisible();
+});
 
+test("account settings requires confirmation before deletion", async ({ page }) => {
+  await page.goto("/settings/account");
   const deleteButton = page.getByRole("button", { name: "Delete account" });
   await expect(deleteButton).toBeDisabled();
   await page.getByLabel("Your email").fill("sanity@devchat.test");
   await expect(deleteButton).toBeEnabled();
+});
+
+test("the user menu links to the full browser extension page", async ({ page }) => {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sanity Test User" }).click();
+  await page.getByRole("button", { name: "Browser extension", exact: true }).click();
+  await expect(page.getByRole("link", { name: /Open full page/ })).toHaveAttribute("href", "/settings/extension");
 });

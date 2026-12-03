@@ -21,7 +21,7 @@ test("an unreadable saved key is flagged in Settings and does not break /api/mod
     expect(models.status()).toBe(200);
     expect(await models.json()).not.toHaveProperty("error");
 
-    await page.goto("/settings");
+    await page.goto("/settings/models");
     await expect(page.getByText("This saved key can't be read. Enter it again.")).toBeVisible();
   } finally {
     await db.appSetting.deleteMany({ where: { userId, key } });

@@ -21,6 +21,7 @@ import {
   Table2,
   Workflow,
   AppWindow,
+  Puzzle,
 } from "lucide-react";
 import Link from "next/link";
 import { useSession, signOut } from "next-auth/react";
@@ -52,6 +53,7 @@ const TOOL_LINKS: NavLink[] = [
   { label: "Manage Models", icon: Cpu, action: "models" },
   { label: "MCP Servers", icon: Cable, href: "/settings/mcp" },
   { label: "Apps", icon: AppWindow, href: "/settings/apps" },
+  { label: "Browser extension", icon: Puzzle, href: "/settings/extension" },
   { label: "Settings", icon: Settings, href: "/settings" },
   { label: "Observability", icon: Activity, href: "/observability" },
 ];
@@ -232,6 +234,7 @@ export default function ProfileDialog({
                 <Link
                   href={activeLink.href}
                   onClick={onClose}
+                  aria-label={`Open full page: ${activeLink.label}`}
                   className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs rounded-[var(--glass-radius-md)] glass-button text-zinc-300 hover:text-zinc-100 transition"
                 >
                   <ExternalLink size={13} />

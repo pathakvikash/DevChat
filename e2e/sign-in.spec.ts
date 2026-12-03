@@ -19,7 +19,7 @@ test("the test-user button signs in and returns to the page you wanted", async (
   await page.goto("/settings");
   await page.getByRole("button", { name: "Sign in as test user" }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.getByRole("heading", { name: "Settings & Analytics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
 });
 
 test("signing out returns to the login page", async ({ page }) => {

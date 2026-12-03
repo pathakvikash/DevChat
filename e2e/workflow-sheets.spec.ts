@@ -111,7 +111,7 @@ test("when Google refuses the refresh the page says Reconnect Google, and reconn
   await expect(page.getByText(/invalid_grant|fake-access|fake-refresh|Bearer/)).toHaveCount(0);
 
   // Settings says the same thing
-  await page.goto("/settings");
+  await page.goto("/settings/connections");
   await expect(page.getByText("Google access ended.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Reconnect Google" })).toBeVisible();
 
@@ -125,11 +125,11 @@ test("when Google refuses the refresh the page says Reconnect Google, and reconn
 });
 
 test("Settings shows the connection; Disconnect deletes the tokens, and no token ever reaches the browser", async ({ page, request }) => {
-  await page.goto("/settings");
+  await page.goto("/settings/connections");
   await expect(page.getByRole("heading", { name: "Google Sheets" })).toBeVisible();
   await expect(page.getByText("Google isn't connected.")).toBeVisible();
   await page.getByRole("link", { name: "Connect Google" }).click();
-  await expect(page).toHaveURL(/\/settings\?google=connected$/);
+  await expect(page).toHaveURL(/\/settings\/connections\?google=connected$/);
   await expect(page.getByText("Google is connected.")).toBeVisible();
   const state = await (await request.get("/api/integrations/google")).json();
   expect(state).toEqual({ configured: true, connected: true, reconnect: false });
@@ -147,7 +147,7 @@ test("Settings shows the connection; Disconnect deletes the tokens, and no token
 test("the callback refuses a bad or missing state", async ({ request }) => {
   const res = await request.get("/api/integrations/google/callback?code=sanity-code&state=nope", { maxRedirects: 0 });
   expect(res.status()).toBe(307);
-  expect(res.headers().location).toMatch(/\/settings\?google=failed$/);
+  expect(res.headers().location).toMatch(/\/settings\/connections\?google=failed$/);
   expect(await (await request.get("/api/integrations/google")).json()).toMatchObject({ connected: false });
 });
 
@@ -170,7 +170,7 @@ test("a workflow's Sync to Google Sheet card: its settings show the connection, 
   expect(refused.status()).toBe(400);
   expect((await refused.json()).error).toBe("Push: Connect Google in Settings first");
 
-  await page.goto("/settings");
+  await page.goto("/settings/connections");
   await page.getByRole("link", { name: "Connect Google" }).click();
   await expect(page.getByText("Google is connected.")).toBeVisible();
 
@@ -237,7 +237,7 @@ test("table header in the Reconnect Google state, dark", async ({ page, request 
 });
 
 test("Settings drops ?google= from the address after showing the message", async ({ page }) => {
-  await page.goto("/settings?google=scope");
+  await page.goto("/settings/connections?google=scope");
   await expect(page.getByText("keep that box ticked").last()).toBeVisible();
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings\/connections$/);
 });

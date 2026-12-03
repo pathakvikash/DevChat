@@ -33,7 +33,7 @@ test("typing filters the palette and Enter runs the action", async ({ page, requ
   await paletteInput(page).fill("settings page");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.getByRole("heading", { name: "Settings & Analytics" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
 });
 
 test("a panel action from the palette opens that panel", async ({ page, request }) => {

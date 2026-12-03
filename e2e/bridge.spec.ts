@@ -52,7 +52,7 @@ test("pair on a deployment, pick the bridge model, stream a reply, and see it sa
   await stubDeployedWithBridge(page, chatBodies);
 
   // Pair in Settings.
-  await page.goto("/settings");
+  await page.goto("/settings/models");
   const status = page.getByRole("main").getByTestId("bridge-status");
   await expect(status).toHaveText("Not paired. Paste the token the bridge printed.");
   await page.getByRole("main").getByLabel("Bridge token").fill(TOKEN);

@@ -219,7 +219,7 @@ function HomeView({ children, showClaude, signedOut, name, starters }: { childre
                 ))}
             </motion.div>
             {!signedOut && (
-              <Link href="/settings#browser" className="focus-ring mt-4 rounded px-2 py-1 text-xs text-[var(--foreground)]/50 underline underline-offset-4 transition hover:text-[var(--foreground)]">
+              <Link href="/settings/extension" className="focus-ring mt-4 rounded px-2 py-1 text-xs text-[var(--foreground)]/50 underline underline-offset-4 transition hover:text-[var(--foreground)]">
                 Get the browser extension
               </Link>
             )}

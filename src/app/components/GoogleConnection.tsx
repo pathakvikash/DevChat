@@ -13,7 +13,7 @@ interface State {
 export const connectHref = (returnTo: string) => `/api/integrations/google/connect?returnTo=${encodeURIComponent(returnTo)}`;
 
 /** The user's Google (Sheets) connection: its state, and Connect / Reconnect / Disconnect. `compact` is the one-line version for a card's settings. */
-export default function GoogleConnection({ compact = false, returnTo = "/settings" }: { compact?: boolean; returnTo?: string }) {
+export default function GoogleConnection({ compact = false, returnTo = "/settings/connections" }: { compact?: boolean; returnTo?: string }) {
   const { toast } = useToast();
   const [state, setState] = useState<State | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,7 +75,7 @@ export default function GoogleConnection({ compact = false, returnTo = "/setting
       <p className="text-xs text-zinc-300" data-testid="google-status">
         {text}{" "}
         {state?.configured && !state.connected && (
-          <Link href="/settings" className="focus-ring underline">
+          <Link href="/settings/connections" className="focus-ring underline">
             {state.reconnect ? "Reconnect in Settings" : "Connect in Settings"}
           </Link>
         )}

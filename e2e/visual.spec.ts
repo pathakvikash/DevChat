@@ -75,7 +75,7 @@ for (const theme of THEMES) {
   test(`settings, ${theme}`, async ({ page, request }) => {
     await prepare(page, theme);
     await seed(request);
-    await page.goto("/settings");
+    await page.goto("/settings/usage");
     await expect(page.getByRole("heading", { name: "Usage Statistics" })).toBeVisible();
     await settle(page, theme);
     await expectNoHorizontalScroll(page);
@@ -86,7 +86,7 @@ for (const theme of THEMES) {
   test(`folder dialog, ${theme}`, async ({ page, request }, testInfo) => {
     await prepare(page, theme);
     await seed(request);
-    await page.goto("/settings");
+    await page.goto("/settings/connections");
     await page.waitForLoadState("networkidle");
     await page.getByRole("button", { name: "Add folder" }).click();
     const dialog = page.getByRole("dialog", { name: "Choose a folder" });
