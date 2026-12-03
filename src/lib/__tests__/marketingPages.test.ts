@@ -168,6 +168,7 @@ const UNDOCUMENTED: Record<string, string> = {
   "[section]": "the marketing pages' own route",
   features: "the /features hub's own route",
   start: "first-run setup screen, not a feature",
+  ".well-known": "machine-readable files for apps (JWKS public key), no screen",
 };
 
 describe("every app route is documented", () => {
