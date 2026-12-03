@@ -5,6 +5,7 @@ import { resolveModel } from "@/lib/llm";
 import { temperatureFor } from "@/lib/reasoning";
 import { getConversationOrNull } from "@/lib/api/conversations";
 import { requireUserId } from "@/lib/auth";
+import { isSanityMode } from "@/lib/sanityMode";
 
 export async function POST(
   _req: NextRequest,
@@ -29,6 +30,18 @@ export async function POST(
 
     if (messages.length === 0) {
       return NextResponse.json({ title: "New Chat" });
+    }
+
+    if (isSanityMode()) {
+      const firstMessage = messages.find((message) => message.role === "user")?.content;
+      const title = firstMessage?.trim().split(/\s+/).slice(0, 4).join(" ") || "New Chat";
+
+      await prisma.conversation.update({
+        where: { id },
+        data: { title },
+      });
+
+      return NextResponse.json({ title });
     }
 
     // Conversation's own model first, then any model this user can reach.
