@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Play,
@@ -216,7 +217,7 @@ export default function ClaudeRunner() {
   return (
     <div className="glass-card rounded-[var(--glass-radius-xl)] p-6 space-y-5">
       <div className="flex items-center gap-2">
-        <Terminal size={18} className="text-green-400" />
+        <BrandIcon brand="claude" size={18} fallback={<Terminal size={18} className="text-green-400" />} />
         <h2 className="text-lg font-semibold text-[var(--foreground)]">Run Claude Code</h2>
       </div>
 

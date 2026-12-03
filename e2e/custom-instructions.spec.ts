@@ -8,13 +8,12 @@ test("Instructions for Orrery save on blur, survive a reload and reach the setti
   const text = `Always answer in haiku (sanity ${Date.now()})`;
   const box = () => page.getByPlaceholder(/Keep answers concise/);
   try {
-    await page.goto("/settings");
+    await page.goto("/settings/preferences");
     await page.waitForLoadState("networkidle");
-    await page.getByRole("button", { name: "Sanity Test User" }).click();
     await expect(page.getByRole("heading", { name: "Instructions for Orrery" })).toBeVisible();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible(); // nothing typed yet
     await box().fill(text);
-    await expect(page.getByRole("dialog").getByRole("button", { name: "Save", exact: true })).toBeVisible(); // unsaved
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible(); // unsaved
     await expect(page.getByText("Saved", { exact: true })).toHaveCount(0);
     await box().blur();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
@@ -22,7 +21,6 @@ test("Instructions for Orrery save on blur, survive a reload and reach the setti
 
     await page.reload();
     await page.waitForLoadState("networkidle");
-    await page.getByRole("button", { name: "Sanity Test User" }).click();
     await expect(box()).toHaveValue(text);
   } finally {
     await request.put("/api/settings/keys", { data: { customInstructions: before } });

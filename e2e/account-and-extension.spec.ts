@@ -22,9 +22,16 @@ test("account settings requires confirmation before deletion", async ({ page }) 
   await expect(deleteButton).toBeEnabled();
 });
 
-test("the user menu links to the full browser extension page", async ({ page }) => {
+test("the user menu links to the browser extension page", async ({ page }) => {
   await page.goto("/settings");
   await page.getByRole("button", { name: "Sanity Test User" }).click();
-  await page.getByRole("button", { name: "Browser extension", exact: true }).click();
-  await expect(page.getByRole("link", { name: /Open full page/ })).toHaveAttribute("href", "/settings/extension");
+  await page.getByRole("dialog").getByRole("link", { name: "Browser extension", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/extension$/);
+});
+
+test("the extension page shows no install state outside the extension frame", async ({ page }) => {
+  await page.goto("/settings/extension");
+  await expect(page.getByRole("heading", { name: "What it does" })).toBeVisible();
+  await expect(page.getByText(/Installed: v/)).toHaveCount(0);
+  await expect(page.getByText(/update available/)).toHaveCount(0);
 });

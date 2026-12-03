@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
 import GoogleConnection from "@/app/components/GoogleConnection";
 import { useState } from "react";
 import { isCliModelId } from "@/lib/providers";
@@ -16,7 +17,8 @@ const CARD_ICONS = { Play, Search, Bot, MessageSquare, Plug, Globe, Funnel, Tabl
 /** A card type's icon, by the catalog's icon name. */
 export function CardIcon({ name, size = 14, className }: { name: string; size?: number; className?: string }) {
   const Icon = CARD_ICONS[name as keyof typeof CARD_ICONS] ?? Play;
-  return <Icon size={size} className={className} aria-hidden="true" />;
+  // The Sheet card is Google Sheets: show its real mark.
+  return <BrandIcon brand={name === "Sheet" ? "googlesheets" : ""} size={size} fallback={<Icon size={size} className={className} aria-hidden="true" />} />;
 }
 
 function LastRun({ nodeId, card, runId, runState }: { nodeId: string; card: CardRun | undefined; runId: string | null; runState?: RunState }) {

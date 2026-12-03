@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
+import { providerBrand } from "@/lib/brandIcons";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2, Search, Terminal } from "lucide-react";
 import { useSettings } from "@/app/settings/_sections/SettingsContext";
@@ -246,7 +248,7 @@ function ConfiguredProviderRow({ provider, fromEnv, unreadable, status, editing,
   return <article className="rounded-[var(--glass-radius-md)] border border-zinc-800 p-3">
     <div className="flex flex-wrap items-center gap-3">
       <div className="min-w-0 flex-1">
-        <h3 className="font-medium text-zinc-200">{provider.label}</h3>
+        <h3 className="flex items-center gap-2 font-medium text-zinc-200"><BrandIcon brand={providerBrand(provider.id)} size={16} />{provider.label}</h3>
         <p className={`text-xs ${status?.error ? "text-red-400" : status?.configured || fromEnv ? "text-emerald-400" : "text-zinc-500"}`}>{providerStatusText(status, fromEnv)}</p>
       </div>
       <button type="button" onClick={onEdit} disabled={settingsUnavailable || editing} className="rounded-[var(--glass-radius-md)] px-3 py-1.5 text-sm glass-button text-zinc-300 disabled:opacity-50">{editing ? "Editing" : "Change"}</button>
@@ -263,7 +265,7 @@ function AvailableProviderRow({ provider, status, editing, draft, onDraft, onTog
 }) {
   return <div className="rounded-[var(--glass-radius-md)] border border-zinc-800 p-3">
     <button type="button" onClick={onToggle} aria-expanded={editing} disabled={settingsUnavailable} className="flex w-full items-center gap-3 text-left disabled:opacity-50">
-      <span className="min-w-0 flex-1 font-medium text-zinc-200">{provider.label}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2 font-medium text-zinc-200"><BrandIcon brand={providerBrand(provider.id)} size={16} />{provider.label}</span>
       <span className={`text-xs ${status?.error ? "text-red-400" : "text-zinc-500"}`}>{providerStatusText(status)}</span>
       <span className="text-sm text-zinc-300">{editing ? "Close" : "Add"}</span>
     </button>

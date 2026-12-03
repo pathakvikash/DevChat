@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
 import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { FolderOpen, ListChecks, FileText, Settings, ChevronDown, ChevronRight, HardDrive, X, Save, Eye, Edit3, Loader2, Globe, Lightbulb, ClipboardList, Brain } from "lucide-react";
@@ -248,7 +249,7 @@ export default function ClaudePage() {
           <div className="max-w-5xl mx-auto space-y-8">
             <div className="sticky top-0 z-10 bg-[var(--background)] -mt-8 pt-8 flex items-center gap-3 mb-2">
               {!embed && <SidebarToggleButton />}
-              <HardDrive size={28} className="text-zinc-400 shrink-0" />
+              <BrandIcon brand="claude" size={28} fallback={<HardDrive size={28} className="text-zinc-400 shrink-0" />} />
               <h1 className="text-xl sm:text-2xl md:text-3xl font-bold">Claude Code System</h1>
             </div>
 

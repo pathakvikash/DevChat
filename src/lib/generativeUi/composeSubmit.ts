@@ -1,6 +1,7 @@
 import { applySpecStreamPatch, parseSpecStreamLine } from "@json-render/core";
 import { catalog } from "./catalog";
 import { isKnowledgeIconName } from "./icons";
+import { brandIcon } from "@/lib/brandIcons";
 
 const MAX_VALUE = 2000;
 const MAX_TOTAL = 8000;
@@ -98,11 +99,14 @@ const LIST: Record<string, { key: string; max: number; label: number }> = {
   Tabs: { key: "tabs", max: 6, label: 28 },
   Flow: { key: "steps", max: 6, label: 28 },
 };
+// An unknown brand is dropped (the icon shows), never an error.
+const dropBadBrand = (o: Record<string, unknown>) => { if ("brand" in o && (typeof o.brand !== "string" || !brandIcon(o.brand))) delete o.brand; };
 const clip = (v: unknown, n: number) => (typeof v === "string" && v.length > n ? `${v.slice(0, n - 1)}…` : v);
 
 function clipProps(type: string | undefined, props: Record<string, unknown>): Record<string, unknown> {
   const out = { ...props };
   if ("icon" in out && !isKnowledgeIconName(out.icon) && out.icon != null) delete out.icon;
+  dropBadBrand(out);
   for (const [k, n] of Object.entries(STR[type ?? ""] ?? {})) if (k in out) out[k] = clip(out[k], n);
   const list = LIST[type ?? ""];
   const items = list && out[list.key];
@@ -112,6 +116,7 @@ function clipProps(type: string | undefined, props: Record<string, unknown>): Re
       if (!o || typeof o !== "object") return it;
       const clean = { ...o, label: clip(o.label, list.label) } as Record<string, unknown>;
       if ("icon" in clean && !isKnowledgeIconName(clean.icon) && clean.icon != null) delete clean.icon;
+      dropBadBrand(clean);
       return clean;
     });
   }

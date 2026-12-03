@@ -34,7 +34,7 @@ import { PROVIDER_ICON_PATHS, type ProviderIconKey } from "./providerIcons";
 const linkBtn =
   "glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm text-[var(--foreground)]/80 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]";
 
-// `icon` is a brand mark from providerIcons.ts; OpenCode has none there, so it gets a terminal glyph.
+// `icon` is a brand mark from providerIcons.ts.
 const PROVIDERS: { name: string; icon?: ProviderIconKey; host?: boolean }[] = [
   { name: "Anthropic", icon: "anthropic" },
   { name: "OpenAI", icon: "openai" },
@@ -44,7 +44,7 @@ const PROVIDERS: { name: string; icon?: ProviderIconKey; host?: boolean }[] = [
   { name: "Ollama", icon: "ollama" },
   { name: "Claude Code", icon: "claude", host: true },
   { name: "Codex", icon: "openai", host: true },
-  { name: "OpenCode", host: true },
+  { name: "OpenCode", icon: "opencode", host: true },
 ];
 
 type Card = {

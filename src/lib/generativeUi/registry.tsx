@@ -16,6 +16,7 @@ import DataTable from "@/app/components/generativeUi/DataTable";
 import JobCard from "@/app/components/generativeUi/JobCard";
 import Model3D from "@/app/components/generativeUi/Model3D";
 import { KnowledgeIcon } from "./icons";
+import { BrandIcon } from "@/app/components/BrandIcon";
 import { isSafeKnowledgeImageSrc } from "./imageSource";
 
 /** Loads a `type: "data"` artifact body so Chart/Table can reference a large result by
@@ -184,7 +185,7 @@ export const { registry } = defineRegistry(catalog, {
     Stack: ({ children }) => <div className="space-y-2">{children}</div>,
     Title: ({ props }) => (
       <h2 className="my-2 inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
-        <KnowledgeIcon name={props.icon} size={22} />
+        <BrandIcon brand={props.brand ?? ""} size={22} fallback={<KnowledgeIcon name={props.icon} size={22} />} />
         {props.text}
       </h2>
     ),
@@ -200,7 +201,7 @@ export const { registry } = defineRegistry(catalog, {
             key={`${item.label}-${i}`}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${TONE_CLASSES[(item.tone ?? "neutral") as KnowledgeTone]}`}
           >
-            <KnowledgeIcon name={item.icon} size={13} />
+            <BrandIcon brand={item.brand ?? ""} size={13} fallback={<KnowledgeIcon name={item.icon} size={13} />} />
             {item.label}
           </span>
         ))}
@@ -292,7 +293,7 @@ export const { registry } = defineRegistry(catalog, {
           props.span === 2 ? "sm:col-span-2" : ""
         }`}
       >
-        <KnowledgeIcon name={props.icon} size={19} className="mb-2" />
+        <BrandIcon brand={props.brand ?? ""} size={19} className="mb-2" fallback={<KnowledgeIcon name={props.icon} size={19} className="mb-2" />} />
         <p className="text-sm font-bold">{props.title}</p>
         {props.lead && <p className="mt-1 text-sm font-bold leading-5">{props.lead}</p>}
         {children && <div className="mt-2 space-y-2 text-sm">{children}</div>}

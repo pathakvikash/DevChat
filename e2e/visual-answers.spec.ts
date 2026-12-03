@@ -6,7 +6,7 @@ test("visual knowledge blocks render and invalid specs fall back to text", async
     '{"op":"add","path":"/root","value":"root"}',
     '{"op":"add","path":"/elements/root","value":{"type":"Stack","props":{},"children":["title","chips","intro","grid","steps","takeaway","expandable","verdict"]}}',
     '{"op":"add","path":"/elements/title","value":{"type":"Title","props":{"text":"MLflow essentials","icon":"sparkles"}}}',
-    '{"op":"add","path":"/elements/chips","value":{"type":"Chips","props":{"items":[{"label":"Open source","tone":"green","icon":"code"},{"label":"ML lifecycle","tone":"blue","icon":"layers"}]}}}',
+    '{"op":"add","path":"/elements/chips","value":{"type":"Chips","props":{"items":[{"label":"Open source","tone":"green","icon":"code"},{"label":"Python","brand":"python"},{"label":"ML lifecycle","tone":"blue","icon":"layers"}]}}}',
     '{"op":"add","path":"/elements/intro","value":{"type":"Intro","props":{"text":"A shared way to track experiments and promote models."}}}',
     '{"op":"add","path":"/elements/grid","value":{"type":"Bento","props":{"columns":2},"children":["cell-track","cell-flow"]}}',
     '{"op":"add","path":"/elements/cell-track","value":{"type":"BentoCell","props":{"title":"Track runs","tone":"blue","icon":"chart","lead":"Make experiments reproducible."},"children":["track-detail"]}}',
@@ -28,6 +28,7 @@ test("visual knowledge blocks render and invalid specs fall back to text", async
 
   await expect(page.getByText("MLflow essentials")).toBeVisible();
   await expect(page.getByText("Open source")).toBeVisible();
+  await expect(page.getByText("Python", { exact: true }).locator("xpath=..").locator("svg[data-brand=python]")).toBeVisible();
   await expect(page.getByText("A shared way to track experiments and promote models.")).toBeVisible();
   await expect(page.getByText("Promote models", { exact: true })).toBeVisible();
   await expect(page.getByText("Track runs", { exact: true }).locator("xpath=..").locator("svg")).toBeVisible();
