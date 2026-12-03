@@ -205,7 +205,7 @@ describe("compact visual guide", () => {
   });
 
   it("stays small and its worked example renders", async () => {
-    expect(VISUAL_GUIDE.length).toBeLessThan(3200);
+    expect(VISUAL_GUIDE.length).toBeLessThan(3500); // was 3200 before the brand slug line
     expect(VISUAL_GUIDE).toContain("never all neutral");
     expect(VISUAL_GUIDE).toContain("each with a related tone, icon, bold lead and detail");
     const example = VISUAL_GUIDE.slice(VISUAL_GUIDE.indexOf("```spec\n{"));

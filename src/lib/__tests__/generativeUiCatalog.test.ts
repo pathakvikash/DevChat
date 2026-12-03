@@ -242,6 +242,20 @@ describe("visual answers: model-written specs", () => {
     expect(chips.elements!.m.props!.items).toHaveLength(8);
   });
 
+  it("keeps a known brand and drops an unknown one without failing the spec", () => {
+    const spec = sanitizeSpec({ root: "m", elements: {
+      m: { type: "Stack", props: {}, children: ["c", "t"] },
+      c: { type: "Chips", props: { items: [{ label: "Python", brand: "python" }, { label: "Foo", brand: "nope" }, { label: "Bar", brand: 5 }] } },
+      t: { type: "Title", props: { text: "Hi", brand: "madeup" } },
+    } });
+    const items = spec.elements!.c.props!.items;
+    expect(items[0].brand).toBe("python");
+    expect(items[1]).not.toHaveProperty("brand");
+    expect(items[2]).not.toHaveProperty("brand");
+    expect(spec.elements!.t.props!).not.toHaveProperty("brand");
+    expect(specError(spec)).toBeNull();
+  });
+
   it("accepts Row/Column/Grid as the plain container", () => {
     const spec = sanitizeSpec({ root: "m", elements: { m: { type: "Column", props: {}, children: [] } } });
     expect(spec.elements!.m.type).toBe("Stack");
