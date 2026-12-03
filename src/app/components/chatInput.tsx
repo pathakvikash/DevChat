@@ -8,8 +8,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import AttachmentChip from "./AttachmentChip";
 import Link from "next/link";
 import { callBrowser, useBrowserBridge } from "@/lib/browserBridge";
-import { isExtensionOutdated } from "@/lib/browserExtension";
-import { markBrowserFile } from "@/lib/browserExtension";
+import { isExtensionOutdated, markBrowserFile } from "@/lib/browserExtension";
 import { panelSuggestions } from "@/lib/panelSuggestions";
 import QuoteCards from "./QuoteCards";
 import QueuedMessages, { type QueuedItem } from "./QueuedMessages";
@@ -637,7 +636,7 @@ export default function ChatInput({
 
         {inBrowserPanel && isExtensionOutdated(extensionVersion) && (
           <p className="mb-2 px-1 text-[11px] text-zinc-500" data-testid="extension-update">
-            <Link href="/settings/extension" target="_top" className="underline hover:text-zinc-400">Extension update available</Link>
+            <Link href="/settings/extension" target="_blank" rel="noopener noreferrer" className="underline hover:text-zinc-400">Extension update available</Link>
           </p>
         )}
 
