@@ -131,7 +131,7 @@ async function handle(method, p) {
     const tab = p.tabId != null ? await chrome.tabs.get(p.tabId) : await activeTab();
     if (!tab) throw new Error("No active tab.");
     if (tab.windowId !== winId) throw new Error("That tab is in another browser window.");
-    if (needsApproval(method)) {
+    if (needsApproval(method, p, (await activeTab())?.id)) {
       let host = "";
       try { host = new URL(tab.url).host; } catch {}
       if (!(await approve(`Orrery wants to read the tab “${clip(tab.title, 80)}” (${host}).`, asked + TTL))) throw new Error(DECLINED);

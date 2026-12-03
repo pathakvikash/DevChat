@@ -208,8 +208,8 @@ test("listTabs and readPage answer from the real tabs once the user allows", asy
   const page = await callAndAnswer("Allow", "readPage", { tabId: target!.id }, /read the tab “Quokka Facts” \(page\.test\)/);
   expect(page.ok).toBe(true);
   expect(page.value).toMatchObject({ title: "Quokka Facts", text: ARTICLE, truncated: false });
-  const panelTabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, PANEL);
-  const own = await callAndAnswer("Allow", "readPage", { tabId: panelTabId }, /read the tab/);
+  // The active tab (here the panel itself, a chrome-extension page) needs no click and reports why it cannot be read.
+  const own = await callFromFrame("readPage", {});
   expect(own.ok).toBe(false);
   expect(own.error).toMatch(/Chrome internal pages/);
   await expect(panel.locator("#approval")).toBeHidden();

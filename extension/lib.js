@@ -40,9 +40,12 @@ export function buildMenus(actions) {
   ];
 }
 
-// Page text and tab lists are only shared after the user's click.
-export function needsApproval(method) {
-  return method === "listTabs" || method === "readPage";
+// Privacy gate: the active tab is read freely; listing tabs or reading any other tab needs the user's click.
+export function needsApproval(method, params, activeTabId) {
+  if (method === "listTabs") return true;
+  if (method !== "readPage") return false;
+  const id = params?.tabId;
+  return id != null && id !== activeTabId;
 }
 
 export function freshPending(p, now) {

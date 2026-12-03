@@ -214,12 +214,12 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     slug: "browser",
     title: "AI Chat in Your Browser Side Panel | Orrery",
     description:
-      "Open Orrery in Chrome's side panel for page-aware prompts. Tab titles and paths suggest tasks; page text and other tabs are read only after your approval.",
+      "Open Orrery in Chrome's side panel to chat about the page you are on, with prompts for that page. It asks before it reads any other tab or lists your tabs.",
     h1: "AI chat in your browser's side panel",
     label: "browser side panel",
-    blurb: "Chat next to any tab, with local page-aware prompts and a click before any page text is read.",
+    blurb: "Chat next to any tab, with the page you are on in reach and a click to approve anything else.",
     intro:
-      "Orrery has a small Chrome extension that opens Orrery in the browser's side panel. It is only a connector: your models, chats, history and settings stay in Orrery. On an empty chat, Orrery uses the tab's title and origin-and-path URL to suggest prompts locally; it does not read page text until you approve a read.",
+      "Orrery has a small Chrome extension that opens Orrery in the browser's side panel. It is only a connector: your models, chats, history and settings stay in Orrery. On an empty chat, Orrery uses the tab's title and origin-and-path URL to suggest prompts locally. It reads the page text only when the AI needs it.",
     sections: [
       {
         h2: "Chat next to any tab",
@@ -233,8 +233,8 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         ],
       },
       {
-        h2: "Approve page reads",
-        p: "When the AI needs page text during a chat, the extension shows an Allow or Deny bar before reading the tab you are looking at.",
+        h2: "It reads the page you are on",
+        p: "When the AI needs the page during a chat, it reads the text of the tab you are looking at.",
         bullets: [
           "Attach a screenshot of the visible part of the tab with the camera button in the message box.",
           "Select text on a page and right-click for Ask Orrery, or for your own actions such as a prompt template for the selection.",
@@ -242,8 +242,8 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         ],
       },
       {
-        h2: "Your page stays private until you approve",
-        p: "The suggestions use only the tab title and origin-and-path URL. Reading page text or listing other tabs shows an Allow or Deny bar every time.",
+        h2: "It asks before reading other tabs",
+        p: "The suggestions use only the tab title and origin-and-path URL. Reading any other tab or listing your tabs shows an Allow or Deny bar every time.",
         bullets: [
           "The bar is drawn by the extension outside the chat page, so the page cannot skip or fake it.",
           "A bar nobody answers expires and counts as a decline.",
@@ -269,7 +269,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         q: "Does it read every page I visit?",
-        a: "No. Orrery shares the active tab's title and origin-and-path URL to suggest prompts, but reads no page text until you click Allow. Listing tabs also needs your Allow click each time.",
+        a: "No. Orrery shares the active tab's title and origin-and-path URL to suggest prompts, and reads the page you are on only when the AI needs it. Reading other tabs or listing tabs needs your Allow click each time.",
       },
       {
         q: "Which models does it use?",

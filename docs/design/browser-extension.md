@@ -65,11 +65,11 @@ Requests (Orrery → panel) and replies:
 
 | method | params | value |
 |---|---|---|
-| `readPage` | `{ tabId?: number, maxChars?: number }` (default active tab; every page read shows an Allow/Deny bar; a `tabId` from another window is rejected; maxChars 30000, cap 100000) | `{ tabId, url, title, text, selection, truncated }` |
+| `readPage` | `{ tabId?: number, maxChars?: number }` (default active tab, no prompt; a `tabId` of another tab in the window shows an Allow/Deny bar; a `tabId` from another window is rejected; maxChars 30000, cap 100000) | `{ tabId, url, title, text, selection, truncated }` |
 | `listTabs` | `{}` | `[{ id, title, url, active }]` for the panel's window, http(s) only; shows an Allow/Deny bar |
 | `screenshot` | `{}` | `{ dataUrl }` (PNG of the visible part of the active tab) |
 
-Privacy: every page read and tab listing needs the user's click on an Allow/Deny bar that the panel itself shows (outside the framed page, so Orrery cannot skip or
+Privacy: the active tab is read without asking when the AI needs it. Listing tabs and reading any other tab need the user's click on an Allow/Deny bar that the panel itself shows (outside the framed page, so Orrery cannot skip or
 fake it). Allow is per request, requests queue one bar at a time, Deny answers `{ok:false, error:"The user declined."}`.
 The bar never takes keyboard focus (the composer keeps it), and Allow is inert for 500 ms after the bar appears,
 so typing or a double-click cannot approve it. A bar expires after 115 s (Orrery gives up at 120 s) and counts as
