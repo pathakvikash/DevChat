@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { catalog } from "@/lib/generativeUi/catalog";
-import { boundFieldPaths, boundValues, composeUiSubmit, readableSpecFallback, sanitizeSpec, validateGenerativeUiSpec } from "@/lib/generativeUi/composeSubmit";
+import { boundFieldPaths, boundValues, composeUiSubmit, readableSpecFallback, sanitizeSpec, specError, specErrorInText, validateGenerativeUiSpec } from "@/lib/generativeUi/composeSubmit";
 
 // `catalog.data` is the definition object handed to defineCatalog, so the raw
 // zod4 prop schemas are reachable without exporting them separately.
@@ -22,13 +22,11 @@ describe("generative UI catalog: knowledge components", () => {
     expect(schema.safeParse(props).success).toBe(true);
   });
 
-  it("rejects over-long text and too many items", () => {
-    expect(catalog.data.components.Takeaway.props.safeParse({ text: "x".repeat(161), label: null }).success).toBe(false);
-    expect(catalog.data.components.Chips.props.safeParse({
-      items: Array.from({ length: 9 }, (_, i) => ({ label: `Item ${i}`, tone: null })),
-    }).success).toBe(false);
+  it("accepts omitted optional props and over-long text (cut for display later); still needs 2+ flow steps", () => {
+    expect(catalog.data.components.Takeaway.props.safeParse({ text: "x".repeat(400) }).success).toBe(true);
+    expect(catalog.data.components.Expandable.props.safeParse({ title: "Only a title" }).success).toBe(true);
     expect(catalog.data.components.Flow.props.safeParse({
-      steps: [{ label: "Only", tone: null }],
+      steps: [{ label: "Only" }],
     }).success).toBe(false);
   });
 });
@@ -160,5 +158,70 @@ describe("generative UI submit action", () => {
     expect(composeUiSubmit(null)).toBeNull();
     expect(composeUiSubmit({})).toBeNull();
     expect(composeUiSubmit(["a"])).toBeNull();
+  });
+});
+
+describe("visual answers: model-written specs", () => {
+  const add = (key: string, type: string, props: object, children: string[] = []) =>
+    `{"op":"add","path":"/elements/${key}","value":${JSON.stringify({ type, props, children })}}`;
+  const fence = (lines: string[]) => `Short intro.\n\`\`\`spec\n${lines.join("\n")}\n\`\`\`\n`;
+  const rootLine = '{"op":"add","path":"/root","value":"main"}';
+
+  // What a model writes for "what is mlflow": optional props left out, as the guide says it may.
+  const mlflow = fence([
+    rootLine,
+    add("main", "Stack", {}, ["tk", "chips", "e1", "e2", "e3", "e4", "flow"]),
+    add("tk", "Takeaway", { text: "MLflow is an open-source platform for managing the machine learning lifecycle." }),
+    add("chips", "Chips", { items: [{ label: "Open source" }, { label: "Python", tone: "blue" }] }),
+    ...["e1", "e2", "e3", "e4"].flatMap((k, i) => [
+      add(k, "Expandable", { title: `Part ${i}`, summary: "What it does" }, [`${k}t`]),
+      add(`${k}t`, "Text", { content: "Detail text for this part." }),
+    ]),
+    add("flow", "Flow", { steps: [{ label: "Train" }, { label: "Track" }, { label: "Deploy", tone: "green" }] }),
+  ]);
+
+  it("renders a realistic spec with omitted optional props", () => {
+    expect(specErrorInText(mlflow)).toBeNull();
+  });
+
+  it("cuts over-long text for display instead of rejecting it", () => {
+    const long = fence([rootLine, add("main", "Takeaway", { text: "x".repeat(400), label: "y".repeat(80) })]);
+    expect(specErrorInText(long)).toBeNull();
+    const spec = sanitizeSpec({ root: "main", elements: { main: { type: "Takeaway", props: { text: "x".repeat(400) } } } });
+    expect(spec.elements!.main.props!.text.length).toBe(240);
+    const chips = sanitizeSpec({ root: "m", elements: { m: { type: "Chips", props: { items: Array.from({ length: 12 }, (_, i) => ({ label: `c${i}` })) } } } });
+    expect(chips.elements!.m.props!.items).toHaveLength(8);
+  });
+
+  it("accepts Row/Column/Grid as the plain container", () => {
+    const spec = sanitizeSpec({ root: "m", elements: { m: { type: "Column", props: {}, children: [] } } });
+    expect(spec.elements!.m.type).toBe("Stack");
+    expect(specError(spec)).toBeNull();
+  });
+
+  it("rejects a wrong prop name with the component, field and reason", () => {
+    const err = specErrorInText(fence([rootLine, add("main", "Text", { text: "hi" })]));
+    expect(err).toContain('Text "main"');
+    expect(err).toContain("props.content");
+  });
+
+  it("rejects an unknown component and a missing root precisely", () => {
+    expect(specErrorInText(fence([rootLine, add("main", "Accordion", {})]))).toContain('unknown component "Accordion"');
+    expect(specErrorInText(fence([add("main", "Takeaway", { text: "a" })]))).toContain("no root");
+    expect(specErrorInText(fence([rootLine, add("other", "Takeaway", { text: "a" })]))).toContain('root "main" is not an element');
+  });
+
+  it("rejects a pretty-printed or whole-object spec: no patch lines survive", () => {
+    const whole = fence([JSON.stringify({ root: "main", elements: { main: { type: "Takeaway", props: { text: "a" }, children: [] } } })]);
+    expect(specErrorInText(whole)).toContain("no valid patch lines");
+    expect(specErrorInText(fence(["{", '  "op": "add",', '  "path": "/root"', "}"]))).toContain("no valid patch lines");
+  });
+
+  it("has no opinion on text without a spec fence", () => {
+    expect(specErrorInText("plain answer")).toBeNull();
+  });
+
+  it("uses the short fallback line", () => {
+    expect(readableSpecFallback("a\n```spec\n{}\n```")).toBe("a\n\nThis visual answer could not be displayed.");
   });
 });

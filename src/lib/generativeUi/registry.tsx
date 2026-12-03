@@ -167,6 +167,7 @@ export const { registry } = defineRegistry(catalog, {
         <p className="text-sm font-semibold leading-5">{props.text}</p>
       </div>
     ),
+    Stack: ({ children }) => <div className="space-y-2">{children}</div>,
     Chips: ({ props }) => (
       <div className="my-2 flex flex-wrap gap-2">
         {props.items.map((item, i) => (
@@ -335,7 +336,7 @@ export const { registry } = defineRegistry(catalog, {
       // Refreshed rows go through the same column pick and row cap as the first load.
       const shown = live.data ? tableResultToData(live.data) : table;
       const { headers, rows, truncated } = shown
-        ? tableFrom(shown, props.columns)
+        ? tableFrom(shown, props.columns ?? null)
         : { headers: props.headers ?? [], rows: props.rows ?? [], truncated: 0 };
       return (
         <div ref={live.attach}>
@@ -423,7 +424,7 @@ export const { registry } = defineRegistry(catalog, {
       }
       if (orrery) return <DataError error={new Error("This artifact is not a timeseries")} />;
       const data = table
-        ? chartDataFrom(table, props.labelColumn, props.valueColumn)
+        ? chartDataFrom(table, props.labelColumn ?? null, props.valueColumn ?? null)
         : props.data ?? [];
       return <Chart type={props.type} title={props.title} data={data} series={props.series} />;
     },

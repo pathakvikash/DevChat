@@ -29,7 +29,7 @@ import {
   parseOpenPanes,
   sendToChatTargets,
 } from "@/lib/chat/agentMessages";
-import { ignoredTextStep, nextStepSettings } from "@/lib/chat/loopGuard";
+import { ignoredTextStep, nextStepSettings, specRetryNote } from "@/lib/chat/loopGuard";
 import { safePersistAssistantMessage } from "@/lib/chat/persistAssistantMessage";
 import { autoCompress, canAutoCompress } from "@/lib/chat/autoCompress";
 import { liveSince } from "@/lib/liveSince";
@@ -516,6 +516,8 @@ export async function POST(req: Request) {
     const injected: QueuedInjection[] = [];
     const claimedIds: string[] = [];
     const pendingMarkers: QueuedMarker[] = [];
+    // Visual answers: one rewrite per turn when the model's spec cannot render.
+    let specRetried = false;
     const result = streamText({
       model: streamModel,
       system: finalSystemPrompt,
@@ -550,6 +552,11 @@ export async function POST(req: Request) {
         }
         // Forces a text-only step on a loop or the last allowed step, so a turn ends with an answer.
         const visualAnswers = (sections.style ?? "").includes("For explanations, comparisons, how-tos");
+        const retryNote = visualAnswers && !specRetried ? specRetryNote(steps[steps.length - 1]) : null;
+        if (retryNote) {
+          specRetried = true;
+          return { messages: [...withInjected(stepMessages, injected), { role: "user" as const, content: retryNote }], toolChoice: "none" as const };
+        }
         const guard = nextStepSettings({
           steps,
           stepNumber,
@@ -572,6 +579,7 @@ export async function POST(req: Request) {
       stopWhen: ({ steps }) => {
         if (steps.length >= maxToolCalls) return true;
         if (ignoredTextStep(steps, 3)) return true;
+        if (!specRetried && (sections.style ?? "").includes("For explanations, comparisons, how-tos") && specRetryNote(steps[steps.length - 1])) return false;
         const last = steps[steps.length - 1] as
           | { toolResults?: unknown[]; content?: Array<{ type: string }> }
           | undefined;

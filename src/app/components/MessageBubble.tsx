@@ -187,6 +187,7 @@ function MessageBubble({
               onOpenArtifact={onOpenArtifact}
               onClarificationAnswer={onClarificationAnswer}
               onUiSubmit={onUiSubmit}
+              onRetry={messageId && onRegenerateMessage ? () => onRegenerateMessage(messageId) : undefined}
               compact={compact}
               markdown={agentSender?.from === "workflow"}
             />

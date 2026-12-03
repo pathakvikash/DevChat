@@ -110,7 +110,7 @@ export function partsFromStoredSpecContent(content: string): RawPart[] {
       } catch {
         // Keep malformed specs as readable fallback text, never as raw JSON.
         if (!parts.some((p) => p.type === "text" && p.text?.includes("This visual answer could not be displayed"))) {
-          parts.push({ type: "text", text: "This visual answer could not be displayed. Try asking again." });
+          parts.push({ type: "text", text: "This visual answer could not be displayed." });
         }
       }
     }

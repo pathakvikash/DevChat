@@ -9,7 +9,7 @@ import { MODE_POLICY } from "./modes";
 import { countTokens } from "@/lib/tokens";
 import { getSettingsKey } from "@/lib/settings";
 import { folderPrompt } from "@/lib/files/folderTools";
-import { GENERATIVE_UI_STUB, shouldInlineUiGuide, uiGuideText } from "@/lib/generativeUi/guide";
+import { GENERATIVE_UI_STUB, shouldInlineUiGuide, uiGuideText, VISUAL_GUIDE } from "@/lib/generativeUi/guide";
 import { loadParentContext, type MainContext } from "./loadParentContext";
 import type { AgentTarget } from "./agentMessages";
 import { appsPromptSection } from "@/lib/apps/chatTools";
@@ -317,11 +317,13 @@ export async function buildSystemPrompt(
   // Tool models load the guide on demand (loadUiGuide); the rest get it inline only when it is likely needed.
   const generativeUi = useTools
     ? answerStyle === "visual"
-      ? uiGuideText(answerStyle)
+      ? `${VISUAL_GUIDE}\nFor a Table, Chart or form, call the loadUiGuide tool first and follow it.`
       : GENERATIVE_UI_STUB
-    : shouldInlineUiGuide(messages, answerStyle)
-      ? uiGuideText(answerStyle)
-      : null;
+    : answerStyle === "visual"
+      ? VISUAL_GUIDE
+      : shouldInlineUiGuide(messages, answerStyle)
+        ? uiGuideText(answerStyle)
+        : null;
 
   const apps = useTools ? appsPromptSection(opts.apps ?? []) : null;
 

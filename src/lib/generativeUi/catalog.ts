@@ -7,42 +7,46 @@ import { z } from "zod4";
 
 export const catalog = defineCatalog(schema, {
   components: {
+    Stack: {
+      props: z.object({}),
+      description: "A plain vertical container with no styling. Use it as the root when the answer has several blocks.",
+    },
     Takeaway: {
       props: z.object({
-        text: z.string().max(160),
-        label: z.string().max(24).nullable(),
+        text: z.string(),
+        label: z.string().nullish(),
       }),
-      description: "A coloured banner that states the core idea. Start an explanation with it.",
+      description: "A coloured banner that states the core idea (one sentence, under 160 characters). Start an explanation with it.",
     },
     Chips: {
       props: z.object({
         items: z.array(z.object({
-          label: z.string().max(24),
+          label: z.string(),
           tone: z.union([
             z.literal("blue"), z.literal("purple"), z.literal("green"),
             z.literal("amber"), z.literal("red"), z.literal("neutral"),
-          ]).nullable(),
-        })).max(8),
+          ]).nullish(),
+        })),
       }),
-      description: "Small fact pills for compact values or labels.",
+      description: "Small fact pills for compact values or labels (up to 8, labels under 24 characters).",
     },
     Expandable: {
       props: z.object({
-        title: z.string().max(60),
-        summary: z.string().max(120),
+        title: z.string(),
+        summary: z.string().nullish(),
         tone: z.union([
           z.literal("blue"), z.literal("purple"), z.literal("green"),
           z.literal("amber"), z.literal("red"), z.literal("neutral"),
-        ]).nullable(),
-        defaultOpen: z.boolean().nullable(),
+        ]).nullish(),
+        defaultOpen: z.boolean().nullish(),
       }),
-      description: "A native expandable row for secondary detail; use 2-6 rows instead of a long explanation.",
+      description: "A native expandable row for secondary detail; put the detail in child elements (Text, List). Use 2-6 rows instead of a long explanation. Title under 60 characters, summary under 120.",
     },
     Verdict: {
       props: z.object({
         answer: z.union([z.literal("yes"), z.literal("no"), z.literal("depends")]),
-        headline: z.string().max(80),
-        reason: z.string().max(400),
+        headline: z.string(),
+        reason: z.string(),
       }),
       description: "A big yes/no/depends answer whose reason opens on click.",
     },
@@ -50,8 +54,8 @@ export const catalog = defineCatalog(schema, {
       props: z.object({
         tabs: z.array(z.object({
           id: z.string(),
-          label: z.string().max(24),
-        })).min(2).max(6),
+          label: z.string(),
+        })).min(2),
       }),
       description: "A keyboard-accessible tabbed group for alternatives or stages.",
     },
@@ -63,44 +67,44 @@ export const catalog = defineCatalog(schema, {
     },
     Bento: {
       props: z.object({
-        columns: z.union([z.literal(2), z.literal(3)]).nullable(),
+        columns: z.union([z.literal(2), z.literal(3)]).nullish(),
       }),
       description: "An uneven grid of related facts or comparison blocks.",
     },
     BentoCell: {
       props: z.object({
-        title: z.string().max(40),
+        title: z.string(),
         tone: z.union([
           z.literal("blue"), z.literal("purple"), z.literal("green"),
           z.literal("amber"), z.literal("red"), z.literal("neutral"),
-        ]).nullable(),
-        span: z.union([z.literal(1), z.literal(2)]).nullable(),
+        ]).nullish(),
+        span: z.union([z.literal(1), z.literal(2)]).nullish(),
       }),
       description: "A coloured cell inside a Bento grid.",
     },
     Flow: {
       props: z.object({
         steps: z.array(z.object({
-          label: z.string().max(20),
+          label: z.string(),
           tone: z.union([
             z.literal("blue"), z.literal("purple"), z.literal("green"),
             z.literal("amber"), z.literal("red"), z.literal("neutral"),
-          ]).nullable(),
-        })).min(2).max(6),
+          ]).nullish(),
+        })).min(2),
       }),
-      description: "A sequence of 2-6 labelled steps joined by arrows.",
+      description: "A sequence of 2-6 labelled steps joined by arrows (labels under 20 characters).",
     },
     Card: {
       props: z.object({
         title: z.string(),
-        subtitle: z.string().nullable(),
+        subtitle: z.string().nullish(),
       }),
       description: "A card container with an optional subtitle. Use to group related content.",
     },
     Heading: {
       props: z.object({
         text: z.string(),
-        level: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullable(),
+        level: z.union([z.literal(1), z.literal(2), z.literal(3)]).nullish(),
       }),
       description: "A heading. level 1 is largest, 3 is smallest. Defaults to 2.",
     },
@@ -113,7 +117,7 @@ export const catalog = defineCatalog(schema, {
     Button: {
       props: z.object({
         label: z.string(),
-        variant: z.union([z.literal("primary"), z.literal("secondary")]).nullable(),
+        variant: z.union([z.literal("primary"), z.literal("secondary")]).nullish(),
       }),
       description:
         "A clickable button. A Button with `\"on\": { \"press\": { \"action\": \"submit\" } }` sends the current values of the form inputs above it to the chat; bind each Input/Checkbox/Select with `{ \"$bindState\": \"/form/<field>\" }`. Do not pass params: the values are read from the inputs. Without `on.press` it is only decorative.",
@@ -129,7 +133,7 @@ export const catalog = defineCatalog(schema, {
         text: z.string(),
         variant: z
           .union([z.literal("default"), z.literal("success"), z.literal("warning"), z.literal("error")])
-          .nullable(),
+          .nullish(),
       }),
       description: "A small status label/pill, e.g. for showing a state like 'Active' or 'Failed'.",
     },
@@ -139,20 +143,20 @@ export const catalog = defineCatalog(schema, {
     },
     Alert: {
       props: z.object({
-        title: z.string().nullable(),
+        title: z.string().nullish(),
         message: z.string(),
         variant: z
           .union([z.literal("info"), z.literal("success"), z.literal("warning"), z.literal("error")])
-          .nullable(),
+          .nullish(),
       }),
       description: "A callout banner for important messages, warnings, or errors.",
     },
     Table: {
       props: z.object({
-        headers: z.array(z.string()).nullable(),
-        rows: z.array(z.array(z.string())).nullable(),
-        dataArtifactId: z.string().nullable(),
-        columns: z.array(z.string()).nullable(),
+        headers: z.array(z.string()).nullish(),
+        rows: z.array(z.array(z.string())).nullish(),
+        dataArtifactId: z.string().nullish(),
+        columns: z.array(z.string()).nullish(),
       }),
       description:
         "A data table. Prefer `dataArtifactId` (id of a saved data artifact), with `columns` to show only some of its columns. Use inline `headers` + `rows` (one array per row) only for a few hand-typed values.",
@@ -168,8 +172,8 @@ export const catalog = defineCatalog(schema, {
       props: z.object({
         appId: z.string(),
         link: z.string(),
-        params: z.record(z.string(), z.string()).nullable(),
-        label: z.string().nullable(),
+        params: z.record(z.string(), z.string()).nullish(),
+        label: z.string().nullish(),
       }),
       description:
         "A button that opens a connected app page through Orrery's sign-in handoff. Copy `appId`, `link` (a deep-link name) and `params` exactly from the app's link result; `label` is plain text (null = 'Open in <app>'). Never pass a URL: use `Link` only for real http(s) URLs.",
@@ -177,8 +181,8 @@ export const catalog = defineCatalog(schema, {
     Input: {
       props: z.object({
         label: z.string(),
-        placeholder: z.string().nullable(),
-        value: z.string().nullable(),
+        placeholder: z.string().nullish(),
+        value: z.string().nullish(),
       }),
       description:
         "A single-line text input. Bind `value` with `{ \"$bindState\": \"/path\" }` to read/write it from state.",
@@ -186,7 +190,7 @@ export const catalog = defineCatalog(schema, {
     Checkbox: {
       props: z.object({
         label: z.string(),
-        checked: z.boolean().nullable(),
+        checked: z.boolean().nullish(),
       }),
       description:
         "A checkbox. Bind `checked` with `{ \"$bindState\": \"/path\" }` to read/write it from state.",
@@ -195,7 +199,7 @@ export const catalog = defineCatalog(schema, {
       props: z.object({
         label: z.string(),
         options: z.array(z.string()),
-        value: z.string().nullable(),
+        value: z.string().nullish(),
       }),
       description:
         "A dropdown select. Bind `value` with `{ \"$bindState\": \"/path\" }` to read/write it from state.",
@@ -203,7 +207,7 @@ export const catalog = defineCatalog(schema, {
     Chart: {
       props: z.object({
         type: z.union([z.literal("bar"), z.literal("line"), z.literal("area"), z.literal("pie")]),
-        title: z.string().nullable(),
+        title: z.string().nullish(),
         data: z
           .array(
             z.object({
@@ -211,10 +215,10 @@ export const catalog = defineCatalog(schema, {
               value: z.number(),
             }),
           )
-          .nullable(),
-        dataArtifactId: z.string().nullable(),
-        labelColumn: z.string().nullable(),
-        valueColumn: z.string().nullable(),
+          .nullish(),
+        dataArtifactId: z.string().nullish(),
+        labelColumn: z.string().nullish(),
+        valueColumn: z.string().nullish(),
         series: z
           .array(z.object({ name: z.string(), points: z.array(z.tuple([z.number(), z.number()])) }))
           .nullish(),
@@ -224,9 +228,9 @@ export const catalog = defineCatalog(schema, {
     },
     CandleChart: {
       props: z.object({
-        symbol: z.string().nullable(),
-        interval: z.string().nullable(),
-        dataArtifactId: z.string().nullable(),
+        symbol: z.string().nullish(),
+        interval: z.string().nullish(),
+        dataArtifactId: z.string().nullish(),
         candles: z
           .array(
             z.object({
@@ -247,10 +251,10 @@ export const catalog = defineCatalog(schema, {
       props: z.object({
         appId: z.string(),
         file: z.string(),
-        title: z.string().nullable(),
-        openLink: z.string().nullable(),
+        title: z.string().nullish(),
+        openLink: z.string().nullish(),
         openParams: z.record(z.string(), z.string()).nullish(),
-        appName: z.string().nullable(),
+        appName: z.string().nullish(),
       }),
       description:
         "An interactive 3D viewer (drag to rotate) for an STL model produced by a connected app, with a Download STL link. `appId` is the app's id and `file` the file id from the app's model3d result, copied exactly. `openLink` is an optional deep-link name from that app's manifest for an 'Open in app' button (null to omit); when the model3d result carries `link` and `linkParams`, copy them to `openLink` and `openParams`. Never invent a file id.",
@@ -260,8 +264,8 @@ export const catalog = defineCatalog(schema, {
         appId: z.string(),
         jobId: z.string(),
         statusTool: z.string(),
-        title: z.string().nullable(),
-        pollMs: z.number().nullable(),
+        title: z.string().nullish(),
+        pollMs: z.number().nullish(),
       }),
       description:
         "Live progress for a long-running job started by a connected app. It polls the job's status, shows a progress bar, then renders the finished result itself (model, chart, table or link). Copy `appId`, `jobId` and `statusTool` exactly from the app's job result; pollMs is usually null (default 2000).",

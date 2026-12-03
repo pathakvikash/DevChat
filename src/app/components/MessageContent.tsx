@@ -26,6 +26,8 @@ interface MessageContentProps {
   onClarificationAnswer?: (toolCallId: string, answer: string) => void;
   /** Generative-UI form submit; set only on the last assistant message while idle. */
   onUiSubmit?: (text: string) => boolean;
+  /** Re-sends the question when the visual answer could not be drawn (the message's regenerate). */
+  onRetry?: () => void;
   /** Side chat: tool calls fold to one line, and prose has no width cap. */
   compact?: boolean;
   /** A user-role message that is formatted text (a workflow's "Post to a chat"): drawn as markdown, with diagrams. */
@@ -71,6 +73,7 @@ export default function MessageContent({
   onOpenArtifact,
   onClarificationAnswer,
   onUiSubmit,
+  onRetry,
   compact = false,
   markdown = false,
 }: MessageContentProps) {
@@ -154,8 +157,15 @@ export default function MessageContent({
           </StateProvider>
         </div>
       )}
-      {isAssistant && hasSpec && (!spec || !validSpec) && (
-        <div className="max-w-2xl text-sm text-zinc-500">This visual answer could not be displayed. Try asking again.</div>
+      {isAssistant && hasSpec && !isStreaming && (!spec || !validSpec) && (
+        <div className="max-w-2xl text-sm text-zinc-500">
+          This visual answer could not be displayed.
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="focus-ring ml-2 underline hover:text-[var(--foreground)]">
+              Try again
+            </button>
+          )}
+        </div>
       )}
       {isStreaming && !toolParts?.length && (
         <span className="ml-1 animate-pulse">▊</span>
