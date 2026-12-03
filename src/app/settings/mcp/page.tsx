@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "@/app/components/BrandIcon";
 import { useEffect, useState, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -32,19 +33,19 @@ const EMPTY_FORM: ServerForm = {
 };
 
 interface Preset {
-  name: string; description: string; icon: typeof Bot;
+  name: string; description: string; icon: typeof Bot; brand?: string;
   form: Partial<ServerForm>; needsAuth: "oauth" | "apikey" | "none";
 }
 
 const PRESETS: Preset[] = [
   {
-    name: "GitHub", description: "Repos, PRs, issues, and search",
+    brand: "github", name: "GitHub", description: "Repos, PRs, issues, and search",
     icon: Bot,
     form: { name: "github", url: "http://github-mcp/mcp", authType: "oauth2", scopes: "repo read:user" },
     needsAuth: "oauth",
   },
   {
-    name: "Gmail", description: "Read, send, and manage emails",
+    brand: "gmail", name: "Gmail", description: "Read, send, and manage emails",
     icon: Mail,
     form: { name: "gmail", url: "http://gmail-mcp/mcp", authType: "oauth2", scopes: "https://www.googleapis.com/auth/gmail.modify" },
     needsAuth: "oauth",
@@ -464,7 +465,7 @@ export default function McpSettingsPage() {
                               ? "border-blue-500/50 bg-blue-900/20"
                               : "border-zinc-700/50 bg-zinc-800/30 hover:bg-zinc-800/60"
                           }`}>
-                          <Icon size={20} className="shrink-0 text-zinc-300" />
+                          <BrandIcon brand={preset.brand ?? ""} size={20} fallback={<Icon size={20} className="shrink-0 text-zinc-300" />} />
                           <div className="min-w-0">
                             <div className="font-medium truncate">{preset.name}</div>
                             <div className="text-xs text-zinc-500 truncate">{preset.description}</div>

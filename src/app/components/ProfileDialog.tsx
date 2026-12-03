@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "./BrandIcon";
 import { useEffect, useMemo, useState } from "react";
 import {
   User,
@@ -38,13 +39,14 @@ interface NavLink {
   icon: typeof BookOpen;
   href?: string;
   action?: "models";
+  brand?: string;
 }
 
 const WORKSPACE_LINKS: NavLink[] = [
   { label: "Knowledge Base", icon: BookOpen, href: "/kb" },
   { label: "Notes", icon: StickyNote, href: "/notes" },
   { label: "Memory", icon: Brain, href: "/memory" },
-  { label: "Claude System", icon: HardDrive, href: "/claude" },
+  { label: "Claude System", icon: HardDrive, href: "/claude", brand: "claude" },
   { label: "Workflows", icon: Workflow, href: "/workflows" },
   { label: "Tables", icon: Table2, href: "/tables" },
 ];
@@ -53,7 +55,7 @@ const TOOL_LINKS: NavLink[] = [
   { label: "Manage Models", icon: Cpu, action: "models" },
   { label: "MCP Servers", icon: Cable, href: "/settings/mcp" },
   { label: "Apps", icon: AppWindow, href: "/settings/apps" },
-  { label: "Browser extension", icon: Puzzle, href: "/settings/extension" },
+  { label: "Browser extension", icon: Puzzle, href: "/settings/extension", brand: "googlechrome" },
   { label: "Settings", icon: Settings, href: "/settings" },
   { label: "Observability", icon: Activity, href: "/observability" },
 ];
@@ -151,7 +153,7 @@ export default function ProfileDialog({
         }
         className={className}
       >
-        <Icon size={15} />
+        <BrandIcon brand={link.brand ?? ""} size={15} fallback={<Icon size={15} />} />
         {link.label}
       </button>
     );

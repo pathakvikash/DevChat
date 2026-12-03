@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandIcon } from "../BrandIcon";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -129,7 +130,7 @@ export default function ConnectorsView() {
         ))}
       </ul>
 
-      <h3 className="px-1 pb-2 pt-5 text-xs font-semibold uppercase tracking-wider text-[var(--foreground)]/60">Google Sheets</h3>
+      <h3 className="px-1 pb-2 pt-5 text-xs font-semibold uppercase tracking-wider text-[var(--foreground)]/60"><BrandIcon brand="googlesheets" size={13} className="mr-1.5 inline align-[-2px]" />Google Sheets</h3>
       <div className="glass-card flex items-center gap-2 rounded-[var(--glass-radius-md)] px-3 py-2 text-sm">
         <span aria-hidden className={`size-2 shrink-0 rounded-full ${g?.connected && !g.reconnect ? "bg-emerald-500" : g?.reconnect ? "bg-amber-400" : "bg-zinc-500"}`} />
         <span className="flex-1 text-[var(--foreground)]">{googleLabel(g)}</span>
