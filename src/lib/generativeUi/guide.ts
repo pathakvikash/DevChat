@@ -1,4 +1,5 @@
 import { catalog } from "./catalog";
+import { DEFAULT_ANSWER_STYLE, type AnswerStyle } from "@/lib/answerStyle";
 
 /** Extra rules appended to the json-render catalog prompt. Exported so tests
  *  exercise the same wording the chat route ships. */
@@ -13,7 +14,7 @@ export const GENERATIVE_UI_RULES = [
 ];
 
 /** The full guide: component catalog plus rules. Served by the loadUiGuide tool. */
-export const uiGuideText = (style: "plain" | "standard" | "expert" | "visual" | "off" = "standard") =>
+export const uiGuideText = (style: AnswerStyle = DEFAULT_ANSWER_STYLE) =>
   catalog.prompt({
     mode: "inline",
     customRules:
@@ -61,8 +62,8 @@ const textOf = (m: any): string =>
 const hasSpec = (ms: any[]) =>
   ms.some((m) => textOf(m).includes("```spec") || partsOf(m).some((p) => typeof p?.type === "string" && /^data-(spec|ui)/.test(p.type)));
 
-/** Models without tools cannot call loadUiGuide: inline the guide only when the latest user message asks for something visual, or a spec is already in history. */
-export function shouldInlineUiGuide(messages: unknown[], style: "plain" | "standard" | "expert" | "visual" | "off" = "standard"): boolean {
+/** Models without tools cannot call loadUiGuide: visual style always gets its compact rules; other styles inline the guide only for visual requests or an existing spec. */
+export function shouldInlineUiGuide(messages: unknown[], style: AnswerStyle = DEFAULT_ANSWER_STYLE): boolean {
   if (style === "visual") return true;
   const ms = (messages ?? []) as any[];
   if (hasSpec(ms)) return true;

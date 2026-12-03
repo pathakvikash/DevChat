@@ -21,7 +21,7 @@ import {
   type ToolReportInfo,
 } from "@/app/hooks/useSettingsApi";
 import { fetchModelCatalog } from "@/app/hooks/useModelsApi";
-import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
+import { DEFAULT_ANSWER_STYLE, parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
 import { MAX_NAME, MODE_CHOICES, ONBOARDED_KEY, parseDefaultMode, parseUseCases, USE_CASES, type DefaultMode, type UseCaseId } from "@/lib/firstRun";
 import { PROVIDERS, type ProviderDef } from "@/lib/providers";
 import type { ProviderStatus } from "@/lib/models";
@@ -83,7 +83,7 @@ export default function SettingsPage() {
   useEffect(() => () => stopPairing(), []);
 
   const [defaultModel, setDefaultModel] = useState("");
-  const [answerStyle, setAnswerStyle] = useState<AnswerStyle>("standard");
+  const [answerStyle, setAnswerStyle] = useState<AnswerStyle>(DEFAULT_ANSWER_STYLE);
   const [autoCompressThreshold, setAutoCompressThreshold] = useState(85);
 
   const [saved, setSaved] = useState(false);
@@ -305,7 +305,7 @@ export default function SettingsPage() {
     setKeyDraft("");
     setEditingKey(null);
     setDefaultModel("");
-    setAnswerStyle("standard");
+    setAnswerStyle(DEFAULT_ANSWER_STYLE);
     setAutoCompressThreshold(85);
     localStorage.removeItem(LOCAL_KEYS.autoCompressThreshold);
     setSaved(true);

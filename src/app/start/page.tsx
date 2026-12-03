@@ -9,13 +9,18 @@ import OrreryMark from "@/app/components/OrreryMark";
 import { useTheme } from "@/app/components/ThemeProvider";
 import { fetchSettings, forgetProfile, saveSettings, sendSignupSource } from "@/app/hooks/useSettingsApi";
 import { fetchModels } from "@/app/hooks/useModelsApi";
-import { parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
+import { DEFAULT_ANSWER_STYLE, parseAnswerStyle, type AnswerStyle } from "@/lib/answerStyle";
 import { pickDefaultModel } from "@/lib/defaultModel";
 import { MAX_NAME, MODE_CHOICES, ONBOARDED_KEY, parseDefaultMode, parseUseCases, USE_CASES, type DefaultMode, type UseCaseId } from "@/lib/firstRun";
 import type { ModelInfo } from "@/app/components/conversation/types";
 
-// Three answers to the same question, so the choice is something you can read.
+// Four answers to the same question, so the choice is something you can read.
 const STYLES: { id: AnswerStyle; label: string; sample: string }[] = [
+  {
+    id: DEFAULT_ANSWER_STYLE,
+    label: "Visual",
+    sample: "Answers as cards with icons, steps and a takeaway",
+  },
   {
     id: "plain",
     label: "Plain",
@@ -65,7 +70,7 @@ export default function StartPage() {
   const [typedName, setTypedName] = useState<string | null>(null); // null until edited
   const [savedName, setSavedName] = useState("");
   const [useCases, setUseCases] = useState<UseCaseId[]>([]);
-  const [style, setStyle] = useState<AnswerStyle>("standard");
+  const [style, setStyle] = useState<AnswerStyle>(DEFAULT_ANSWER_STYLE);
   const [mode, setMode] = useState<DefaultMode>("chat");
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [savedModel, setSavedModel] = useState<string | null>(null);
@@ -202,7 +207,7 @@ export default function StartPage() {
           {step === 2 && (
             <fieldset>
               <legend className="mb-2 text-2xl font-bold">How should answers sound?</legend>
-              <p className="mb-4 text-sm text-[var(--foreground)]/60">Same question, three ways: &ldquo;Why is the sky blue?&rdquo;</p>
+              <p className="mb-4 text-sm text-[var(--foreground)]/60">Same question, different styles: &ldquo;Why is the sky blue?&rdquo;</p>
               <div className="mb-4 flex gap-2">
                 {STYLES.map((o) => (
                   <label key={o.id} className="flex-1 cursor-pointer">

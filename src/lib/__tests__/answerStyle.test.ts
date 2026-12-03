@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { buildSystemPrompt, honestyBase, styleSection } from "@/lib/chat/buildSystemPrompt";
-import { parseAnswerStyle } from "@/lib/answerStyle";
+import { DEFAULT_ANSWER_STYLE, parseAnswerStyle } from "@/lib/answerStyle";
 import { shouldAutoTitle } from "@/app/hooks/useConversationsApi";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -39,11 +39,12 @@ describe("styleSection", () => {
   it("visual uses knowledge blocks", () => {
     expect(styleSection("visual")).toContain("Takeaway");
     expect(styleSection("visual")).toContain("Expandable");
+    expect(styleSection("visual")).toContain("One-line answers, code-only answers and casual chat stay plain.");
   });
 });
 
 describe("parseAnswerStyle", () => {
-  it.each([undefined, null, "", "loud"])("%s -> standard", (v) => expect(parseAnswerStyle(v)).toBe("standard"));
+  it.each([undefined, null, "", "loud"])("%s -> default", (v) => expect(parseAnswerStyle(v)).toBe(DEFAULT_ANSWER_STYLE));
   it.each(["plain", "standard", "expert", "visual", "off"])("keeps %s", (v) => expect(parseAnswerStyle(v)).toBe(v));
 });
 
@@ -62,12 +63,12 @@ describe("shouldAutoTitle", () => {
 });
 
 describe("buildSystemPrompt style", () => {
-  it("unset uses standard, placed after the honesty block and before persona and skills", async () => {
+  it("unset uses the visual default, placed after the honesty block and before persona and skills", async () => {
     settings({});
     const { text, sections } = await build();
-    expect(sections.style).toBe(styleSection("standard"));
+    expect(sections.style).toBe(styleSection(DEFAULT_ANSWER_STYLE));
     const honesty = text.indexOf(honestyBase({ useTools: false }).split("\n")[0]);
-    const style = text.indexOf(LEAD);
+    const style = text.indexOf("For explanations and comparisons");
     expect(honesty).toBe(0);
     expect(style).toBeGreaterThan(text.indexOf("Never invent numbers"));
     expect(style).toBeLessThan(text.indexOf("PERSONA"));
@@ -77,9 +78,13 @@ describe("buildSystemPrompt style", () => {
     settings({ answerStyle: "expert" });
     expect((await build()).sections.style).toBe(styleSection("expert"));
   });
-  it("invalid value falls back to standard", async () => {
-    settings({ answerStyle: "bogus" });
+  it("keeps an explicitly saved standard style", async () => {
+    settings({ answerStyle: "standard" });
     expect((await build()).sections.style).toBe(styleSection("standard"));
+  });
+  it("invalid value falls back to the visual default", async () => {
+    settings({ answerStyle: "bogus" });
+    expect((await build()).sections.style).toBe(styleSection(DEFAULT_ANSWER_STYLE));
   });
   it("off adds no block", async () => {
     settings({ answerStyle: "off" });

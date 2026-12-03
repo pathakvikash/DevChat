@@ -5,6 +5,8 @@ import { REINGEST_NOTE, searchKb } from "@/lib/rag";
 import { parseDataArtifact } from "@/lib/generativeUi/data";
 import { stripRefreshKeys } from "@/lib/apps/refreshSig";
 import { uiGuideText } from "@/lib/generativeUi/guide";
+import { DEFAULT_ANSWER_STYLE, parseAnswerStyle } from "@/lib/answerStyle";
+import { getSettingsKey } from "@/lib/settings";
 import { evaluate } from "mathjs";
 import { safeFetch } from "@/lib/net/safeFetch";
 import { githubAuthHeaders, httpErrorText } from "@/lib/net/github";
@@ -125,7 +127,8 @@ export const TOOL_REGISTRY: Record<string, ToolDefinition> = {
     category: "Utility",
     internal: true,
     inputSchema: z.object({}),
-    execute: async () => uiGuideText(),
+    execute: async (_input, { userId }) =>
+      uiGuideText(userId ? parseAnswerStyle(await getSettingsKey(userId, "answerStyle")) : DEFAULT_ANSWER_STYLE),
     enabledByDefault: true,
     builtIn: true,
   },

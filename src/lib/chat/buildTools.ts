@@ -166,7 +166,7 @@ export async function buildTools({
   userEmail = "",
   gateUntrusted = false,
 }: BuildToolsOptions): Promise<Record<string, Tool>> {
-  const ctx: ToolExecutionContext = { conversationId };
+  const ctx: ToolExecutionContext = { conversationId, userId };
   const aiTools: Record<string, Tool> = {};
   const allowMutating = MODE_POLICY[mode].mutating;
   const allowed = new Set(allowedTools);

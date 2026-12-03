@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { buildSystemPrompt } from "@/lib/chat/buildSystemPrompt";
 import { buildTools, resolveActiveToolIds } from "@/lib/chat/buildTools";
+import { DEFAULT_ANSWER_STYLE } from "@/lib/answerStyle";
 import { GENERATIVE_UI_STUB, shouldInlineUiGuide, uiGuideText, VISUAL_GUIDE } from "@/lib/generativeUi/guide";
 import { TOOL_REGISTRY } from "@/lib/registry";
 
@@ -25,38 +26,56 @@ describe("shouldInlineUiGuide", () => {
     expect(shouldInlineUiGuide([user("what is mlflow")], "standard")).toBe(false);
     expect(uiGuideText("standard")).not.toContain("Title, icon Chips, Intro");
   });
+  it("uses the visual default", () => {
+    expect(shouldInlineUiGuide([user("what is mlflow")])).toBe(true);
+    expect(uiGuideText()).toContain("Title, icon Chips, Intro");
+    expect(DEFAULT_ANSWER_STYLE).toBe("visual");
+  });
   it("matches visual keywords in the latest user message", () => {
-    expect(shouldInlineUiGuide([user("Compare these two")])).toBe(true);
-    expect(shouldInlineUiGuide([user("show me the numbers")])).toBe(true);
-    expect(shouldInlineUiGuide([user("make two charts")])).toBe(true);
-    expect(shouldInlineUiGuide([user("compare these tables")])).toBe(true);
-    expect(shouldInlineUiGuide([user("what is a platform?")])).toBe(false);
-    expect(shouldInlineUiGuide([user("chart it"), { role: "assistant", parts: [{ type: "text", text: "ok" }] }, user("thanks")])).toBe(false);
+    expect(shouldInlineUiGuide([user("Compare these two")], "standard")).toBe(true);
+    expect(shouldInlineUiGuide([user("show me the numbers")], "standard")).toBe(true);
+    expect(shouldInlineUiGuide([user("make two charts")], "standard")).toBe(true);
+    expect(shouldInlineUiGuide([user("compare these tables")], "standard")).toBe(true);
+    expect(shouldInlineUiGuide([user("what is a platform?")], "standard")).toBe(false);
+    expect(shouldInlineUiGuide([user("chart it"), { role: "assistant", parts: [{ type: "text", text: "ok" }] }, user("thanks")], "standard")).toBe(false);
   });
   it("matches an existing spec fence or generative UI part", () => {
-    expect(shouldInlineUiGuide([{ role: "assistant", parts: [{ type: "text", text: "```spec\n{}\n```" }] }, user("thanks")])).toBe(true);
-    expect(shouldInlineUiGuide([{ role: "assistant", parts: [{ type: "data-spec" }] }, user("thanks")])).toBe(true);
+    expect(shouldInlineUiGuide([{ role: "assistant", parts: [{ type: "text", text: "```spec\n{}\n```" }] }, user("thanks")], "standard")).toBe(true);
+    expect(shouldInlineUiGuide([{ role: "assistant", parts: [{ type: "data-spec" }] }, user("thanks")], "standard")).toBe(true);
   });
-  it("is false for no messages", () => expect(shouldInlineUiGuide([])).toBe(false));
+  it("standard is false for no messages", () => expect(shouldInlineUiGuide([], "standard")).toBe(false));
 });
 
 describe("generative UI in the system prompt", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("tool models get only the stub", async () => {
+  it("tool models get compact visual guidance and load the full guide on demand", async () => {
     const r = await buildSystemPrompt(opts({ useTools: true }));
-    expect(r.sections.generativeUi).toBe(GENERATIVE_UI_STUB);
+    expect(r.sections.generativeUi).toContain(VISUAL_GUIDE);
+    expect(r.sections.generativeUi).toContain("call the loadUiGuide tool first");
     expect(r.text).toContain("loadUiGuide");
-    expect(r.text).not.toContain(uiGuideText());
+    expect(r.text).not.toContain(uiGuideText(DEFAULT_ANSWER_STYLE));
+    expect(r.text).not.toContain(GENERATIVE_UI_STUB);
   });
 
-  it("non-tool models get the full guide only on a keyword or an existing spec", async () => {
-    expect((await buildSystemPrompt(opts())).sections.generativeUi).toBeNull();
-    expect((await buildSystemPrompt(opts({ messages: [user("make a chart")] }))).sections.generativeUi).toBe(uiGuideText());
+  it("non-tool models default to visual rules; standard inlines the full guide only when needed", async () => {
+    const { getSettingsKey } = await import("@/lib/settings");
+    try {
+      vi.mocked(getSettingsKey).mockImplementation(async (_u: string, k: string) => (k === "answerStyle" ? null : null) as never);
+      const defaultPrompt = await buildSystemPrompt(opts());
+      expect(defaultPrompt.sections.generativeUi).toBe(VISUAL_GUIDE);
+      expect(defaultPrompt.sections.generativeUi).toContain("Short answers, code-only and casual chat stay plain.");
+
+      vi.mocked(getSettingsKey).mockImplementation(async (_u: string, k: string) => (k === "answerStyle" ? "standard" : null) as never);
+      expect((await buildSystemPrompt(opts())).sections.generativeUi).toBeNull();
+      expect((await buildSystemPrompt(opts({ messages: [user("make a chart")] }))).sections.generativeUi).toBe(uiGuideText("standard"));
+    } finally {
+      vi.mocked(getSettingsKey).mockReset();
+    }
   });
 
   it("reports the size saving", () => {
-    const full = uiGuideText().length;
+    const full = uiGuideText(DEFAULT_ANSWER_STYLE).length;
     console.log(`ui guide chars: full=${full} stub=${GENERATIVE_UI_STUB.length}`);
     expect(GENERATIVE_UI_STUB.length).toBeLessThan(full / 10);
   });
@@ -67,8 +86,19 @@ describe("loadUiGuide tool", () => {
     const def = TOOL_REGISTRY.loadUiGuide;
     expect(def.mutates).toBe(false);
     expect(def.internal).toBe(true);
-    expect(await def.execute!({}, {})).toBe(uiGuideText());
+    expect(await def.execute!({}, {})).toBe(uiGuideText(DEFAULT_ANSWER_STYLE));
     expect(resolveActiveToolIds([], []).has("loadUiGuide")).toBe(true);
+  });
+
+  it("uses the saved answer style when loading the guide", async () => {
+    const { getSettingsKey } = await import("@/lib/settings");
+    const def = TOOL_REGISTRY.loadUiGuide;
+    try {
+      vi.mocked(getSettingsKey).mockImplementation(async (_u: string, k: string) => (k === "answerStyle" ? "standard" : null) as never);
+      expect(await def.execute!({}, { userId: "u" })).toBe(uiGuideText("standard"));
+    } finally {
+      vi.mocked(getSettingsKey).mockReset();
+    }
   });
 
   it("is offered in every mode", async () => {

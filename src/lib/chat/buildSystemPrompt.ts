@@ -314,7 +314,7 @@ export async function buildSystemPrompt(
 
   const kb = await retrieveKbContext({ kbId, ragContext, messages });
 
-  // Tool models load the guide on demand (loadUiGuide); the rest get it inline only when it is likely needed.
+  // Tool models load the full guide on demand; non-tool models get visual rules or the full guide when needed.
   const generativeUi = useTools
     ? answerStyle === "visual"
       ? `${VISUAL_GUIDE}\nFor a Table, Chart or form, call the loadUiGuide tool first and follow it.`
