@@ -12,7 +12,7 @@ const heading = (page: Page, text: string) => expect(page.getByText(text, { exac
 test("setup walks five screens with the keyboard and takes effect", async ({ page, request }) => {
   let chat = "";
   try {
-    await request.delete(KEYS, { data: { onboardedAt: true } });
+    await request.delete(KEYS, { data: { onboardedAt: true, answerStyle: true } });
     await page.goto("/start");
 
     // 1. name: prefilled with the first name from the account; Enter continues
@@ -30,10 +30,13 @@ test("setup walks five screens with the keyboard and takes effect", async ({ pag
     await expect(page.getByLabel("Coding")).toBeChecked();
     await page.keyboard.press("Enter");
 
-    // 3. answer style: Standard is preselected, the arrow key switches and the sample follows
+    // 3. answer style: Visual is preselected; arrows move through the other styles
     await heading(page, "How should answers sound?");
-    await expect(page.getByLabel("Standard")).toBeChecked();
-    await expect(page.getByText(/scatter short wavelengths/)).toBeVisible();
+    await expect(page.getByLabel("Visual")).toBeChecked();
+    await expect(page.getByText("Answers as cards with icons, steps and a takeaway")).toBeVisible();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByLabel("Plain")).toBeChecked();
+    await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowRight");
     await expect(page.getByLabel("Expert")).toBeChecked();
     await expect(page.getByText(/Rayleigh scattering/)).toBeVisible();

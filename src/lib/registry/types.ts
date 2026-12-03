@@ -8,6 +8,8 @@ import type { z } from "zod";
 export interface ToolExecutionContext {
   /** Active conversation id, if any. Tools that scope to a conversation read this. */
   conversationId?: string;
+  /** Signed-in user id for request-scoped settings. */
+  userId?: string;
 }
 
 /**
