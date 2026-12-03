@@ -197,8 +197,15 @@ async function callAndAnswer(button: "Allow" | "Deny", method: string, params: o
   return result;
 }
 
+/** Makes the panel's own tab the active one, so the test page counts as another tab (reads of it need Allow). */
+async function activatePanelTab() {
+  const id = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, PANEL);
+  await sw.evaluate((tabId) => chrome.tabs.update(tabId, { active: true }), id);
+}
+
 test("listTabs and readPage answer from the real tabs once the user allows", async () => {
   await expect(camera()).toBeVisible({ timeout: 60_000 });
+  await activatePanelTab();
   // The panel is opened as a tab here, so its own tab is the "active tab of its window"; the test page is addressed by id.
   const tabs = await callAndAnswer("Allow", "listTabs", {}, /titles and links of the open tabs/);
   expect(tabs.ok).toBe(true);
@@ -230,6 +237,7 @@ test("a click on Allow inside the inert window does not approve", async () => {
 
 test("Deny answers 'declined' and reads nothing", async () => {
   await expect(camera()).toBeVisible({ timeout: 60_000 });
+  await activatePanelTab();
   const tabId = await sw.evaluate(async (url) => (await chrome.tabs.query({ url }))[0].id, TEST_URL);
   const read = await callAndAnswer("Deny", "readPage", { tabId });
   expect(read.ok).toBe(false);
