@@ -1,5 +1,6 @@
 import { applySpecStreamPatch, parseSpecStreamLine } from "@json-render/core";
 import { catalog } from "./catalog";
+import { isKnowledgeIconName } from "./icons";
 
 const MAX_VALUE = 2000;
 const MAX_TOTAL = 8000;
@@ -14,9 +15,12 @@ type PropSchema = { safeParse: (value: unknown) => { success: boolean; error?: {
 /** Why a model-authored spec cannot render (component, field, reason; short), or null when it can. */
 export function specError(spec: unknown): string | null {
   if (!spec || typeof spec !== "object") return "no spec was built: no valid patch lines";
-  const s = spec as Spec;
-  if (!s.elements || typeof s.elements !== "object" || Array.isArray(s.elements)) return 'no "/elements" object: add one {"op":"add","path":"/elements/<key>",...} line per element';
-  for (const [key, el] of Object.entries(s.elements)) {
+  const raw = spec as Spec;
+  if (!raw.elements || typeof raw.elements !== "object" || Array.isArray(raw.elements)) return 'no "/elements" object: add one {"op":"add","path":"/elements/<key>",...} line per element';
+  const s = sanitizeSpec(raw);
+  const elements = s.elements;
+  if (!elements) return 'no "/elements" object: add one {"op":"add","path":"/elements/<key>",...} line per element';
+  for (const [key, el] of Object.entries(elements)) {
     if (!el || typeof el !== "object" || typeof el.type !== "string") return `element "${key}" has no "type" string`;
     const component = (catalog.data.components as Record<string, { props: PropSchema }>)[el.type];
     if (!component) return `element "${key}": unknown component "${el.type}"`;
@@ -24,7 +28,7 @@ export function specError(spec: unknown): string | null {
     if (issue) return `${el.type} "${key}": props.${issue.path.join(".") || "(object)"}: ${issue.message}`.slice(0, 200);
   }
   if (typeof s.root !== "string") return 'no root: the first line must be {"op":"add","path":"/root","value":"<key>"}';
-  if (!(s.root in s.elements)) return `root "${s.root}" is not an element`;
+  if (!(s.root in elements)) return `root "${s.root}" is not an element`;
   return null;
 }
 
@@ -84,7 +88,10 @@ const STR: Record<string, Record<string, number>> = {
   Takeaway: { text: 240, label: 32 },
   Expandable: { title: 80, summary: 160 },
   Verdict: { headline: 100, reason: 600 },
-  BentoCell: { title: 60 },
+  BentoCell: { title: 60, lead: 200 },
+  Intro: { text: 600 },
+  Title: { text: 100 },
+  Image: { src: 2048, alt: 300, caption: 200 },
 };
 const LIST: Record<string, { key: string; max: number; label: number }> = {
   Chips: { key: "items", max: 8, label: 32 },
@@ -95,13 +102,24 @@ const clip = (v: unknown, n: number) => (typeof v === "string" && v.length > n ?
 
 function clipProps(type: string | undefined, props: Record<string, unknown>): Record<string, unknown> {
   const out = { ...props };
+  if ("icon" in out && !isKnowledgeIconName(out.icon) && out.icon != null) delete out.icon;
   for (const [k, n] of Object.entries(STR[type ?? ""] ?? {})) if (k in out) out[k] = clip(out[k], n);
   const list = LIST[type ?? ""];
   const items = list && out[list.key];
   if (list && Array.isArray(items)) {
     out[list.key] = items.slice(0, list.max).map((it: unknown) => {
       const o = it as { label?: unknown } | null;
-      return o && typeof o === "object" ? { ...o, label: clip(o.label, list.label) } : it;
+      if (!o || typeof o !== "object") return it;
+      const clean = { ...o, label: clip(o.label, list.label) } as Record<string, unknown>;
+      if ("icon" in clean && !isKnowledgeIconName(clean.icon) && clean.icon != null) delete clean.icon;
+      return clean;
+    });
+  }
+  if (type === "Steps" && Array.isArray(out.items)) {
+    out.items = out.items.slice(0, 8).map((item: unknown) => {
+      if (!item || typeof item !== "object") return item;
+      const step = item as Record<string, unknown>;
+      return { ...step, title: clip(step.title, 100), detail: clip(step.detail, 300) };
     });
   }
   return out;

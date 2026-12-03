@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { catalog } from "@/lib/generativeUi/catalog";
 import { boundFieldPaths, boundValues, composeUiSubmit, readableSpecFallback, sanitizeSpec, specError, specErrorInText, validateGenerativeUiSpec } from "@/lib/generativeUi/composeSubmit";
+import { isSafeKnowledgeImageSrc } from "@/lib/generativeUi/imageSource";
 
 // `catalog.data` is the definition object handed to defineCatalog, so the raw
 // zod4 prop schemas are reachable without exporting them separately.
@@ -9,14 +10,18 @@ const table = catalog.data.components.Table.props;
 
 describe("generative UI catalog: knowledge components", () => {
   it.each([
-    ["Takeaway", { text: "Core idea", label: null }],
-    ["Chips", { items: [{ label: "Fast", tone: "green" }] }],
-    ["Expandable", { title: "Details", summary: "More", tone: null, defaultOpen: false }],
+    ["Takeaway", { text: "Core idea", label: null, icon: "sparkles" }],
+    ["Chips", { items: [{ label: "Fast", tone: "green", icon: "rocket" }] }],
+    ["Expandable", { title: "Details", summary: "More", tone: null, defaultOpen: false, icon: "info" }],
     ["Verdict", { answer: "yes", headline: "Use it", reason: "It fits." }],
     ["Tabs", { tabs: [{ id: "a", label: "One" }, { id: "b", label: "Two" }] }],
     ["Bento", { columns: 2 }],
-    ["BentoCell", { title: "Cell", tone: "blue", span: 1 }],
-    ["Flow", { steps: [{ label: "Train", tone: "blue" }, { label: "Deploy", tone: "green" }] }],
+    ["BentoCell", { title: "Cell", tone: "blue", span: 1, icon: "chart", lead: "A bold point." }],
+    ["Flow", { steps: [{ label: "Train", tone: "blue", icon: "cpu" }, { label: "Deploy", tone: "green", icon: "rocket" }] }],
+    ["Intro", { text: "A short opening." }],
+    ["Title", { text: "A heading", icon: "book" }],
+    ["Steps", { items: [{ title: "First", detail: "Do this." }, { title: "Next" }] }],
+    ["Image", { src: "/images/example.png", alt: "An example", caption: "Sample image" }],
   ])("%s accepts a valid spec", (name, props) => {
     const schema = (catalog.data.components as Record<string, { props: { safeParse: (v: unknown) => { success: boolean } } }>)[String(name)].props;
     expect(schema.safeParse(props).success).toBe(true);
@@ -28,6 +33,50 @@ describe("generative UI catalog: knowledge components", () => {
     expect(catalog.data.components.Flow.props.safeParse({
       steps: [{ label: "Only" }],
     }).success).toBe(false);
+  });
+
+  it("enforces new image and list bounds", () => {
+    expect(catalog.data.components.Image.props.safeParse({ src: "/".repeat(2049), alt: "Alt" }).success).toBe(false);
+    expect(catalog.data.components.Steps.props.safeParse({ items: Array.from({ length: 9 }, (_, i) => ({ title: `Step ${i}` })) }).success).toBe(false);
+    expect(catalog.data.components.Chips.props.safeParse({ items: Array.from({ length: 9 }, (_, i) => ({ label: `${i}` })) }).success).toBe(false);
+  });
+});
+
+describe("generative UI icons and image sources", () => {
+  it("tolerates and removes unknown icon names without weakening the schema enum", () => {
+    const raw = {
+      root: "main",
+      elements: {
+        main: { type: "Stack", children: ["chips", "cell"] },
+        chips: { type: "Chips", props: { items: [{ label: "Fact", icon: "made-up" }] } },
+        cell: { type: "BentoCell", props: { title: "Fact", icon: "unknown" } },
+      },
+    };
+    expect(catalog.data.components.Title.props.safeParse({ text: "Title", icon: "made-up" }).success).toBe(false);
+    expect(specError(raw)).toBeNull();
+    expect(validateGenerativeUiSpec(raw)).toBe(true);
+    const clean = sanitizeSpec(raw);
+    expect(clean.elements!.chips.props!.items[0].icon).toBeUndefined();
+    expect(clean.elements!.cell.props!.icon).toBeUndefined();
+    const text = [
+      '{"op":"add","path":"/root","value":"main"}',
+      JSON.stringify({ op: "add", path: "/elements/main", value: { type: "Title", props: { text: "Hi", icon: "made-up" }, children: [] } }),
+    ].join("\n");
+    expect(specErrorInText(`\`\`\`spec\n${text}\n\`\`\``)).toBeNull();
+  });
+
+  it.each([
+    ["/api/conversations/c1/artifacts/a1/image", true],
+    ["/images/diagram.png", true],
+    ["https://lh3.googleusercontent.com/photo", true],
+    ["//evil.example/image.png", false],
+    ["https://lh3.googleusercontent.com.evil.example/photo", false],
+    ["http://lh3.googleusercontent.com/photo", false],
+    ["https://lh3.googleusercontent.com:444/photo", false],
+    ["data:image/png;base64,abc", false],
+    ["https://user@lh3.googleusercontent.com/photo", false],
+  ])("Image src %s is %s", (src, allowed) => {
+    expect(isSafeKnowledgeImageSrc(src)).toBe(allowed);
   });
 });
 

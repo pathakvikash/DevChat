@@ -56,9 +56,9 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         h2: "Choose Visual in Answer style",
         p: "Visual answer style adds structured knowledge blocks to the model's answer format.",
         bullets: [
-          "A Takeaway leads with the main idea.",
+          "A title, icon-led fact chips and a short intro lead into a bento grid.",
           "Expandable rows keep supporting detail out of the way until you open it.",
-          "Verdicts, Chips, Tabs, Bento grids and Flow diagrams make decisions and sequences easier to scan.",
+          "Steps make how-tos scannable; Flow shows a sequence and a bright takeaway closes the answer.",
         ],
       },
       {

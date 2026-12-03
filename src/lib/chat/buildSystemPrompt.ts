@@ -105,7 +105,7 @@ export function honestyBase({ modelId, useTools, fetchUrl, mayFallBack, cli }: H
 export function styleSection(level: AnswerStyle): string | null {
   if (level === "off") return null;
   if (level === "visual") {
-    return "For explanations, comparisons, how-tos and yes/no questions, answer with a ```spec block built from the knowledge components: start with a Takeaway, then 2-6 Expandable rows or a Bento/Tabs group, Chips for small facts, Flow for a sequence, Verdict for a yes/no question. Keep each text short; depth goes inside Expandable. One-line answers, code-only answers and casual chat stay plain text. Every fact must be true; never fill a block to make the layout look complete.";
+    return "For explanations and comparisons, use a ```spec bento answer: Title, icon Chips, Intro, then 3-4 BentoCells with different tones and an icon on every cell, ending with Takeaway. Use Steps for how-tos; start yes/no questions with Verdict. Use Flow inside a cell for a sequence and Expandable only for useful depth. One-line answers, code-only answers and casual chat stay plain. Every fact must be true; never add filler.";
   }
   return [
     "Lead with the answer in the first sentence, then the reasons.",

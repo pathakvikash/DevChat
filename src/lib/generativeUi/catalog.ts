@@ -4,6 +4,13 @@ import { schema } from "@json-render/react/schema";
 // pinned to v3 (used throughout src/lib/registry/*). Use the aliased v4
 // copy here only, so the two majors never mix in the same schema instance.
 import { z } from "zod4";
+import { KNOWLEDGE_ICON_NAMES } from "./icons";
+
+const tone = z.union([
+  z.literal("blue"), z.literal("purple"), z.literal("green"),
+  z.literal("amber"), z.literal("red"), z.literal("neutral"),
+]).nullish();
+const icon = z.enum(KNOWLEDGE_ICON_NAMES).nullish();
 
 export const catalog = defineCatalog(schema, {
   components: {
@@ -15,32 +22,25 @@ export const catalog = defineCatalog(schema, {
       props: z.object({
         text: z.string(),
         label: z.string().nullish(),
+        icon,
       }),
-      description: "A coloured banner that states the core idea (one sentence, under 160 characters). Start an explanation with it.",
+      description: "A bright closing banner for the one-sentence core takeaway.",
     },
     Chips: {
       props: z.object({
-        items: z.array(z.object({
-          label: z.string(),
-          tone: z.union([
-            z.literal("blue"), z.literal("purple"), z.literal("green"),
-            z.literal("amber"), z.literal("red"), z.literal("neutral"),
-          ]).nullish(),
-        })),
+        items: z.array(z.object({ label: z.string(), tone, icon })).max(8),
       }),
-      description: "Small fact pills for compact values or labels (up to 8, labels under 24 characters).",
+      description: "Icon-led language, fact or value pills near the title.",
     },
     Expandable: {
       props: z.object({
         title: z.string(),
         summary: z.string().nullish(),
-        tone: z.union([
-          z.literal("blue"), z.literal("purple"), z.literal("green"),
-          z.literal("amber"), z.literal("red"), z.literal("neutral"),
-        ]).nullish(),
+        tone,
         defaultOpen: z.boolean().nullish(),
+        icon,
       }),
-      description: "A native expandable row for secondary detail; put the detail in child elements (Text, List). Use 2-6 rows instead of a long explanation. Title under 60 characters, summary under 120.",
+      description: "A tone-accented expandable detail row; put its content in children.",
     },
     Verdict: {
       props: z.object({
@@ -74,25 +74,40 @@ export const catalog = defineCatalog(schema, {
     BentoCell: {
       props: z.object({
         title: z.string(),
-        tone: z.union([
-          z.literal("blue"), z.literal("purple"), z.literal("green"),
-          z.literal("amber"), z.literal("red"), z.literal("neutral"),
-        ]).nullish(),
+        tone,
         span: z.union([z.literal(1), z.literal(2)]).nullish(),
+        icon,
+        lead: z.string().nullish(),
       }),
-      description: "A coloured cell inside a Bento grid.",
+      description: "A tinted bento cell with an icon, title, optional bold lead and supporting children.",
     },
     Flow: {
       props: z.object({
         steps: z.array(z.object({
           label: z.string(),
-          tone: z.union([
-            z.literal("blue"), z.literal("purple"), z.literal("green"),
-            z.literal("amber"), z.literal("red"), z.literal("neutral"),
-          ]).nullish(),
-        })).min(2),
+          tone,
+          icon,
+        })).min(2).max(6),
       }),
-      description: "A sequence of 2-6 labelled steps joined by arrows (labels under 20 characters).",
+      description: "A compact sequence of 2-6 labelled stages joined by arrows.",
+    },
+    Intro: {
+      props: z.object({ text: z.string() }),
+      description: "A short opening paragraph with an accent bar.",
+    },
+    Title: {
+      props: z.object({ text: z.string(), icon }),
+      description: "The heading at the top of a designed knowledge answer.",
+    },
+    Steps: {
+      props: z.object({
+        items: z.array(z.object({ title: z.string(), detail: z.string().nullish() })).min(1).max(8),
+      }),
+      description: "Numbered, connected instructions for a how-to answer.",
+    },
+    Image: {
+      props: z.object({ src: z.string().max(2048), alt: z.string().max(300), caption: z.string().max(200).nullish() }),
+      description: "An image supplied by the user or a tool, with useful alt text and an optional caption.",
     },
     Card: {
       props: z.object({

@@ -15,6 +15,8 @@ import CandleChart from "@/app/components/generativeUi/CandleChart";
 import DataTable from "@/app/components/generativeUi/DataTable";
 import JobCard from "@/app/components/generativeUi/JobCard";
 import Model3D from "@/app/components/generativeUi/Model3D";
+import { KnowledgeIcon } from "./icons";
+import { isSafeKnowledgeImageSrc } from "./imageSource";
 
 /** Loads a `type: "data"` artifact body so Chart/Table can reference a large result by
  *  id instead of inlining it. Kept out of Chart.tsx, which stays presentational. */
@@ -122,9 +124,9 @@ function SubmitButton({ label, secondary, emit, bound }: { label: string; second
 }
 
 const HEADING_CLASSES: Record<1 | 2 | 3, string> = {
-  1: "text-xl font-semibold text-zinc-100",
-  2: "text-lg font-semibold text-zinc-100",
-  3: "text-base font-medium text-zinc-200",
+  1: "text-xl font-semibold text-zinc-900 dark:text-zinc-100",
+  2: "text-lg font-semibold text-zinc-900 dark:text-zinc-100",
+  3: "text-base font-medium text-zinc-800 dark:text-zinc-200",
 };
 
 type Variant = "default" | "success" | "warning" | "error";
@@ -157,24 +159,48 @@ const TONE_CLASSES: Record<KnowledgeTone, string> = {
   neutral: "border-[var(--glass-border)] bg-[var(--glass-bg)] text-zinc-900 dark:text-zinc-100",
 };
 
+const TONE_ACCENT_CLASSES: Record<KnowledgeTone, string> = {
+  blue: "border-l-blue-600 dark:border-l-blue-400",
+  purple: "border-l-violet-600 dark:border-l-violet-400",
+  green: "border-l-emerald-600 dark:border-l-emerald-400",
+  amber: "border-l-amber-600 dark:border-l-amber-400",
+  red: "border-l-red-600 dark:border-l-red-400",
+  neutral: "border-l-zinc-500 dark:border-l-zinc-400",
+};
+
 const TabContext = createContext<{ active: string | null }>({ active: null });
 
 export const { registry } = defineRegistry(catalog, {
   components: {
     Takeaway: ({ props }) => (
-      <div className="my-2 rounded-[var(--glass-radius-md)] border border-blue-200 bg-blue-50 px-4 py-3 text-blue-950 dark:border-blue-800/60 dark:bg-blue-950/40 dark:text-blue-100">
-        {props.label && <p className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-70">{props.label}</p>}
+      <div className="my-3 rounded-[var(--glass-radius-md)] border border-cyan-300/70 bg-gradient-to-r from-teal-300 via-cyan-300 to-blue-300 px-4 py-3 text-slate-950 shadow-sm">
+        <p className="mb-1 inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide">
+          <KnowledgeIcon name={props.icon} size={14} />
+          {props.label ?? "Core takeaway"}
+        </p>
         <p className="text-sm font-semibold leading-5">{props.text}</p>
       </div>
     ),
     Stack: ({ children }) => <div className="space-y-2">{children}</div>,
+    Title: ({ props }) => (
+      <h2 className="my-2 inline-flex items-center gap-2 text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+        <KnowledgeIcon name={props.icon} size={22} />
+        {props.text}
+      </h2>
+    ),
+    Intro: ({ props }) => (
+      <p className="my-2 border-l-4 border-cyan-600 pl-3 text-sm leading-6 text-zinc-700 dark:border-cyan-400 dark:text-zinc-300">
+        {props.text}
+      </p>
+    ),
     Chips: ({ props }) => (
       <div className="my-2 flex flex-wrap gap-2">
         {props.items.map((item, i) => (
           <span
             key={`${item.label}-${i}`}
-            className={`rounded-full border px-2.5 py-1 text-xs font-medium ${TONE_CLASSES[(item.tone ?? "neutral") as KnowledgeTone]}`}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium ${TONE_CLASSES[(item.tone ?? "neutral") as KnowledgeTone]}`}
           >
+            <KnowledgeIcon name={item.icon} size={13} />
             {item.label}
           </span>
         ))}
@@ -183,11 +209,14 @@ export const { registry } = defineRegistry(catalog, {
     Expandable: ({ props, children }) => (
       <details
         open={props.defaultOpen ?? undefined}
-        className={`my-2 rounded-[var(--glass-radius-md)] border px-3 py-2 ${TONE_CLASSES[(props.tone ?? "neutral") as KnowledgeTone]}`}
+        className={`my-2 rounded-[var(--glass-radius-md)] border border-l-4 px-3 py-2 ${TONE_CLASSES[(props.tone ?? "neutral") as KnowledgeTone]} ${TONE_ACCENT_CLASSES[(props.tone ?? "neutral") as KnowledgeTone]}`}
       >
         <summary className="cursor-pointer list-none">
-          <span className="font-semibold text-sm">{props.title}</span>
-          {props.summary && <span className="ml-2 text-xs opacity-75">{props.summary}</span>}
+          <span className="inline-flex items-center gap-1.5 font-semibold text-sm">
+            <KnowledgeIcon name={props.icon} size={15} />
+            {props.title}
+          </span>
+          {props.summary && <span className="ml-2 text-xs text-zinc-700 dark:text-zinc-300">{props.summary}</span>}
         </summary>
         <div className="mt-2 border-t border-current/10 pt-2">{children}</div>
       </details>
@@ -252,26 +281,44 @@ export const { registry } = defineRegistry(catalog, {
     },
     Bento: ({ props, children }) => (
       <div
-        className={`my-2 grid grid-cols-1 gap-2 ${props.columns === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
+        className={`my-3 grid grid-cols-1 gap-3 ${props.columns === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}
       >
         {children}
       </div>
     ),
     BentoCell: ({ props, children }) => (
       <div
-        className={`rounded-[var(--glass-radius-md)] border p-3 ${TONE_CLASSES[(props.tone ?? "neutral") as KnowledgeTone]} ${
+        className={`rounded-[var(--glass-radius-md)] border p-4 ${TONE_CLASSES[(props.tone ?? "neutral") as KnowledgeTone]} ${
           props.span === 2 ? "sm:col-span-2" : ""
         }`}
       >
-        <p className="text-sm font-semibold">{props.title}</p>
-        {children && <div className="mt-2 text-sm">{children}</div>}
+        <KnowledgeIcon name={props.icon} size={19} className="mb-2" />
+        <p className="text-sm font-bold">{props.title}</p>
+        {props.lead && <p className="mt-1 text-sm font-bold leading-5">{props.lead}</p>}
+        {children && <div className="mt-2 space-y-2 text-sm">{children}</div>}
       </div>
+    ),
+    Steps: ({ props }) => (
+      <ol className="relative my-3 space-y-3 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-px before:bg-[var(--glass-border)]">
+        {props.items.map((item, i) => (
+          <li key={`${item.title}-${i}`} className="relative flex gap-3">
+            <span className="z-10 flex size-8 shrink-0 items-center justify-center rounded-full border border-blue-300 bg-blue-100 text-sm font-bold text-blue-950 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-100">
+              {i + 1}
+            </span>
+            <div className="pt-1">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{item.title}</p>
+              {item.detail && <p className="mt-1 text-sm leading-5 text-zinc-700 dark:text-zinc-300">{item.detail}</p>}
+            </div>
+          </li>
+        ))}
+      </ol>
     ),
     Flow: ({ props }) => (
       <div className="my-2 flex flex-wrap items-center gap-2">
         {props.steps.map((step, i) => (
           <div key={`${step.label}-${i}`} className="flex items-center gap-2">
-            <span className={`rounded-[var(--glass-radius-md)] border px-3 py-2 text-xs font-semibold ${TONE_CLASSES[(step.tone ?? "neutral") as KnowledgeTone]}`}>
+            <span className={`inline-flex items-center gap-1.5 rounded-[var(--glass-radius-md)] border px-3 py-2 text-xs font-semibold ${TONE_CLASSES[(step.tone ?? "neutral") as KnowledgeTone]}`}>
+              <KnowledgeIcon name={step.icon} size={13} />
               {step.label}
             </span>
             {i < props.steps.length - 1 && <span aria-hidden className="text-zinc-400">{"→"}</span>}
@@ -279,6 +326,19 @@ export const { registry } = defineRegistry(catalog, {
         ))}
       </div>
     ),
+    Image: ({ props }) =>
+      isSafeKnowledgeImageSrc(props.src) ? (
+        <figure className="my-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={props.src} alt={props.alt} className="max-h-96 w-full rounded-[var(--glass-radius-md)] object-contain" />
+          {props.caption && <figcaption className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{props.caption}</figcaption>}
+        </figure>
+      ) : (
+        <p className="my-2 text-sm text-zinc-600 dark:text-zinc-400">
+          {props.alt}
+          {props.caption && <span className="ml-1">{props.caption}</span>}
+        </p>
+      ),
     Card: ({ props, children }) => (
       <div className="my-2 glass-card rounded-[var(--glass-radius-md)] overflow-hidden">
         <div className="px-4 py-3">
@@ -297,12 +357,12 @@ export const { registry } = defineRegistry(catalog, {
       const Tag = (`h${level}` as unknown) as "h1" | "h2" | "h3";
       return <Tag className={HEADING_CLASSES[level]}>{props.text}</Tag>;
     },
-    Text: ({ props }) => <p className="text-sm text-zinc-300">{props.content}</p>,
+    Text: ({ props }) => <p className="text-sm text-zinc-700 dark:text-zinc-300">{props.content}</p>,
     Button: ({ props, emit, on }) => (
       <SubmitButton label={props.label} secondary={props.variant === "secondary"} emit={emit} bound={on("press").bound} />
     ),
     List: ({ props }) => (
-      <ul className="list-disc list-inside text-sm text-zinc-300 space-y-1">
+      <ul className="list-disc list-inside text-sm text-zinc-700 dark:text-zinc-300 space-y-1">
         {props.items.map((item, i) => (
           <li key={i}>{item}</li>
         ))}

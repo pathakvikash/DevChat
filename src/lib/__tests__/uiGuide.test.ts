@@ -19,11 +19,11 @@ const opts = (o: Record<string, any> = {}) => ({
 describe("shouldInlineUiGuide", () => {
   it("visual style includes knowledge rules without keyword checks", () => {
     expect(shouldInlineUiGuide([user("what is mlflow")], "visual")).toBe(true);
-    expect(uiGuideText("visual")).toContain("start with Takeaway");
+    expect(uiGuideText("visual")).toContain("Title, icon Chips, Intro");
   });
   it("standard keeps keyword checks and omits visual-only rules", () => {
     expect(shouldInlineUiGuide([user("what is mlflow")], "standard")).toBe(false);
-    expect(uiGuideText("standard")).not.toContain("start with Takeaway");
+    expect(uiGuideText("standard")).not.toContain("Title, icon Chips, Intro");
   });
   it("matches visual keywords in the latest user message", () => {
     expect(shouldInlineUiGuide([user("Compare these two")])).toBe(true);
@@ -176,6 +176,8 @@ describe("compact visual guide", () => {
 
   it("stays small and its worked example renders", async () => {
     expect(VISUAL_GUIDE.length).toBeLessThan(3200);
+    expect(VISUAL_GUIDE).toContain("never all neutral");
+    expect(VISUAL_GUIDE).toContain("each with a related tone, icon, bold lead and detail");
     const example = VISUAL_GUIDE.slice(VISUAL_GUIDE.indexOf("```spec\n{"));
     const { specErrorInText } = await import("@/lib/generativeUi/composeSubmit");
     expect(specErrorInText(example)).toBeNull();

@@ -19,33 +19,32 @@ export const uiGuideText = (style: "plain" | "standard" | "expert" | "visual" | 
     customRules:
       style === "visual"
         ? [
-            "For explanations, comparisons, how-tos and yes/no questions, start with Takeaway, then use 2-6 Expandable rows or a Bento/Tabs group. Use Chips for small facts, Flow for sequences and Verdict for yes/no/depends decisions. Keep text short and put depth inside Expandable. Do not force visual blocks into one-line answers, code-only answers or casual chat. After a tool returns, write the complete visual answer immediately; never end on only a tool call.",
+          "For explanations use Title, icon Chips, Intro, a Bento with 3-4 differently toned icon cells, then Takeaway. Use Steps for how-tos; start yes/no answers with Verdict. Keep one-line answers, code-only answers and casual chat plain. After a tool returns, write the complete answer immediately.",
             ...GENERATIVE_UI_RULES,
           ]
         : GENERATIVE_UI_RULES,
   });
 
 /** Visual answer style: the exact format for the knowledge components, small enough to always inline. */
-export const VISUAL_GUIDE = `Writing a visual answer: write 1-2 plain sentences, then ONE spec block. The opening line is exactly \`\`\`spec, the closing line exactly \`\`\`. Inside, one compact JSON object per line (never pretty-printed, never wrapped in an array): first {"op":"add","path":"/root","value":"main"}, then one {"op":"add","path":"/elements/<key>","value":{"type":...,"props":{...},"children":[...]}} line per element.
-Every element has type, props and children (children = keys of other elements, [] for none; every key must be added as its own element). Optional props can be left out. Use only these components:
-- Stack {} - plain root container for the blocks below.
-- Takeaway {text, label?} - the core idea, one sentence under 160 characters.
-- Chips {items:[{label, tone?}]} - up to 8 short facts.
-- Expandable {title, summary?, tone?, defaultOpen?} - a row that opens; its detail goes in children (Text {content}, List {items:[string]}). Use 2-6.
-- Verdict {answer:"yes"|"no"|"depends", headline, reason} - for yes/no questions.
-- Flow {steps:[{label, tone?}]} - 2-6 steps in order.
-- Bento {columns?:2|3} with BentoCell {title, tone?, span?:1|2} children (Text inside) - side-by-side facts.
-- Tabs {tabs:[{id,label}]} with one TabPanel {tabId} child per tab (content inside) - alternatives.
-tone is one of blue, purple, green, amber, red, neutral. Keep text short; depth goes inside Expandable. Every fact must be true.
-Example:
+export const VISUAL_GUIDE = `Spec: exactly one \`\`\`spec ... \`\`\` block, one JSON patch per line. Add root "main", then /elements/<key> with type, props, children; add each child key separately, or use [].
+Props: Stack{}; Title{text,icon?}; Chips{items:[{label,tone?,icon?}]} (max 8); Intro{text}; Bento{columns?:2|3}; BentoCell{title,tone?,span?:1|2,icon?,lead?}; Takeaway{text,label?,icon?} (default label "Core takeaway"); Steps{items:[{title,detail?}]}; Verdict{answer:"yes"|"no"|"depends",headline,reason}; Expandable{title,summary?,tone?,defaultOpen?,icon?}; Flow{steps:[{label,tone?,icon?}]} (2-6); Image{src,alt,caption?}; Text{content}.
+Icons: chart,database,box,api,rocket,layers,code,terminal,shield,clock,check,x,info,warning,book,cloud,cpu,git,users,key,search,settings,sparkles,flow. Tones: blue,purple,green,amber,red,neutral.
+Defaults: explanations use Title, icon Chips, Intro, Bento, Takeaway; use 3-4 cells, each with a related tone, icon, bold lead and detail; never all neutral. How-tos use Steps; yes/no starts with Verdict. Image only if supplied by user/tool. Never invent facts or image URLs. Short answers, code-only and casual chat stay plain.
+Worked example:
 \`\`\`spec
 {"op":"add","path":"/root","value":"main"}
-{"op":"add","path":"/elements/main","value":{"type":"Stack","props":{},"children":["tk","chips","e1","flow"]}}
-{"op":"add","path":"/elements/tk","value":{"type":"Takeaway","props":{"text":"MLflow tracks, packages and deploys ML experiments."},"children":[]}}
-{"op":"add","path":"/elements/chips","value":{"type":"Chips","props":{"items":[{"label":"Open source","tone":"green"},{"label":"Python"}]},"children":[]}}
-{"op":"add","path":"/elements/e1","value":{"type":"Expandable","props":{"title":"Tracking","summary":"Log runs"},"children":["e1t"]}}
-{"op":"add","path":"/elements/e1t","value":{"type":"Text","props":{"content":"Records parameters, metrics and files for each run."},"children":[]}}
-{"op":"add","path":"/elements/flow","value":{"type":"Flow","props":{"steps":[{"label":"Train"},{"label":"Log"},{"label":"Deploy"}]},"children":[]}}
+{"op":"add","path":"/elements/main","value":{"type":"Stack","props":{},"children":["title","chips","intro","grid","take"]}}
+{"op":"add","path":"/elements/title","value":{"type":"Title","props":{"text":"MLflow","icon":"sparkles"},"children":[]}}
+{"op":"add","path":"/elements/chips","value":{"type":"Chips","props":{"items":[{"label":"Open","tone":"green","icon":"code"},{"label":"Lifecycle","tone":"blue","icon":"layers"}]},"children":[]}}
+{"op":"add","path":"/elements/intro","value":{"type":"Intro","props":{"text":"Tracks experiments and manages models from training to deployment."},"children":[]}}
+{"op":"add","path":"/elements/grid","value":{"type":"Bento","props":{"columns":2},"children":["track","flow","deploy"]}}
+{"op":"add","path":"/elements/track","value":{"type":"BentoCell","props":{"title":"Track","tone":"blue","icon":"chart","lead":"Make runs reproducible."},"children":["trackText"]}}
+{"op":"add","path":"/elements/trackText","value":{"type":"Text","props":{"content":"Log parameters, metrics and artifacts."},"children":[]}}
+{"op":"add","path":"/elements/flow","value":{"type":"BentoCell","props":{"title":"Promote","tone":"purple","icon":"flow","lead":"Move models through stages."},"children":["stages"]}}
+{"op":"add","path":"/elements/stages","value":{"type":"Flow","props":{"steps":[{"label":"Train"},{"label":"Log"},{"label":"Stage"},{"label":"Prod"}]},"children":[]}}
+{"op":"add","path":"/elements/deploy","value":{"type":"BentoCell","props":{"title":"Deploy","tone":"green","icon":"rocket","lead":"Serve the model."},"children":["deployText"]}}
+{"op":"add","path":"/elements/deployText","value":{"type":"Text","props":{"content":"Pick a registered model and make it available to an application."},"children":[]}}
+{"op":"add","path":"/elements/take","value":{"type":"Takeaway","props":{"text":"MLflow links experiment tracking to model deployment."},"children":[]}}
 \`\`\``;
 
 /** What every tool-capable chat carries instead of the guide. */
