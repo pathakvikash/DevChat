@@ -72,9 +72,9 @@ export function cleanDefaultMode(v: unknown): DefaultMode | null {
 /** The saved `defaultMode`; anything unset or unknown is Answer only (chat). */
 export const parseDefaultMode = (v: string | null | undefined): DefaultMode => cleanDefaultMode(v) ?? "chat";
 
-/** The setup shows only to someone who never finished it and has no chats yet. */
-export function needsFirstRun({ onboardedAt, conversationCount }: { onboardedAt?: string | null; conversationCount: number }): boolean {
-  return !onboardedAt && conversationCount === 0;
+/** The setup shows to anyone who has not explicitly completed or skipped it. */
+export function needsFirstRun({ onboardedAt }: { onboardedAt?: string | null }): boolean {
+  return !onboardedAt;
 }
 
 /** Up to six starter prompts for the chosen use cases (two each, in the order chosen). */

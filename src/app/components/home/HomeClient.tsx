@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { motion, useScroll, useTransform } from "framer-motion";
 import {
   Sparkles,
@@ -217,6 +218,11 @@ function HomeView({ children, showClaude, signedOut, name, starters }: { childre
                   </motion.button>
                 ))}
             </motion.div>
+            {!signedOut && (
+              <Link href="/settings#browser" className="focus-ring mt-4 rounded px-2 py-1 text-xs text-[var(--foreground)]/50 underline underline-offset-4 transition hover:text-[var(--foreground)]">
+                Get the browser extension
+              </Link>
+            )}
           </motion.div>
           <ScrollHint />
         </section>

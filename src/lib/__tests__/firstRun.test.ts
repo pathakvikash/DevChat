@@ -29,11 +29,13 @@ describe("validators", () => {
 });
 
 describe("needsFirstRun", () => {
-  it("is true only with no onboardedAt and no chats", () => {
-    expect(needsFirstRun({ onboardedAt: null, conversationCount: 0 })).toBe(true);
-    expect(needsFirstRun({ conversationCount: 0 })).toBe(true);
-    expect(needsFirstRun({ onboardedAt: "2026-12-02T00:00:00.000Z", conversationCount: 0 })).toBe(false);
-    expect(needsFirstRun({ onboardedAt: null, conversationCount: 1 })).toBe(false);
+  it("redirects users without a completion marker, regardless of chat history", () => {
+    expect(needsFirstRun({ onboardedAt: null })).toBe(true);
+    expect(needsFirstRun({})).toBe(true);
+  });
+
+  it("does not redirect users who completed or skipped setup", () => {
+    expect(needsFirstRun({ onboardedAt: "2026-12-02T00:00:00.000Z" })).toBe(false);
   });
 });
 

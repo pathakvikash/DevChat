@@ -250,10 +250,10 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         h2: "How to install it",
-        p: "The extension is not in the Chrome Web Store. You load it yourself from the Orrery source.",
+        p: "The extension is not in the Chrome Web Store. Download it from Settings > Browser extension, unzip the archive, and load its extension folder in Chrome.",
         bullets: [
           "Open chrome://extensions and turn on Developer mode.",
-          "Get the source from the public repository and choose Load unpacked, then pick its extension folder.",
+          "Drag the unzipped extension folder onto the page, or click Load unpacked and select it.",
           "Click the Orrery icon, or use the keyboard shortcut, to open the panel.",
         ],
         link: { text: "Orrery on GitHub", href: "https://github.com/pathakvikash/DevChat" },
@@ -262,7 +262,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     faq: [
       {
         q: "Is the extension in the Chrome Web Store?",
-        a: "No. Today you install it by turning on Developer mode at chrome://extensions and loading the extension folder from the Orrery source with Load unpacked.",
+        a: "No. Download it from Settings > Browser extension, unzip it, then turn on Developer mode at chrome://extensions and load the extension folder.",
       },
       {
         q: "Does it read every page I visit?",

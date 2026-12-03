@@ -104,7 +104,7 @@ test("setup works with clicks, Back keeps answers, Light re-skins at once and Se
     await expect(page.getByLabel("New chats start as")).toHaveValue("agent");
     await expect(page.getByRole("button", { name: "Writing" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Coding" })).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByRole("link", { name: "Run setup again" })).toHaveAttribute("href", "/start");
+    await expect(page.getByRole("button", { name: "Run setup again" })).toBeVisible();
 
     // Settings edits save at once.
     await page.getByRole("button", { name: "Coding" }).click();
@@ -112,6 +112,10 @@ test("setup works with clicks, Back keeps answers, Light re-skins at once and Se
     await expect(page.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
     await expect.poll(async () => (await saved(request)).useCases).toBe('["writing","data","coding"]');
     expect((await saved(request)).defaultMode).toBe("chat");
+
+    await page.getByRole("button", { name: "Run setup again" }).click();
+    await expect(page).toHaveURL(/\/start$/);
+    expect((await saved(request)).onboardedAt).toBeNull();
   } finally {
     await restore(request);
   }
