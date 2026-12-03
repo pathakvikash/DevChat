@@ -607,6 +607,7 @@ export default function ConversationPane({ conversationId, focused, initialPromp
           onQueueRemove={p.removeQueued}
           onQueueRetry={p.retryQueued}
           toolsAvailable={p.toolsAvailable}
+          isEmptyChat={p.messages.length === 0}
         />
         )}
       </main>

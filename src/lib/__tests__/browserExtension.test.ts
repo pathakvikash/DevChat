@@ -71,9 +71,14 @@ describe("fillAction / parseBrowserTab", () => {
   it("fills every {text} and keeps $ patterns literal", () => {
     expect(fillAction("A {text} B {text}", "$&x")).toBe("A $&x B $&x");
   });
-  it("caps tab strings and needs both", () => {
-    expect(parseBrowserTab({ title: "t".repeat(900), url: "u" })?.title).toHaveLength(500);
+  it("caps titles and removes URL query strings and fragments", () => {
+    expect(parseBrowserTab({ title: "t".repeat(900), url: "https://example.test/a?secret=1#part" })).toEqual({
+      title: "t".repeat(200),
+      url: "https://example.test/a",
+    });
     expect(parseBrowserTab({ title: "t" })).toBeNull();
+    expect(parseBrowserTab({ title: "t", url: "file:///private/doc" })).toBeNull();
+    expect(parseBrowserTab({ title: "t", url: "not a URL" })).toBeNull();
   });
 });
 
