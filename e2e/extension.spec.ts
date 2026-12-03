@@ -95,6 +95,19 @@ test("the panel frames Orrery, signed in", async () => {
   await expect(panel.locator("#frame")).toHaveAttribute("src", /\/c\/new\?ext=1$/);
 });
 
+test("an old connector version shows the update link, the current one does not", async () => {
+  await expect(camera()).toBeVisible({ timeout: 60_000 });
+  await expect(frame.getByTestId("extension-update")).toHaveCount(0);
+  // Report 0.1.0 in `ready`, as an out-of-date copy would.
+  await panel.addInitScript(() => {
+    const real = chrome.runtime.getManifest.bind(chrome.runtime);
+    chrome.runtime.getManifest = () => ({ ...real(), version: "0.1.0" });
+  });
+  await panel.reload();
+  await expect(frame.getByTestId("extension-update")).toContainText("Extension update available", { timeout: 60_000 });
+  await expect(frame.getByTestId("extension-update").getByRole("link")).toHaveAttribute("href", "/settings/extension");
+});
+
 test("the bridge connects and /api/chat carries browserTools", async () => {
   await expect(camera()).toBeVisible({ timeout: 60_000 });
   chatBodies.length = 0;

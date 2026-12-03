@@ -51,7 +51,7 @@ Both sides post with an explicit target origin, never `"*"`.
 Handshake:
 1. Orrery, when `window.parent !== window` and ext mode: posts `{ns,v,type:"hello"}`. It does not know the
    parent origin yet, so this one message goes to target `"*"` and carries no data; then it waits for `ready`.
-2. Panel replies `{ns,v,type:"ready"}` to the server origin. Orrery stores `event.origin` as the parent origin and uses it for every later post.
+2. Panel replies `{ns,v,type:"ready",version}` to the server origin; `version` is the connector's manifest version. Orrery keeps it (first 20 characters) and shows an update link when it is missing or below `MIN_EXTENSION_VERSION` (`src/lib/browserExtension.ts`). Orrery stores `event.origin` as the parent origin and uses it for every later post.
 3. Panel sends `{ns,v,type:"tab-info", tab:{title,url}}`; the title is capped at 200 characters and the URL is origin plus path, with no query or fragment. It sends this again when the active tab changes or finishes loading.
 4. Orrery posts `{ns,v,type:"actions", actions:[{id,title,prompt}]}` (current selection actions) so the
    connector can rebuild its context menu.

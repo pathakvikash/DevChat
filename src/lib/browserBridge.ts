@@ -23,6 +23,8 @@ export interface BrowserActionEvent {
 interface Snapshot {
   connected: boolean;
   tab: BrowserTab | null;
+  /** The connector's manifest version from `ready`; null when it did not say (a pre-0.2.0 copy). */
+  version: string | null;
 }
 
 /** Ext mode: `?ext=1` was seen (kept for the frame's life in sessionStorage) and the page is inside a frame. */
@@ -36,7 +38,7 @@ export function isExtMode(): boolean {
   }
 }
 
-let snapshot: Snapshot = { connected: false, tab: null };
+let snapshot: Snapshot = { connected: false, tab: null, version: null };
 const SERVER_SNAPSHOT: Snapshot = snapshot;
 const stateListeners = new Set<() => void>();
 const actionListeners = new Set<(e: BrowserActionEvent) => void>();
@@ -70,7 +72,7 @@ function onMessage(event: MessageEvent) {
     case "ready":
       if (parentOrigin) return;
       parentOrigin = event.origin;
-      set({ connected: true, tab: null });
+      set({ connected: true, tab: null, version: typeof d.version === "string" ? d.version.slice(0, 20) : null });
       if (lastActions) post({ type: "actions", actions: lastActions });
       postTheme();
       themeWatch ??= new MutationObserver(postTheme);

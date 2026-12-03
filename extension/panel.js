@@ -62,7 +62,7 @@ window.addEventListener("message", async (e) => {
   if (m.type === "hello") {
     gen++;
     denyAll();
-    send({ type: "ready" });
+    send({ type: "ready", version: chrome.runtime.getManifest().version });
     ready = true;
     send({ type: "tab-info", tab: tabInfo(await activeTab()) });
     deliverPending();

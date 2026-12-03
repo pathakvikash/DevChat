@@ -16,6 +16,22 @@ export function frameAncestors(env?: string): string {
   return ["'self'", ...extensionIds(env).map((id) => `chrome-extension://${id}`)].join(" ");
 }
 
+/** The oldest connector this Orrery works well with; older copies get an update nudge. Keep equal to extension/manifest.json when the protocol changes. */
+export const MIN_EXTENSION_VERSION = "0.2.0";
+
+/** True when the connector's version is missing, unparseable or below MIN_EXTENSION_VERSION. Compares dotted numeric parts. */
+export function isExtensionOutdated(version: string | null): boolean {
+  const parse = (v: string) => (/^\d+(\.\d+)*$/.test(v) ? v.split(".").map(Number) : null);
+  const have = version === null ? null : parse(version);
+  if (!have) return true;
+  const min = parse(MIN_EXTENSION_VERSION)!;
+  for (let i = 0; i < Math.max(have.length, min.length); i++) {
+    const d = (have[i] ?? 0) - (min[i] ?? 0);
+    if (d) return d < 0;
+  }
+  return false;
+}
+
 export interface BrowserAction {
   id: string;
   title: string;
