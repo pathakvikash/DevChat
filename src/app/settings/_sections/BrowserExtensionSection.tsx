@@ -3,10 +3,14 @@
 import { useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
 import { useToast } from "@/app/components/Toast";
+import { useBrowserBridge } from "@/lib/browserBridge";
+import { isExtensionOutdated } from "@/lib/browserExtension";
 
 export default function BrowserExtensionSection() {
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
+  // Only known inside the extension frame; elsewhere version is null and nothing is shown.
+  const { version } = useBrowserBridge();
   async function copyExtensionsAddress() {
     try {
       await navigator.clipboard.writeText("chrome://extensions");
@@ -24,6 +28,7 @@ export default function BrowserExtensionSection() {
       <li>Send selected text to Orrery with a right-click action.</li>
       <li>Share page screenshots as context for your chat.</li>
     </ul>
+    {version && <p data-testid="extension-version" className="mb-4 text-sm text-zinc-300">Installed: v{version} — {isExtensionOutdated(version) ? "update available" : "up to date"}</p>}
     <a href="/orrery-extension.zip" download className="focus-ring inline-flex items-center gap-2 rounded-[var(--glass-radius-md)] px-4 py-2 glass-button-primary text-white">
       <Download size={16} aria-hidden />Download extension
     </a>

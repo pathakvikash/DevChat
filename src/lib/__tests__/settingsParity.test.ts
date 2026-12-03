@@ -43,7 +43,23 @@ function readSettingsSources(directory: string): string[] {
   });
 }
 
+// Controls that used to live only in the name-menu dialog; each must keep a home under Settings.
+const MOVED_CONTROLS = [
+  ["Sign out", 'callbackUrl: "/login"'],
+  ["Instructions for Orrery", "customInstructions"],
+  ["Theme", "<ThemeToggle"],
+  ["Memory default switch", "vas:settings:memory_enabled"],
+  ["Manage Models", "OllamaModelManagerDialog"],
+] as const;
+
 describe("settings parity", () => {
+  it("keeps the controls moved out of the name menu under Settings", () => {
+    const code = readSettingsSources(settingsDirectory).join("\n");
+    for (const [name, marker] of MOVED_CONTROLS) {
+      expect(code.includes(marker), `${name} should be on a Settings page (${marker})`).toBe(true);
+    }
+  });
+
   it("keeps every setting saved by the legacy page referenced under Settings", () => {
     const settingsSources = readSettingsSources(settingsDirectory);
     const settingsCode = settingsSources.join("\n");
