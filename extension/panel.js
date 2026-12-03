@@ -1,6 +1,6 @@
 import {
   NS, DEFAULT_SERVER, isValidServer, clampMaxChars, isBridgeMessage,
-  freshPending, pageReader, scriptErrorMessage, needsApproval, clip,
+  freshPending, pageReader, scriptErrorMessage, needsApproval, clip, safeTabInfo,
 } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,7 +11,7 @@ let winId;
 let ready = false;
 
 const send = (m) => frame.contentWindow?.postMessage({ ns: NS, v: 1, ...m }, origin);
-const tabInfo = (t) => ({ id: t?.id, title: t?.title, url: t?.url });
+const tabInfo = (t) => safeTabInfo(t);
 const activeTab = async () => (await chrome.tabs.query({ active: true, windowId: winId }))[0];
 
 function showSetup(msg) {
@@ -62,8 +62,9 @@ window.addEventListener("message", async (e) => {
   if (m.type === "hello") {
     gen++;
     denyAll();
-    send({ type: "ready", tab: tabInfo(await activeTab()) });
+    send({ type: "ready" });
     ready = true;
+    send({ type: "tab-info", tab: tabInfo(await activeTab()) });
     deliverPending();
   } else if (m.type === "theme" && (m.theme === "dark" || m.theme === "light")) {
     setTheme(m.theme);
@@ -130,7 +131,7 @@ async function handle(method, p) {
     const tab = p.tabId != null ? await chrome.tabs.get(p.tabId) : await activeTab();
     if (!tab) throw new Error("No active tab.");
     if (tab.windowId !== winId) throw new Error("That tab is in another browser window.");
-    if (needsApproval(method, p, (await activeTab())?.id)) {
+    if (needsApproval(method)) {
       let host = "";
       try { host = new URL(tab.url).host; } catch {}
       if (!(await approve(`Orrery wants to read the tab “${clip(tab.title, 80)}” (${host}).`, asked + TTL))) throw new Error(DECLINED);
@@ -159,10 +160,10 @@ async function handle(method, p) {
 
 // ---- tab events ----
 chrome.tabs.onActivated.addListener(async (i) => {
-  if (ready && i.windowId === winId) send({ type: "tab", tab: tabInfo(await chrome.tabs.get(i.tabId)) });
+  if (ready && i.windowId === winId) send({ type: "tab-info", tab: tabInfo(await chrome.tabs.get(i.tabId)) });
 });
 chrome.tabs.onUpdated.addListener((_id, c, t) => {
-  if (ready && t.active && t.windowId === winId && c.status === "complete") send({ type: "tab", tab: tabInfo(t) });
+  if (ready && t.active && t.windowId === winId && c.status === "complete") send({ type: "tab-info", tab: tabInfo(t) });
 });
 
 // ---- pending actions from the context menu ----

@@ -21,6 +21,15 @@ export function isBridgeMessage(m) {
   return !!m && typeof m === "object" && m.ns === NS && m.v === 1 && typeof m.type === "string";
 }
 
+export function safeTabInfo(t) {
+  let url = "";
+  try {
+    const parsed = new URL(t?.url);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") url = `${parsed.origin}${parsed.pathname}`;
+  } catch {}
+  return { title: clip(t?.title, 199), url };
+}
+
 // Menu items for chrome.contextMenus.create. Actions: [{id,title}] (prompt is not needed here).
 export function buildMenus(actions) {
   const list = Array.isArray(actions) ? actions : [];
@@ -31,12 +40,9 @@ export function buildMenus(actions) {
   ];
 }
 
-// Privacy gate: the active tab is read freely; listing tabs or reading any other tab needs the user's click.
-export function needsApproval(method, params, activeTabId) {
-  if (method === "listTabs") return true;
-  if (method !== "readPage") return false;
-  const id = params?.tabId;
-  return id != null && id !== activeTabId;
+// Page text and tab lists are only shared after the user's click.
+export function needsApproval(method) {
+  return method === "listTabs" || method === "readPage";
 }
 
 export function freshPending(p, now) {

@@ -37,7 +37,10 @@ export default function ContextUsageCircle({
         onClick={onClick}
         onMouseEnter={() => setShowTooltip(true)}
         onMouseLeave={() => setShowTooltip(false)}
-        className="group relative flex items-center justify-center w-10 h-10 rounded-full glass-button"
+        aria-label={`Context usage ${Math.round(contextPercent)} percent`}
+        title={`Context usage: ${Math.round(contextPercent)}%`}
+        data-testid="composer-context"
+        className="chat-context-button group relative flex items-center justify-center w-10 h-10 rounded-full glass-button"
       >
         <svg width="36" height="36" className="absolute">
           <circle

@@ -565,6 +565,121 @@ html:has(#tour) {
   }
 }
 
+.chat-composer-form {
+  container-type: inline-size;
+  container-name: chat-composer;
+}
+
+.chat-compact-menu-item {
+  display: none;
+}
+
+@container chat-composer (max-width: 480px) {
+  .chat-composer-controls {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .chat-composer-left {
+    flex: 0 0 auto;
+    gap: 0.25rem;
+  }
+
+  .chat-composer-plus > button[data-testid="composer-plus"] {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .chat-composer-suggest-trigger,
+  .chat-composer-camera,
+  .chat-composer-folder,
+  .chat-composer-voice {
+    display: none;
+  }
+
+  .chat-compact-menu-item {
+    display: flex;
+  }
+
+  .chat-composer-right {
+    flex: 1 1 auto;
+    gap: 0.25rem;
+    min-width: 0;
+  }
+
+  .chat-composer-model {
+    flex: 1 1 7rem;
+    min-width: 0;
+    order: 1;
+  }
+
+  .chat-composer-model [data-model-picker] {
+    width: 100%;
+    max-width: 100%;
+    justify-content: space-between;
+    gap: 0.25rem;
+    padding: 0.25rem 0.375rem;
+  }
+
+  .chat-composer-model .chat-model-name {
+    display: block;
+    max-width: 14ch;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-composer-mode {
+    flex: 0 0 auto;
+    order: 2;
+  }
+
+  .chat-composer-mode [role="radiogroup"] {
+    padding: 1px;
+  }
+
+  .chat-composer-mode [role="radio"] {
+    height: 1.5rem;
+    padding-inline: 0.3rem;
+    font-size: 0.6875rem;
+  }
+
+  .chat-composer-mode button[aria-label="Mode options"] {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .chat-composer-right .chat-context-wrap {
+    flex: 0 0 auto;
+    order: 3;
+    margin: 0;
+  }
+
+  .chat-context-button {
+    width: 1.625rem;
+    height: 1.625rem;
+  }
+
+  .chat-context-button svg {
+    transform: scale(0.72);
+  }
+
+  .chat-composer-right > button[aria-label="Send"],
+  .chat-composer-right > button[aria-label="Stop"] {
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: 0 0 auto;
+    order: 4;
+  }
+
+  .chat-composer-right > button[aria-label="Queue"] {
+    order: 4;
+  }
+}
+
 /* Streaming markdown: blocks that appear while a reply streams fade in once (existing blocks are not remounted). */
 @keyframes md-in { from { opacity: 0; } to { opacity: 1; } }
 .md-stream > * { animation: md-in 150ms ease-out; }
