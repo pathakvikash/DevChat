@@ -3,15 +3,7 @@ import Google from "next-auth/providers/google";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/db";
 import { sanityAuthProviders } from "@/lib/sanityAuth";
-
-const BACKFILL_MODELS = [
-  "conversation",
-  "knowledgeBase",
-  "memory",
-  "mcpServer",
-  "appSetting",
-  "trace",
-] as const;
+import { backfillLegacyData } from "@/lib/legacyBackfill";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
@@ -39,18 +31,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     async createUser({ user }) {
       const userCount = await prisma.user.count();
       if (userCount !== 1) return;
+      if (!user.id) throw new Error("Cannot backfill legacy data for a user without an id");
 
-      // First account ever created on this install: claim all pre-existing
-      // unowned local data (from before login was added) for this user.
-      await prisma.$transaction(
-        BACKFILL_MODELS.map((model) =>
-          // @ts-expect-error -- dynamic model access, all listed models share a nullable userId column
-          prisma[model].updateMany({
-            where: { userId: null },
-            data: { userId: user.id },
-          }),
-        ),
-      );
+      // First account ever created on this install: claim unowned local data once.
+      await backfillLegacyData(user.id);
     },
   },
 });

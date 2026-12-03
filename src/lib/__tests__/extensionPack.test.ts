@@ -14,6 +14,7 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name))
     .flatMap((entry) => {
+      if (entry.name.startsWith(".")) return [];
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) return sourceFiles(fullPath);
       if (entry.isFile() && !(dir === extensionDir && excluded.has(entry.name))) {

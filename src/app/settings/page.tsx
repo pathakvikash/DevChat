@@ -1164,7 +1164,7 @@ function AccountDeletionSection() {
     <section className="glass-card rounded-[var(--glass-radius-xl)] border border-red-900/60 p-6">
       <h2 className="mb-2 text-xl font-bold text-red-400">Delete account</h2>
       <p className="mb-4 text-sm text-zinc-400">
-        Permanently delete your account and its data. This cannot be undone. Type your email address to confirm.
+        Permanently delete your account and its data. This cannot be undone. Other devices stay signed in until their session expires. Type your email address to confirm.
       </p>
       <label htmlFor="delete-account-email" className="mb-1 block text-sm font-medium text-zinc-300">Your email</label>
       <input

@@ -7,7 +7,6 @@ const h = vi.hoisted(() => {
   return {
     UnauthorizedError,
     requireUserId: vi.fn(),
-    findUnique: vi.fn(),
     appDeleteMany: vi.fn(),
     userDelete: vi.fn(),
     transaction: vi.fn(),
@@ -17,7 +16,6 @@ const h = vi.hoisted(() => {
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    user: { findUnique: h.findUnique },
     $transaction: h.transaction,
   },
 }));
@@ -28,9 +26,7 @@ import { DELETE } from "@/app/api/account/route";
 const previousOwnerEmails = process.env.OWNER_EMAILS;
 
 beforeEach(() => {
-  process.env.OWNER_EMAILS = "other@example.com";
   h.requireUserId.mockReset().mockResolvedValue("caller");
-  h.findUnique.mockReset().mockResolvedValue({ email: "caller@example.com" });
   h.appDeleteMany.mockReset().mockResolvedValue({ count: 0 });
   h.relatedRows = [{ userId: "caller" }, { userId: "another-user" }];
   h.userDelete.mockReset().mockImplementation(async ({ where }: { where: { id: string } }) => {
@@ -62,16 +58,16 @@ describe("DELETE /api/account", () => {
     expect(h.transaction).not.toHaveBeenCalled();
   });
 
-  it("deletes only the signed-in user and cascades that user's related rows", async () => {
+  it("deletes only the signed-in user, its apps, and its related rows", async () => {
     const response = await DELETE();
     expect(response.status).toBe(200);
+    expect(h.appDeleteMany).toHaveBeenCalledWith({ where: { createdBy: "caller" } });
     expect(h.userDelete).toHaveBeenCalledWith({ where: { id: "caller" } });
     expect(h.relatedRows).toEqual([{ userId: "another-user" }]);
-    expect(h.appDeleteMany).not.toHaveBeenCalled();
   });
 
-  it("also removes apps registered by a caller whose email is in OWNER_EMAILS", async () => {
-    process.env.OWNER_EMAILS = " CALLER@example.com ";
+  it("removes registered apps regardless of OWNER_EMAILS", async () => {
+    process.env.OWNER_EMAILS = "someone-else@example.com";
     h.appDeleteMany.mockResolvedValue({ count: 2 });
     const response = await DELETE();
     expect(response.status).toBe(200);

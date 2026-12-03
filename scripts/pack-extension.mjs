@@ -15,6 +15,7 @@ function packedFiles(dir) {
   return readdirSync(dir, { withFileTypes: true })
     .sort((a, b) => a.name.localeCompare(b.name))
     .flatMap((entry) => {
+      if (entry.name.startsWith(".")) return [];
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) return packedFiles(fullPath);
       if (entry.isFile() && !(dir === extensionDir && excluded.has(entry.name))) {
