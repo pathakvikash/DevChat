@@ -6,12 +6,14 @@ test("general settings loads personalization and selection actions", async ({ pa
   await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Personalization" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Selection actions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Answer style" })).toHaveCount(0);
+  await expect(page.getByLabel("Answer style")).toHaveCount(0);
 });
 
-test("the models page loads providers and the saved default model", async ({ page }) => {
-  await page.goto("/settings/models");
-  await expect(page.getByRole("heading", { name: "Models" })).toBeVisible();
-  for (const section of ["LLM Providers", "Find providers on this machine", "Default Model", "Auto-Compress", "Local bridge"]) {
+test("the AI settings page loads providers and the saved default model", async ({ page }) => {
+  await page.goto("/settings/ai");
+  await expect(page.getByRole("heading", { name: "AI settings" })).toBeVisible();
+  for (const section of ["LLM Providers", "Find providers on this machine", "Default Model", "Answer style", "Auto-Compress", "Local bridge"]) {
     await expect(page.getByRole("heading", { name: section })).toBeVisible();
   }
   // auth.setup.ts saved mock/echo as the default model; the mock models are in the list.
@@ -27,7 +29,7 @@ test("the models page loads providers and the saved default model", async ({ pag
 });
 
 test("Save Settings confirms and the choice sticks", async ({ page, request }) => {
-  await page.goto("/settings/models");
+  await page.goto("/settings/ai");
   await expect(page.getByLabel("Default model")).toHaveValue("mock/echo");
   // In dev, Strict Mode loads the settings twice; the second load would overwrite a choice made too early.
   await page.waitForLoadState("networkidle");
@@ -45,8 +47,8 @@ test("Save Settings confirms and the choice sticks", async ({ page, request }) =
   await request.delete(`/api/conversations/${created.id}`);
 });
 
-test("the MCP servers page opens from settings", async ({ page }) => {
-  await page.goto("/settings/connections");
-  await page.getByRole("link", { name: "Manage" }).click();
+test("the MCP servers page opens from connectors", async ({ page }) => {
+  await page.goto("/settings/connectors");
+  await page.getByRole("link", { name: "Manage" }).nth(1).click();
   await expect(page).toHaveURL(/\/settings\/mcp$/);
 });

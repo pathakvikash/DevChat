@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
     const given = req.nextUrl.searchParams.get("state") ?? "";
     const goodState = !!state && !!given && same(state, given);
     // A bad state never trusts the cookie's returnTo: it lands on Connections.
-    const back = goodState ? safeReturn(returnTo) : "/settings/connections";
+    const back = goodState ? safeReturn(returnTo) : "/settings/connectors";
     const land = (flag: string) => {
       const res = NextResponse.redirect(`${site}${back}${back.includes("?") ? "&" : "?"}google=${flag}`);
       res.cookies.delete({ name: STATE_COOKIE, path: COOKIE_PATH });

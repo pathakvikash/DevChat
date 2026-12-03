@@ -255,7 +255,7 @@ export default function StartPage() {
                     <span className="text-[var(--foreground)]/60">{modelName}</span>
                   </p>
                 ) : (
-                  <button type="button" onClick={() => finish("/settings/models")} className={rowClass}>
+                  <button type="button" onClick={() => finish("/settings/ai")} className={rowClass}>
                     <span>No model yet. Connect a model</span>
                     <ArrowRight size={16} aria-hidden />
                   </button>

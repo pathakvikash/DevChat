@@ -103,11 +103,13 @@ test("setup works with clicks, Back keeps answers, Light re-skins at once and Se
     await expect(page).toHaveURL("/");
 
     await page.goto("/settings");
-    await expect(page.getByLabel("Answer style")).toHaveValue("plain");
     await expect(page.getByLabel("New chats start as")).toHaveValue("agent");
     await expect(page.getByRole("button", { name: "Writing" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Coding" })).toHaveAttribute("aria-pressed", "false");
     await expect(page.getByRole("button", { name: "Run setup again" })).toBeVisible();
+    await page.goto("/settings/ai");
+    await expect(page.getByLabel("Answer style")).toHaveValue("plain");
+    await page.goto("/settings");
 
     // Settings edits save at once.
     await page.getByRole("button", { name: "Coding" }).click();

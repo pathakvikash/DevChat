@@ -174,7 +174,7 @@ function AppsContent() {
       <div className="mb-6 flex items-center gap-4 flex-wrap">
         {!embed && <SidebarToggleButton />}
         {!embed && (
-          <Link href="/settings/connections" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
+          <Link href="/settings/connectors" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
             <ArrowLeft size={16} /> Settings
           </Link>
         )}

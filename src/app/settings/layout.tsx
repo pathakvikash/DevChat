@@ -8,8 +8,8 @@ import { SettingsProvider } from "@/app/settings/_sections/SettingsContext";
 
 const PAGES = [
   { title: "General", href: "/settings" },
-  { title: "Models", href: "/settings/models" },
-  { title: "Connections", href: "/settings/connections" },
+  { title: "AI settings", href: "/settings/ai" },
+  { title: "Connectors", href: "/settings/connectors" },
   { title: "Browser extension", href: "/settings/extension" },
   { title: "Usage", href: "/settings/usage" },
   { title: "Account", href: "/settings/account" },
@@ -20,7 +20,7 @@ function SettingsShell({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams();
   const embed = searchParams.get("embed") === "1";
   const activeHref = pathname === "/settings/apps" || pathname === "/settings/mcp"
-    ? "/settings/connections"
+    ? "/settings/connectors"
     : pathname;
   const content = (
     <div className="min-h-full p-4 sm:p-8 text-[var(--foreground)]">

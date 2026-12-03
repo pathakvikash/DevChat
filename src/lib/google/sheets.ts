@@ -17,7 +17,7 @@ export const STATE_COOKIE = "devchat_google_state";
 export const COOKIE_PATH = "/api/integrations/google";
 
 /** Only a path on this site: never a full URL, so the callback cannot be used to bounce someone elsewhere. */
-export const safeReturn = (p: string | null | undefined): string => (p && /^\/(?![/\\])[^\s\\]*$/.test(p) ? p : "/settings/connections");
+export const safeReturn = (p: string | null | undefined): string => (p && /^\/(?![/\\])[^\s\\]*$/.test(p) ? p : "/settings/connectors");
 
 /** Google access is missing or was refused: the user must press Connect / Reconnect Google. */
 export class ReconnectError extends Error {

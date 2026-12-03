@@ -3,11 +3,10 @@
 import { useRef, useState } from "react";
 import { forgetProfile, saveSettings as apiSaveSettings } from "@/app/hooks/useSettingsApi";
 import { useSettings } from "@/app/settings/_sections/SettingsContext";
-import { DEFAULT_ANSWER_STYLE, type AnswerStyle } from "@/lib/answerStyle";
 import { MAX_NAME, MODE_CHOICES, ONBOARDED_KEY, USE_CASES, type DefaultMode } from "@/lib/firstRun";
 
 export default function PersonalizationSection() {
-  const { settingsLoading, settingsLoadFailed, profileName: name, setProfileName: setName, useCases, setUseCases, defaultMode: mode, setDefaultMode: setMode, answerStyle, setAnswerStyle } = useSettings();
+  const { settingsLoading, settingsLoadFailed, profileName: name, setProfileName: setName, useCases, setUseCases, defaultMode: mode, setDefaultMode: setMode } = useSettings();
   const [note, setNote] = useState("");
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -77,13 +76,6 @@ export default function PersonalizationSection() {
             {MODE_CHOICES.map((choice) => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
           </select>
           <p className="mt-1 text-xs text-zinc-500">{MODE_CHOICES.find((choice) => choice.id === mode)?.hint}</p>
-        </div>
-        <div>
-          <label htmlFor="answer-style" className="mb-1 block text-sm font-medium">Answer style</label>
-          <select id="answer-style" value={answerStyle || DEFAULT_ANSWER_STYLE} onChange={(e) => setAnswerStyle(e.target.value as AnswerStyle)} className="w-full glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-sm">
-            <option value="plain">Plain</option><option value="standard">Standard</option><option value="expert">Expert</option><option value="visual">Visual</option><option value="off">Off</option>
-          </select>
-          <p className="mt-1 text-xs text-zinc-500">{answerStyle === "visual" ? "Explanations use blocks you can open, not long text." : "Clear answers: plain words, answer first, says when it isn't sure."}</p>
         </div>
       </fieldset>
       <p className="mt-3 text-xs text-zinc-500" role="status">{note}</p>

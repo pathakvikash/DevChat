@@ -290,7 +290,7 @@ export default function McpSettingsPage() {
             <div className="flex items-center gap-4 min-w-0">
               {!embed && <SidebarToggleButton />}
               {!embed && (
-                <Link href="/settings/connections" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
+                <Link href="/settings/connectors" className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 transition shrink-0">
                   <ArrowLeft size={16} /> Settings
                 </Link>
               )}

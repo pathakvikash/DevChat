@@ -99,7 +99,7 @@ describe("connect and callback", () => {
   it("connect never sends the user to another site afterwards", async () => {
     for (const bad of ["https://evil.test", "//evil.test", "/\\evil.test"]) {
       const res = await connect(req(`/api/integrations/google/connect?returnTo=${encodeURIComponent(bad)}`));
-      expect(decodeURIComponent(res.headers.get("set-cookie")!)).toContain("|/settings/connections");
+      expect(decodeURIComponent(res.headers.get("set-cookie")!)).toContain("|/settings/connectors");
     }
   });
 
@@ -107,12 +107,12 @@ describe("connect and callback", () => {
     google();
     for (const r of [
       req("/api/integrations/google/callback?code=c&state=abc"), // no cookie
-      req("/api/integrations/google/callback?code=c", "devchat_google_state=abc|/settings/connections"), // no state in the URL
-      req("/api/integrations/google/callback?code=c&state=zzz", "devchat_google_state=abc|/settings/connections"), // different
+      req("/api/integrations/google/callback?code=c", "devchat_google_state=abc|/settings/connectors"), // no state in the URL
+      req("/api/integrations/google/callback?code=c&state=zzz", "devchat_google_state=abc|/settings/connectors"), // different
     ]) {
       const res = await callback(r);
       expect(res.status).toBe(307);
-      expect(res.headers.get("location")).toBe("http://localhost:3000/settings/connections?google=failed");
+      expect(res.headers.get("location")).toBe("http://localhost:3000/settings/connectors?google=failed");
     }
     expect(fetchMock).not.toHaveBeenCalled();
     expect(settings.size).toBe(0);
@@ -131,13 +131,13 @@ describe("connect and callback", () => {
 
   it("a denied consent, or a grant without the file scope, stores nothing", async () => {
     google();
-    const denied = await callback(req("/api/integrations/google/callback?error=access_denied&state=abc", "devchat_google_state=abc|/settings/connections"));
+    const denied = await callback(req("/api/integrations/google/callback?error=access_denied&state=abc", "devchat_google_state=abc|/settings/connectors"));
     expect(denied.headers.get("location")).toContain("google=denied");
     fetchMock.mockImplementationOnce(async () => json({ access_token: "x", scope: "openid email" }));
-    const narrow = await callback(req("/api/integrations/google/callback?code=c&state=abc", "devchat_google_state=abc|/settings/connections"));
+    const narrow = await callback(req("/api/integrations/google/callback?code=c&state=abc", "devchat_google_state=abc|/settings/connectors"));
     expect(narrow.headers.get("location")).toContain("google=scope");
     // a multibyte state of the same character length is refused, not a crash
-    const wide = await callback(req("/api/integrations/google/callback?code=c&state=%C3%A9bc", "devchat_google_state=abc|/settings/connections"));
+    const wide = await callback(req("/api/integrations/google/callback?code=c&state=%C3%A9bc", "devchat_google_state=abc|/settings/connectors"));
     expect(wide.headers.get("location")).toContain("google=failed");
     expect(settings.size).toBe(0);
   });

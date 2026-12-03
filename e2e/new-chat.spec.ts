@@ -2,7 +2,7 @@ import { test, expect } from "./fixtures";
 import { composer, regenerateButtons } from "./helpers";
 
 test("New Chat in the sidebar opens an empty chat on the default model", async ({ page }) => {
-  await page.goto("/settings/models");
+  await page.goto("/settings/ai");
   await page.getByRole("button", { name: "New Chat" }).click();
   await expect(page).toHaveURL(/\/c\/[a-z0-9]+$/);
   await expect(page.getByRole("heading", { name: "Start the conversation" })).toBeVisible();
