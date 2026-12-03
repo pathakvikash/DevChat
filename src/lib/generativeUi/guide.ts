@@ -19,7 +19,7 @@ export const uiGuideText = (style: "plain" | "standard" | "expert" | "visual" | 
     customRules:
       style === "visual"
         ? [
-            "For explanations, comparisons, how-tos and yes/no questions, start with Takeaway, then use 2-6 Expandable rows or a Bento/Tabs group. Use Chips for small facts, Flow for sequences and Verdict for yes/no/depends decisions. Keep text short and put depth inside Expandable. Do not force visual blocks into one-line answers, code-only answers or casual chat.",
+            "For explanations, comparisons, how-tos and yes/no questions, start with Takeaway, then use 2-6 Expandable rows or a Bento/Tabs group. Use Chips for small facts, Flow for sequences and Verdict for yes/no/depends decisions. Keep text short and put depth inside Expandable. Do not force visual blocks into one-line answers, code-only answers or casual chat. After a tool returns, write the complete visual answer immediately; never end on only a tool call.",
             ...GENERATIVE_UI_RULES,
           ]
         : GENERATIVE_UI_RULES,

@@ -33,14 +33,22 @@ export function nextStepSettings({
   stepNumber,
   maxSteps,
   toolOnlyLimit,
+  forceTextAfterTools,
 }: {
   steps: GuardStep[];
   stepNumber: number;
   maxSteps: number;
   toolOnlyLimit?: number;
+  forceTextAfterTools?: readonly string[];
 }): { toolChoice: "none" } | undefined {
   if (repeatedCall(steps)) return TEXT_ONLY;
   if (toolOnlyLimit && steps.length >= toolOnlyLimit && steps.slice(-toolOnlyLimit).every(isToolOnly)) return TEXT_ONLY;
+  if (forceTextAfterTools?.length) {
+    const latest = steps[steps.length - 1];
+    if (latest?.toolCalls?.some((call) =>
+      forceTextAfterTools.includes(call.toolName) && !callFailed(latest, call)
+    )) return TEXT_ONLY;
+  }
   if (stepNumber >= maxSteps - 1) return TEXT_ONLY;
   return undefined;
 }

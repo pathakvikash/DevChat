@@ -34,6 +34,15 @@ describe("nextStepSettings", () => {
     expect(nextStepSettings({ steps: [words], stepNumber: 14, maxSteps: 15 })).toEqual({ toolChoice: "none" });
   });
 
+  it("forces a text-only continuation after a visual-mode web search", () => {
+    expect(nextStepSettings({
+      steps: [call("webSearch", { query: "MLflow overview" })],
+      stepNumber: 1,
+      maxSteps: 15,
+      forceTextAfterTools: ["webSearch"],
+    })).toEqual({ toolChoice: "none" });
+  });
+
   it("leaves an ordinary step alone", () => {
     expect(nextStepSettings({ steps: [], stepNumber: 0, maxSteps: 15, toolOnlyLimit: 3 })).toBeUndefined();
   });

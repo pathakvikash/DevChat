@@ -549,7 +549,14 @@ export async function POST(req: Request) {
           }
         }
         // Forces a text-only step on a loop or the last allowed step, so a turn ends with an answer.
-        const guard = nextStepSettings({ steps, stepNumber, maxSteps: maxToolCalls, toolOnlyLimit: 3 });
+        const visualAnswers = (sections.style ?? "").includes("For explanations, comparisons, how-tos");
+        const guard = nextStepSettings({
+          steps,
+          stepNumber,
+          maxSteps: maxToolCalls,
+          toolOnlyLimit: 3,
+          forceTextAfterTools: visualAnswers ? ["webSearch"] : undefined,
+        });
         // App tools are registered but inactive (their schemas stay out of the context) until loadAppTools ran
         // in the history or in an earlier step of this turn.
         const activeTools = activeToolNames({ allToolNames: Object.keys(aiTools), apps, appTools, history: sanitizedMessages, steps });
