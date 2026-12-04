@@ -14,3 +14,9 @@ export const HOST_TOOLS_REFUSED = "This is only available to the server's owner.
 /** Local models (Ollama, LM Studio) the bridge can serve from this computer: text only, no tools or folder. */
 export const BRIDGE_LOCAL_PREFIXES = ["ollama/", "lmstudio/"] as const;
 export const isBridgeLocalModel = (model: string | null | undefined): boolean => !!model && BRIDGE_LOCAL_PREFIXES.some((p) => model.startsWith(p));
+
+/** Chrome's built-in Gemini Nano runs in the page, never through the daemon, so it is not a BRIDGE_LOCAL_PREFIXES entry. */
+export const CHROME_AI_MODEL = "chrome/gemini-nano";
+export const isChromeAiModel = (model: string | null | undefined): boolean => model === CHROME_AI_MODEL;
+/** Models with no tools: bridge local models and Gemini Nano. Their saved turns carry no tool parts. */
+export const isTextOnlyModel = (model: string | null | undefined): boolean => isBridgeLocalModel(model) || isChromeAiModel(model);

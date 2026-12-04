@@ -36,6 +36,8 @@ on Vercel needs a redeploy. Ids are 32 chars of `a-p`; anything else is dropped.
   Permissions are `sidePanel, contextMenus, scripting, storage, activeTab` plus `<all_urls>`; `tabs` is not
   needed (host access covers tab url/title, `executeScript` and `captureVisibleTab`). `activeTab` shows no install
   warning and is the fallback when the user sets site access to "on click".
+  The frame is created with `allow="clipboard-write; microphone; language-model"` (0.4.0+): the `language-model`
+  permissions policy defaults to `self`, so Gemini Nano (docs/design/chrome-ai.md) needs the grant in the panel.
 - Orrery remembers ext mode for the frame's life in `sessionStorage["vas:ext"]="1"` once it sees `?ext=1`,
   so moving from `/c/new` to `/c/<id>` keeps it.
 

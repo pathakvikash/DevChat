@@ -314,6 +314,15 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         ],
       },
       {
+        h2: "Gemini Nano in Chrome",
+        p: "Chrome 148 and newer can run Gemini Nano on your device, and Orrery lists it as a model.",
+        bullets: [
+          "It runs inside the page, also in the Orrery side panel, with no server and no API key.",
+          "Pick Gemini Nano in the model picker. The first use downloads the model, with progress shown.",
+          "It answers in text only: no tools, no images, no agent mode. Stop works as with any model.",
+        ],
+      },
+      {
         h2: "Every provider in one place",
         p: "Local models sit beside hosted ones.",
         bullets: [
@@ -334,11 +343,11 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         q: "Does the model run in my browser?",
-        a: "No. Orrery's server talks to Ollama or LM Studio, so they need to be reachable from where Orrery runs. A copy of Orrery hosted online cannot reach a server on your own laptop.",
+        a: "Not Ollama or LM Studio: Orrery's server talks to them, so they need to be reachable from where Orrery runs. A copy of Orrery hosted online cannot reach a server on your own laptop. Chrome's Gemini Nano is the exception: Chrome runs it in your browser.",
       },
       {
-        q: "Can I mix local and cloud models?",
-        a: "Yes. Every provider is in the same model picker, and you can change model during a conversation.",
+        q: "What does Gemini Nano need?",
+        a: "Desktop Chrome 148 or newer on Windows, macOS 13 or newer, Linux or a Chromebook Plus. It needs about 22 GB of free disk and either a GPU with over 4 GB of VRAM or 16 GB of RAM with 4 or more cores. It works best in English, Spanish, Japanese, German and French. Your messages stay on the device: only the saved chat goes to Orrery. If your Chrome cannot run it, the entry is greyed out with the reason.",
       },
     ],
     related: ["/features/agents", "/features/apps", "/use-cases/study"],

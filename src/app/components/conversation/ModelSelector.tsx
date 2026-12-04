@@ -12,7 +12,8 @@ import { ModelInfo, groupModelsByProvider } from "./types";
 import { useBridge } from "@/app/hooks/useBridge";
 import { useFolders } from "@/app/hooks/useFolders";
 import { bridgeDisabledReason } from "@/lib/bridge/client";
-import { isBridgeLocalModel } from "@/lib/bridge/constants";
+import { isBridgeLocalModel, isChromeAiModel } from "@/lib/bridge/constants";
+import { prepareChromeAiModel, useChromeAiModels } from "@/app/hooks/useChromeAi";
 import { BrandIcon } from "../BrandIcon";
 import { providerBrand } from "@/lib/brandIcons";
 
@@ -42,7 +43,7 @@ const sourceRank = (provider: string) => {
   return i === -1 ? SOURCE_ORDER.length : i;
 };
 
-const isLocal = (m: ModelInfo) => isBridgeLocalModel(m.id) || /ollama|lm ?studio/i.test(m.provider);
+const isLocal = (m: ModelInfo) => isBridgeLocalModel(m.id) || isChromeAiModel(m.id) || /ollama|lm ?studio/i.test(m.provider);
 const isFree = (m: ModelInfo) => /:free$/.test(m.id) || /\bfree\b/i.test(m.name);
 
 function readRecent(): string[] {
@@ -70,6 +71,7 @@ function detailsText(m: ModelInfo): string {
   if (caps.length) bits.push(`Supports ${caps.join(", ")}`);
   if (m.usageCount) bits.push(`${m.usageCount} ${m.usageCount === 1 ? "chat" : "chats"}`);
   if (m.viaBridge) bits.push("Runs through the local bridge");
+  if (m.hint) bits.push(m.hint);
   return bits.join(" · ");
 }
 
@@ -199,7 +201,9 @@ export default function ModelSelector({
           disabledReason: bridgeDisabledReason(m.id, bridge.status, bridge.protocol) ?? undefined,
         }))
     : [];
-  const models = [...(modelsData ?? []), ...bridgeModels.filter((b) => !modelsData?.some((m) => m.id === b.id))].filter((m) => !exclude?.(m));
+  // Chrome's built-in Gemini Nano runs in this page, so it is listed here and not by the server or the bridge.
+  const chromeModels = useChromeAiModels();
+  const models = [...(modelsData ?? []), ...bridgeModels.filter((b) => !modelsData?.some((m) => m.id === b.id)), ...chromeModels].filter((m) => !exclude?.(m));
 
   const currentModelInfo = models.find((m) => m.id === currentModel);
   const currentModelName = currentModelInfo?.name || currentModel;
@@ -225,6 +229,8 @@ export default function ModelSelector({
         total: g.models.length,
         needsBridge: g.models.some((m) => m.viaBridge && m.disabledReason),
         reason: g.models.find((m) => m.viaBridge && m.disabledReason)?.disabledReason,
+        // A disabled entry that is not a bridge one (Gemini Nano) says why, in one line.
+        otherReason: g.models.find((m) => !m.viaBridge && m.disabledReason)?.disabledReason,
         models: g.models
           .filter((m) => !inRecent.has(m.id) && (!searching || m.name.toLowerCase().includes(q) || m.id.toLowerCase().includes(q)))
           .sort((a, b) => (b.usageCount || 0) - (a.usageCount || 0)),
@@ -245,6 +251,8 @@ export default function ModelSelector({
 
   const pick = (id: string) => {
     rememberRecent(id);
+    // The click is the user activation Chrome wants before it downloads the model.
+    if (isChromeAiModel(id)) void prepareChromeAiModel();
     onModelChange(id);
     setShowDropdown(false);
   };
@@ -425,6 +433,9 @@ export default function ModelSelector({
                             {copied ? "Copied" : "Copy"}
                           </button>
                         </div>
+                      )}
+                      {s.otherReason && (open || s.models.length === 0) && (
+                        <div data-testid="model-picker-reason" className="px-3 pb-1.5 pl-6 text-[11px] text-zinc-400">{s.otherReason}</div>
                       )}
                       {open && s.models.map(modelRow)}
                     </section>

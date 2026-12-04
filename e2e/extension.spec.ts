@@ -93,6 +93,8 @@ test("the panel frames Orrery, signed in", async () => {
   await expect(panel.locator("#setup")).toBeHidden();
   await expect(composerIn()).toBeVisible({ timeout: 60_000 });
   await expect(panel.locator("#frame")).toHaveAttribute("src", /\/c\/new\?ext=1$/);
+  // Gemini Nano (Chrome's Prompt API) runs in the frame: a cross-origin frame needs this permission.
+  await expect(panel.locator("#frame")).toHaveAttribute("allow", /language-model/);
 });
 
 test("an old connector version shows the update link, the current one does not", async () => {
