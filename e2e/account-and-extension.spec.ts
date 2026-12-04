@@ -31,7 +31,7 @@ test("the user menu links to the browser extension page", async ({ page }) => {
 
 test("the extension page shows no install state outside the extension frame", async ({ page }) => {
   await page.goto("/settings/extension");
-  await expect(page.getByRole("heading", { name: "What it does" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Install in three steps" })).toBeVisible();
   await expect(page.getByText(/Installed: v/)).toHaveCount(0);
   await expect(page.getByText(/update available/)).toHaveCount(0);
 });

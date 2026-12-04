@@ -316,7 +316,7 @@ test("the setup checklist leaves Signed in open when opened by hand, and Retry r
 });
 
 test("a signed-out panel shows Sign in with step 2 open", async () => {
-  await context.clearCookies();
+  await context.route("**/api/auth/session", (route) => route.fulfill({ json: {} }));
   try {
     await panel.reload();
     await expect(panel.locator("#setup")).toBeVisible();
@@ -326,6 +326,6 @@ test("a signed-out panel shows Sign in with step 2 open", async () => {
     await expect(panel.locator("#signin")).toBeVisible();
     await expect(panel.locator("#msg")).toContainText("Not signed in");
   } finally {
-    await context.addCookies(JSON.parse(fs.readFileSync(AUTH_FILE, "utf8")).cookies);
+    await context.unroute("**/api/auth/session");
   }
 });
