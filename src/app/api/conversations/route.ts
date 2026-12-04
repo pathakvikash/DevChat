@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveNewChatModel } from "@/lib/resolveNewChatModel";
 import { requireUserId } from "@/lib/auth";
-import { deleteExpiredTemporaryChats } from "@/lib/temporaryChat";
+import { deleteExpiredTemporaryChats, deleteStaleEmptyChats } from "@/lib/temporaryChat";
 import { parseDefaultMode } from "@/lib/firstRun";
 import { getSettingsKey } from "@/lib/settings";
 
@@ -14,6 +14,7 @@ export async function GET(req: NextRequest) {
 
     try {
       await deleteExpiredTemporaryChats(userId);
+      await deleteStaleEmptyChats(userId);
     } catch (e) {
       console.error("Temporary chat cleanup failed:", e); // never let it break the list
     }

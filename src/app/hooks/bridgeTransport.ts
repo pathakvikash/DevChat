@@ -2,7 +2,10 @@
 
 import { DefaultChatTransport, type ChatTransport, type UIMessage, type UIMessageChunk } from "ai";
 import { BRIDGE_ORIGIN } from "@/lib/bridge/constants";
-import { BRIDGE_MODEL_PREFIX, isBridgeLocalModel } from "@/lib/bridge/constants";
+import { BRIDGE_MODEL_PREFIX, isBridgeLocalModel, isChromeAiModel } from "@/lib/bridge/constants";
+import { chromeAiReason, streamChromeAi } from "@/lib/chromeAi";
+import { checkChromeAi, setChromeAiProgress } from "@/app/hooks/useChromeAi";
+import { getBrowserState } from "@/lib/browserBridge";
 import { bridgeProblemText, blockedText, buildBridgeBody, routeLocalTurn, routeTurn, serverHostToolsMissing } from "@/lib/bridge/client";
 import { serverListsModel } from "@/app/hooks/useModelsApi";
 import { bridgeSnapshot, checkBridge, getBridgeFolder, readBridgeToken } from "@/app/hooks/useBridge";
@@ -59,19 +62,34 @@ export function createRoutingTransport(opts: {
     // A resume after an approval ends with the assistant message: the same row is rewritten when saved.
     const turn: BridgeTurn = { model, continuing: options.messages.at(-1)?.role === "assistant", startedAt: Date.now() };
     opts.onBridgeTurn(turn);
-    return (await bridge.sendMessages(options)).pipeThrough(
+    return timed(turn, await bridge.sendMessages(options));
+  };
+
+  // Notes when the first text arrives, for the saved turn's timings.
+  const timed = (turn: BridgeTurn, stream: ReadableStream<UIMessageChunk>, onEnd?: () => void) =>
+    stream.pipeThrough(
       new TransformStream<UIMessageChunk, UIMessageChunk>({
         transform(chunk, controller) {
           if (chunk.type === "text-delta") turn.firstTokenAt ??= Date.now();
           controller.enqueue(chunk);
         },
+        flush: onEnd,
       }),
     );
-  };
 
   return {
     async sendMessages(options) {
       const model = opts.getContext().model;
+      if (model && isChromeAiModel(model)) {
+        // Runs in this page: nothing goes to the server or the bridge, and the finished turn is saved through the bridge save path.
+        const state = await checkChromeAi();
+        const { connected, version } = getBrowserState();
+        const reason = chromeAiReason(state, { inPanel: connected, extensionVersion: version, progress: null });
+        if (reason) throw new Error(reason);
+        const turn: BridgeTurn = { model, continuing: false, startedAt: Date.now() };
+        opts.onBridgeTurn(turn);
+        return timed(turn, streamChromeAi({ messages: options.messages, system: opts.getContext().systemPrompt, signal: options.abortSignal, onProgress: setChromeAiProgress }), () => void checkChromeAi());
+      }
       if (model && isBridgeLocalModel(model)) {
         // Without a bridge token this is the server's business, exactly as before: no extra request, no probe.
         if (!readBridgeToken()) return opts.server.sendMessages(options);

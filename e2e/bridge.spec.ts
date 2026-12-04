@@ -64,7 +64,9 @@ test("pair on a deployment, pick the bridge model, stream a reply, and see it sa
   await openChat(page, id);
   await page.getByRole("button", { name: /^Mock Echo/ }).click();
   await page.getByRole("button", { name: "Claude Code", exact: true }).click();
-  await expect(page.getByText("via local bridge")).toBeVisible();
+  await page.getByRole("button", { name: "Details for Bridge Sonnet" }).hover();
+  await expect(page.getByText("Runs through the local bridge")).toBeVisible();
+  await expect(page.getByTestId("bridge-picker-notice")).toHaveCount(0); // bridge is up: nothing to start
   await page.getByRole("button", { name: /^Bridge Sonnet/ }).click();
   await expect.poll(async () => (await (await request.get(`/api/conversations/${id}`)).json()).model).toBe("claude-code/sonnet");
   await expect(page.getByTestId("bridge-notice")).toContainText("No folder selected: Claude Code runs with no tools.");
@@ -100,6 +102,38 @@ test("a bridge model with the bridge offline says why instead of using another m
   await expect(page.getByTestId("bridge-notice")).toContainText("Start the bridge on this computer: npm run bridge");
 });
 
+test("without Claude Code on the bridge the picker shows one notice for that source, not one per model", async ({ page, request, context }) => {
+  await stubDeployedWithBridge(page, [], [
+    { id: "claude-code/opus", name: "Bridge Opus", provider: "Claude Code", contextWindow: 200000 },
+    { id: "ollama/llama3", name: "llama3", provider: "Ollama", contextWindow: 8192, supportsTools: false },
+  ]);
+  await page.route("http://127.0.0.1:47321/health", (route) =>
+    route.request().method() === "OPTIONS" ? route.fallback() : route.fulfill({
+      headers: { "access-control-allow-origin": new URL(page.url()).origin, "access-control-allow-headers": "Authorization, Content-Type", "access-control-allow-private-network": "true", vary: "Origin" },
+      json: { protocol: 1, version: "0.1.0", claude: false },
+    }),
+  );
+  await page.addInitScript((t) => localStorage.setItem("orrery:bridge-token", t), TOKEN);
+  await openChat(page, await createChat(request, { title: "Bridge notice" }));
+  await page.getByRole("button", { name: /^Mock Echo/ }).click();
+  const panel = page.getByTestId("model-picker-panel");
+  await panel.getByRole("button", { name: "Claude Code", exact: true }).click();
+  await expect(panel.getByRole("button", { name: /^Bridge Sonnet/ })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: /^Bridge Opus/ })).toBeDisabled(); // still listed, dimmed
+  await expect(panel.getByTestId("bridge-picker-notice")).toHaveCount(1);
+  await expect(panel.getByTestId("bridge-picker-notice")).toContainText("Start the bridge to use these");
+  await expect(panel.getByText("npm run bridge")).toHaveCount(0); // no per-model warning
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await panel.getByRole("button", { name: "Copy bridge command" }).click();
+  await expect(panel.getByRole("button", { name: "Copy bridge command" })).toContainText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("npm run bridge");
+
+  // Local models keep working without Claude Code.
+  await panel.getByRole("button", { name: "Ollama", exact: true }).click();
+  await expect(panel.getByRole("button", { name: /^llama3/ })).toBeEnabled();
+});
+
 test("a local Ollama model listed by the bridge: pick it, stream text, and see it saved after a reload", async ({ page, request }) => {
   const chatBodies: any[] = [];
   await stubDeployedWithBridge(page, chatBodies, [{ id: "ollama/llama3", name: "llama3", provider: "Ollama", contextWindow: 8192, supportsTools: false }]);
@@ -109,7 +143,9 @@ test("a local Ollama model listed by the bridge: pick it, stream text, and see i
   await openChat(page, id);
   await page.getByRole("button", { name: /^Mock Echo/ }).click();
   await page.getByRole("button", { name: "Ollama", exact: true }).click();
-  await expect(page.getByText("via local bridge")).toBeVisible();
+  await page.getByRole("button", { name: "Details for llama3" }).hover();
+  await expect(page.getByText("Runs through the local bridge")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^llama3/ }).getByText("Local", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: /^llama3/ }).click();
   await expect.poll(async () => (await (await request.get(`/api/conversations/${id}`)).json()).model).toBe("ollama/llama3");
 

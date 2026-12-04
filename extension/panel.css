@@ -22,24 +22,47 @@
 }
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.45 system-ui, -apple-system, sans-serif; }
 body { display: flex; flex-direction: column; }
-header { display: flex; gap: 4px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--line); }
-header span { flex: 1; font-weight: 600; letter-spacing: 0.01em; }
 button { font: inherit; color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px; cursor: pointer; }
 button:hover { background: var(--field); }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
-header button { border-color: transparent; padding: 3px 8px; color: var(--muted); }
-header button:hover { color: var(--fg); }
+button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
+.row { display: flex; gap: 6px; flex-wrap: wrap; }
+[hidden] { display: none !important; }
+
+/* header: 36px */
+header { position: relative; box-sizing: border-box; height: 36px; flex: none; display: flex; gap: 8px; align-items: center; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.logo { border-radius: 5px; flex: none; }
+.favbox { width: 16px; height: 16px; flex: none; display: inline-flex; }
+.fav { width: 16px; height: 16px; font-size: 13px; line-height: 16px; text-align: center; border-radius: 3px; object-fit: contain; }
+.tabtitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+button.icon { border-color: transparent; padding: 0; width: 28px; height: 28px; line-height: 1; font-size: 18px; color: var(--muted); }
+button.icon:hover { color: var(--fg); }
+#menu { position: absolute; z-index: 5; top: 33px; right: 8px; min-width: 190px; padding: 4px; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); }
+#menu button { text-align: left; border-color: transparent; border-radius: 6px; padding: 6px 10px; }
+
+/* setup checklist */
 #setup { margin: 24px 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
 #setup h1 { font-size: 16px; margin: 0; }
 #setup p { margin: 0; color: var(--muted); }
 #setup label { color: var(--muted); }
 #setup input { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 7px 9px; font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
-.row { display: flex; gap: 6px; flex-wrap: wrap; }
+#steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+#steps li { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+#steps b { width: 20px; height: 20px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); border-radius: 50%; font-size: 12px; color: transparent; }
+#steps li.done { color: var(--fg); }
+#steps li.done b { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 #signin { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 #signin:hover { opacity: 0.9; }
-#approval { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); background: var(--field); }
+#advanced { color: var(--muted); }
+#advanced summary { cursor: pointer; }
+#advanced label { display: block; margin: 8px 0; }
+
+/* approval bar */
+#approval { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); background: var(--field); }
 #approval p { margin: 0; overflow-wrap: anywhere; }
-#allow { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.who { display: flex; align-items: center; gap: 8px; font-weight: 600; overflow-wrap: anywhere; }
+#allow { font-weight: 600; background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 #allow:hover { opacity: 0.9; }
+.countdown { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.countdown i { display: block; height: 100%; width: 100%; background: var(--muted); transform-origin: left; }
+
 #frame { min-height: 0; flex: 1; width: 100%; border: 0; background: var(--bg); }
-[hidden] { display: none !important; }

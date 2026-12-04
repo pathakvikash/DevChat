@@ -79,9 +79,23 @@ test("running News twice leaves no duplicates, and the second run stops at the F
   await expect(page.getByText("Nothing left after New articles").first()).toBeVisible();
 });
 
+test("a starter card creates a table with its columns and opens it", async ({ page, request }) => {
+  await page.goto("/tables");
+  const starters = page.getByRole("region", { name: "Start a table" }).getByRole("button");
+  await expect(starters).toHaveCount(6);
+  await starters.filter({ hasText: "Reading list" }).click();
+  await expect(page).toHaveURL(/\/tables\/[^/]+$/);
+  const id = page.url().split("/").pop()!;
+  const made = await (await request.get(`/api/tables/${id}`)).json();
+  expect(made.name).toBe("Reading list");
+  expect(made.columns.map((c: { key: string }) => c.key)).toEqual(["title", "url", "notes"]);
+  expect(made.statuses).toEqual(["to read", "reading", "done"]);
+  await request.delete(`/api/tables/${id}`);
+});
+
 test("the table list and the table view show what the run saved", async ({ page, request }) => {
   await page.goto("/tables");
-  await expect(page.getByText("No tables yet. A workflow's Save to table card creates one.")).toBeVisible();
+  await expect(page.getByText("Nothing here yet. Pick a starter above, or let a workflow's Save to table card create one.")).toBeVisible();
 
   await runToEnd(request, await createNews(request));
   await page.goto("/tables");
@@ -296,4 +310,46 @@ test("a rows page after a cursor that no longer matches the filter drops no real
   expect(page.nextCursor).toBeNull();
   const first = await (await request.get(`/api/tables/${table.id}/rows?status=new`)).json();
   expect(first.rows.map((r: { id: string }) => r.id)).toEqual([all[0].id, all[2].id]);
+});
+
+test("a row added by hand from the Expense tracker starter can be edited, survives a reload and can be deleted", async ({ page }) => {
+  await page.goto("/tables");
+  await page.getByRole("button", { name: /Expense tracker/ }).click();
+  await expect(page.getByRole("heading", { name: "Expense tracker" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("No rows yet. Add one, or run a workflow that saves here.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Add row" }).first().click();
+  // The new row opens its first cell (Date) for typing.
+  const date = page.getByRole("textbox", { name: /^Date of/ });
+  await date.fill("2026-12-04");
+  await date.press("Enter");
+  const row = page.getByRole("row").filter({ has: page.locator('td[data-col="date"]', { hasText: "2026-12-04" }) });
+  await expect(row).toHaveCount(1);
+
+  await row.locator('td[data-col="amount"]').click();
+  const amount = page.getByRole("spinbutton", { name: /^Amount of/ });
+  await amount.fill("12.5");
+  await amount.press("Enter");
+  await expect(row.locator('td[data-col="amount"]')).toHaveText("12.5");
+
+  // Esc cancels an edit.
+  await row.locator('td[data-col="item"]').click();
+  await page.getByRole("textbox", { name: /^Item of/ }).fill("Nope");
+  await page.keyboard.press("Escape");
+  await expect(row.locator('td[data-col="item"]')).toHaveText("");
+
+  await page.reload();
+  const again = page.getByRole("row").filter({ has: page.locator('td[data-col="amount"]', { hasText: "12.5" }) });
+  await expect(again.locator('td[data-col="date"]')).toHaveText("2026-12-04");
+
+  page.once("dialog", (d) => void d.accept());
+  await again.getByRole("button", { name: "Remove row" }).click();
+  await expect(page.getByText("No rows yet. Add one, or run a workflow that saves here.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("No rows yet. Add one, or run a workflow that saves here.")).toBeVisible();
+});
+
+test("manual rows are refused on another user's table id", async ({ request }) => {
+  expect((await request.post("/api/tables/not-my-table/rows", { data: {} })).status()).toBe(404);
+  expect((await request.patch("/api/tables/not-my-table/rows/x", { data: { data: {} } })).status()).toBe(404);
 });

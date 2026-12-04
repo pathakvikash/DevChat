@@ -194,6 +194,16 @@ describe("POST /api/conversations/[id]/messages (local model bridge turn)", () =
     expect(h.rows.size).toBe(0);
   });
 
+  it("saves a Gemini Nano turn of text, refuses a tool part in it, and refuses other chrome/ ids", async () => {
+    expect((await post(local("chrome/gemini-nano", [text("hello")]))).status).toBe(200);
+    expect(h.rows.get("a-1").model).toBe("chrome/gemini-nano");
+    h.rows.clear();
+    const tool = { type: "dynamic-tool", toolName: "Read", toolCallId: "t", state: "output-available" };
+    expect((await post(local("chrome/gemini-nano", [text("a"), tool]))).status).toBe(400);
+    expect((await post(local("chrome/other", [text("a")]))).status).toBe(400);
+    expect(h.rows.size).toBe(0);
+  });
+
   it("still allows the tool part for claude-code, and refuses other prefixes", async () => {
     const tool = { type: "dynamic-tool", toolName: "Read", toolCallId: "t", state: "output-available" };
     expect((await post(local("claude-code/sonnet", [tool]))).status).toBe(200);

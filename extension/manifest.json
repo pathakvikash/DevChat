@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Orrery",
   "description": "Open Orrery in the side panel of any tab: chat with the page, selection actions, screenshots.",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlssCYe+AKlYK8mQo1OB9J0h5bApjXy8NwSPs3d0h/MO3DqihkTXtWml7VFm4S48TOk9HxLYUI32dao52GwrusfrbcGbHkDhDSvghgL+zXgt3dAlrHaPu2cyleJ+HbabGXm3D6EwUwCR37BbK1jTCXkSpvxjb1m+zTKzb0V3QD4j6Ja5G+cNpoAC69Fw/6OTCUEUE0P1h5L1/kMKCp3PsZw4VsSuGgDtaEgg1rf174mTDhzGnTskfj9BBm6Brd+dm5eAo7BMtL7SLKEjCNHj6uX4fClJggXHYyzcaQ7U/tbjkNks//pyIDKDhJactqmIpo/EBdfDMmayXv8oRp1edZwIDAQAB",
   "permissions": ["sidePanel", "contextMenus", "scripting", "storage", "activeTab"],
   "host_permissions": ["<all_urls>"],

@@ -5,7 +5,7 @@ import { safePersistAssistantMessage } from "@/lib/chat/persistAssistantMessage"
 import { denyOpenApprovals } from "@/lib/utils/messageParts";
 import { recordTrace } from "@/lib/observability";
 import { afterResponse, labelMessageEval, recordMessageEval } from "@/lib/messageEval";
-import { BRIDGE_LOCAL_PREFIXES, BRIDGE_MODEL_PREFIX, isBridgeLocalModel } from "@/lib/bridge/constants";
+import { BRIDGE_LOCAL_PREFIXES, BRIDGE_MODEL_PREFIX, isChromeAiModel, isTextOnlyModel } from "@/lib/bridge/constants";
 
 /**
  * A "local bridge" turn runs on the user's own machine and never passes through this server, so the
@@ -71,7 +71,7 @@ export const bridgeTurnSchema = z
       .object({
         id,
         parts: z.array(assistantPart).max(1_000),
-        model: z.string().max(200).refine((m) => m.startsWith(BRIDGE_MODEL_PREFIX) || BRIDGE_LOCAL_PREFIXES.some((p) => m.startsWith(p)), "must be a bridge model"),
+        model: z.string().max(200).refine((m) => m.startsWith(BRIDGE_MODEL_PREFIX) || isChromeAiModel(m) || BRIDGE_LOCAL_PREFIXES.some((p) => m.startsWith(p)), "must be a bridge model"),
       })
       .strict(),
     continuing: z.boolean().optional(),
@@ -79,8 +79,8 @@ export const bridgeTurnSchema = z
     metrics: z.unknown().optional(),
   })
   .strict()
-  // A local model (Ollama, LM Studio) has no tools: a tool card in its turn is not a real one.
-  .refine((t) => !isBridgeLocalModel(t.assistant.model) || t.assistant.parts.every((p) => p.type !== "dynamic-tool"), {
+  // A local model (Ollama, LM Studio, Gemini Nano) has no tools: a tool card in its turn is not a real one.
+  .refine((t) => !isTextOnlyModel(t.assistant.model) || t.assistant.parts.every((p) => p.type !== "dynamic-tool"), {
     path: ["assistant", "parts"],
     message: "a local model turn has no tool parts",
   });

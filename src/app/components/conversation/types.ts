@@ -56,6 +56,8 @@ export interface ModelInfo {
   viaBridge?: boolean;
   /** Why it cannot be picked right now. */
   disabledReason?: string;
+  /** A short note on an entry that can be picked (shown in its details). */
+  hint?: string;
 }
 
 export interface ModelGroup {

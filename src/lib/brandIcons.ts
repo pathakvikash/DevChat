@@ -56,6 +56,7 @@ export function providerBrand(idOrLabel: string): string {
   const s = idOrLabel.toLowerCase();
   if (/claude|anthropic/.test(s)) return /code|cli/.test(s) ? "claude" : "anthropic";
   if (/openai|codex/.test(s)) return "openai";
+  if (/chrome/.test(s)) return "googlechrome";
   if (/gemini|google/.test(s)) return "googlegemini";
   if (/openrouter/.test(s)) return "openrouter";
   if (/nvidia/.test(s)) return "nvidia";

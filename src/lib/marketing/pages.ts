@@ -152,7 +152,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     slug: "workflows",
     title: "Automate Workflows With AI: Workflow Builder | Orrery",
     description:
-      "Build a no-code AI workflow on a canvas in Orrery: describe it or start from a template, connect cards for search, agents and tables, then run it.",
+      "Build a no-code AI workflow in Orrery: pick a colourful template card or describe it, connect cards for search, agents and tables, then run it on a canvas.",
     h1: "Automate workflows with an AI workflow builder",
     label: "AI workflows",
     blurb: "Describe a job, or start from a template, and run it as cards on a canvas.",
@@ -229,7 +229,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
           "An empty chat shows prompt suggestions based on the tab's title and URL, without reading its contents.",
           "The composer keeps its controls compact in the narrow side panel; attachments and the folder picker are under +.",
           "If the panel asks you to sign in, use its Sign in button, which opens Orrery in a normal tab, then press Retry.",
-          "The gear in the panel points the extension at a different Orrery address.",
+          "The ⋯ menu in the panel header points the extension at a different Orrery address.",
         ],
       },
       {
@@ -314,6 +314,15 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         ],
       },
       {
+        h2: "Gemini Nano in Chrome",
+        p: "Chrome 148 and newer can run Gemini Nano on your device, and Orrery lists it as a model.",
+        bullets: [
+          "It runs inside the page, also in the Orrery side panel, with no server and no API key.",
+          "Pick Gemini Nano in the model picker. The first use downloads the model, with progress shown.",
+          "It answers in text only: no tools, no images, no agent mode. Stop works as with any model.",
+        ],
+      },
+      {
         h2: "Every provider in one place",
         p: "Local models sit beside hosted ones.",
         bullets: [
@@ -334,11 +343,11 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         q: "Does the model run in my browser?",
-        a: "No. Orrery's server talks to Ollama or LM Studio, so they need to be reachable from where Orrery runs. A copy of Orrery hosted online cannot reach a server on your own laptop.",
+        a: "Not Ollama or LM Studio: Orrery's server talks to them, so they need to be reachable from where Orrery runs. A copy of Orrery hosted online cannot reach a server on your own laptop. Chrome's Gemini Nano is the exception: Chrome runs it in your browser.",
       },
       {
-        q: "Can I mix local and cloud models?",
-        a: "Yes. Every provider is in the same model picker, and you can change model during a conversation.",
+        q: "What does Gemini Nano need?",
+        a: "Desktop Chrome 148 or newer on Windows, macOS 13 or newer, Linux or a Chromebook Plus. It needs about 22 GB of free disk and either a GPU with over 4 GB of VRAM or 16 GB of RAM with 4 or more cores. It works best in English, Spanish, Japanese, German and French. Your messages stay on the device: only the saved chat goes to Orrery. If your Chrome cannot run it, the entry is greyed out with the reason.",
       },
     ],
     related: ["/features/agents", "/features/apps", "/use-cases/study"],
@@ -874,7 +883,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     slug: "tables",
     title: "Save AI Workflow Results to a Table | Orrery",
     description:
-      "Orrery workflows can save their results to a table. Search the rows, filter by status, change a status, export CSV or sync to Google Sheets.",
+      "Start a table from a starter card, or let a workflow save results to one. Add rows by hand, search, filter by status, export CSV or sync to Google Sheets.",
     h1: "Save AI workflow results to tables you can filter and export",
     label: "tables",
     blurb: "Rows your workflows save, with a status you can change, CSV export and Google Sheets sync.",
@@ -883,7 +892,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     sections: [
       {
         h2: "Tables come from workflows",
-        p: "A workflow's Save to table card creates a table and fills it. The Tables page has no New table button.",
+        p: "A workflow's Save to table card creates a table and fills it. You can also start one from a starter card on the Tables page: Blank, Expense tracker, Reading list, Job applications, Contacts or Project tasks.",
         bullets: [
           "Tables are listed with their row count and when they last changed.",
           "A table filled from private sources is marked Private, and workflows cannot send what is in it to the web.",
@@ -894,6 +903,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         p: "Open a table to see its rows in a grid.",
         bullets: [
           "Search rows, or filter by status.",
+          "Add Row adds a blank row. Click a cell to type in it: Enter or clicking away saves, Esc cancels. The bin on a row deletes it.",
           "Change a row's status, or tick several rows and set their status together.",
           "Open a row to read all its fields, and delete the rows you do not want.",
         ],
@@ -915,7 +925,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     faq: [
       {
         q: "How do I create a table?",
-        a: "Add a Save to table card to a workflow and run it. The Tables page itself has no New table button.",
+        a: "Pick a starter card on the Tables page, or add a Save to table card to a workflow and run it. A starter gives you the columns; you or a workflow fill the rows.",
       },
       {
         q: "Can I get my rows into a spreadsheet?",

@@ -9,6 +9,7 @@ const SETTINGS_SCREENS = [
   { path: "/settings", title: "General", screenshot: "settings-general" },
   { path: "/settings/preferences", title: "Preferences", screenshot: "settings-preferences" },
   { path: "/settings/ai", title: "AI settings", screenshot: "settings-ai" },
+  { path: "/settings/extension", title: "Browser extension", screenshot: "settings-extension" },
 ] as const;
 
 /** A fixed sidebar: one pinned chat, one plain chat, and the chat each test opens. */
@@ -63,6 +64,16 @@ for (const theme of THEMES) {
     await settle(page, theme);
     await expectNoHorizontalScroll(page);
     await expect(page).toHaveScreenshot(`chat-reply-tool-${theme}.png`, { mask: dynamicBits(page) });
+  });
+
+  test(`model picker, ${theme}`, async ({ page, request }) => {
+    await prepare(page, theme);
+    await openChat(page, await seed(request));
+    await page.getByRole("button", { name: /^Mock Echo/ }).click();
+    await expect(page.getByRole("searchbox", { name: "Search models" })).toBeFocused();
+    await settle(page, theme);
+    await expectNoHorizontalScroll(page);
+    await expect(page).toHaveScreenshot(`model-picker-${theme}.png`, { mask: dynamicBits(page) });
   });
 
   test(`sidebar, ${theme}`, async ({ page, request }, testInfo) => {

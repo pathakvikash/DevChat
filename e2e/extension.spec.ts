@@ -93,6 +93,8 @@ test("the panel frames Orrery, signed in", async () => {
   await expect(panel.locator("#setup")).toBeHidden();
   await expect(composerIn()).toBeVisible({ timeout: 60_000 });
   await expect(panel.locator("#frame")).toHaveAttribute("src", /\/c\/new\?ext=1$/);
+  // Gemini Nano (Chrome's Prompt API) runs in the frame: a cross-origin frame needs this permission.
+  await expect(panel.locator("#frame")).toHaveAttribute("allow", /language-model/);
 });
 
 test("an old connector version shows the update link, the current one does not", async () => {
@@ -287,5 +289,45 @@ test("the panel follows Orrery's theme and remembers it", async () => {
     const g = (await (await panel.locator("#frame").elementHandle())!.contentFrame())!;
     await g.evaluate(() => localStorage.removeItem("vas:theme")).catch(() => {});
     await sw.evaluate(() => chrome.storage.local.remove("theme"));
+  }
+});
+
+test("the header shows the active tab's title and the overflow menu has the panel actions", async () => {
+  await expect(panel.locator("#tabtitle")).toHaveText("Quokka Facts", { timeout: 60_000 });
+  await expect(panel.locator("#menu")).toBeHidden();
+  await panel.locator("#more").click();
+  await expect(panel.locator("#menu")).toBeVisible();
+  await expect(panel.locator("#menu").getByRole("menuitem")).toHaveText(["Open Orrery in a tab", "Server settings", "Reload panel"]);
+  await panel.keyboard.press("Escape");
+  await expect(panel.locator("#menu")).toBeHidden();
+});
+
+test("the setup checklist leaves Signed in open when opened by hand, and Retry reaches Connected", async () => {
+  await expect(composerIn()).toBeVisible({ timeout: 60_000 });
+  await panel.locator("#more").click();
+  await panel.locator("#gear").click();
+  const setup = panel.locator("#setup");
+  await expect(setup).toBeVisible();
+  await expect(panel.locator("#step-installed")).toHaveClass(/done/);
+  await expect(panel.locator("#step-signin")).not.toHaveClass(/done/);
+  await expect(panel.locator("#advanced")).toHaveJSProperty("open", true);
+  // Retry checks the session; the frame's hello then ticks Connected and hides the checklist.
+  await panel.locator("#retry").click();
+  await expect(setup).toBeHidden({ timeout: 60_000 });
+  await expect(composerIn()).toBeVisible({ timeout: 60_000 });
+});
+
+test("a signed-out panel shows Sign in with step 2 open", async () => {
+  await context.route("**/api/auth/session", (route) => route.fulfill({ json: {} }));
+  try {
+    await panel.reload();
+    await expect(panel.locator("#setup")).toBeVisible();
+    await expect(panel.locator("#step-installed")).toHaveClass(/done/);
+    await expect(panel.locator("#step-signin")).not.toHaveClass(/done/);
+    await expect(panel.locator("#step-connected")).not.toHaveClass(/done/);
+    await expect(panel.locator("#signin")).toBeVisible();
+    await expect(panel.locator("#msg")).toContainText("Not signed in");
+  } finally {
+    await context.unroute("**/api/auth/session");
   }
 });

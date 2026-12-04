@@ -28,3 +28,28 @@ export async function deleteExpiredTemporaryChats(userId: string, now = Date.now
   await prisma.conversation.deleteMany({ where: { id: { in: ids }, userId, temporary: true } });
   return ids.length;
 }
+
+/** Empty placeholder chats (never sent a message) idle longer than this are deleted the next time the list loads. */
+export const EMPTY_CHAT_TTL_MS = 60 * 60 * 1000;
+
+/** Deletes the user's untouched "New Chat" rows (nothing in them at all: no messages, side chats, note, artifacts, to-dos or queued messages; not pinned or archived) idle for over an hour. */
+export async function deleteStaleEmptyChats(userId: string, now = Date.now()) {
+  const { count } = await prisma.conversation.deleteMany({
+    where: {
+      userId,
+      title: "New Chat",
+      temporary: false,
+      pinned: false,
+      parentId: null,
+      updatedAt: { lt: new Date(now - EMPTY_CHAT_TTL_MS) },
+      archived: false,
+      note: null,
+      messages: { none: {} },
+      children: { none: {} },
+      artifacts: { none: {} },
+      todos: { none: {} },
+      queuedMessages: { none: {} },
+    },
+  });
+  return count;
+}

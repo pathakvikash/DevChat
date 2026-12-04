@@ -1,5 +1,5 @@
 // Pure helpers for the page side of the local bridge (no React, no fetch): status mapping, routing, request and save bodies.
-import { BRIDGE_MODEL_PREFIX, BRIDGE_PROTOCOL, isBridgeLocalModel, HOST_TOOLS_REFUSED, SERVER_NO_CLI, VERCEL_FOLDERS_REFUSED } from "./constants";
+import { BRIDGE_MODEL_PREFIX, BRIDGE_PROTOCOL, isBridgeLocalModel, isTextOnlyModel, HOST_TOOLS_REFUSED, SERVER_NO_CLI, VERCEL_FOLDERS_REFUSED } from "./constants";
 import { isChatMode, type ChatMode } from "@/lib/chat/modes";
 import { WEB_TEXT_PART } from "@/lib/browserExtension";
 
@@ -224,7 +224,7 @@ export function buildSavePayload(i: { messages: { id: string; role: string; part
   const assistant = i.messages[at];
   if (!assistant || assistant.role !== "assistant") return null;
   // A local model has no tools: the server refuses a tool part in its turn.
-  const parts = ((assistant.parts ?? []) as Part[]).map(cleanAssistantPart).filter((p): p is Part => !!p && !(isBridgeLocalModel(i.model) && p.type === "dynamic-tool"));
+  const parts = ((assistant.parts ?? []) as Part[]).map(cleanAssistantPart).filter((p): p is Part => !!p && !(isTextOnlyModel(i.model) && p.type === "dynamic-tool"));
   if (!parts.length) return null;
   const userMsg = [...i.messages.slice(0, at)].reverse().find((m) => m.role === "user");
   const textParts = userMsg ? ((userMsg.parts ?? []) as Part[]).filter((p) => p.type === "text").slice(0, 50).map((p) => ({ type: "text" as const, text: str(p.text, TEXT_MAX) ?? "" })) : [];

@@ -7,28 +7,44 @@
 </head>
 <body>
   <header>
-    <span>Orrery</span>
-    <button id="tab" title="Open Orrery in a tab">Open in tab</button>
-    <button id="gear" title="Settings">&#9881;</button>
+    <img class="logo" src="icons/48.png" alt="Orrery" width="20" height="20">
+    <span class="favbox"><img id="fav" class="fav" alt="" hidden><span id="fav-globe" class="fav" aria-hidden="true">&#127760;</span></span>
+    <span id="tabtitle" class="tabtitle"></span>
+    <button id="more" class="icon" aria-label="More" aria-haspopup="menu" aria-expanded="false" title="More">&#8943;</button>
+    <div id="menu" role="menu" hidden>
+      <button id="tab" role="menuitem" title="Open Orrery in a tab">Open Orrery in a tab</button>
+      <button id="gear" role="menuitem" title="Server settings">Server settings</button>
+      <button id="reload" role="menuitem">Reload panel</button>
+    </div>
   </header>
   <div id="approval" role="alertdialog" aria-labelledby="approval-text" hidden>
+    <div class="who"><span class="favbox"><img id="approval-fav" class="fav" alt="" hidden><span id="approval-globe" class="fav" aria-hidden="true">&#127760;</span></span><span id="approval-host"></span></div>
     <p id="approval-text"></p>
     <div class="row">
       <button id="allow">Allow</button>
       <button id="deny">Deny</button>
     </div>
+    <div class="countdown" aria-hidden="true"><i id="countdown"></i></div>
   </div>
   <main id="setup" hidden>
     <h1>Connect to Orrery</h1>
+    <ol id="steps">
+      <li id="step-installed" class="done"><b aria-hidden="true">&#10003;</b>Installed</li>
+      <li id="step-signin"><b aria-hidden="true">&#10003;</b><span>Signed in to <span id="host"></span></span></li>
+      <li id="step-connected"><b aria-hidden="true">&#10003;</b>Connected</li>
+    </ol>
     <p id="msg">Sign in to your Orrery server to use it here.</p>
-    <label>Server URL <input id="server" type="url" placeholder="https://..."></label>
     <div class="row">
-      <button id="save">Save</button>
       <button id="signin">Sign in</button>
       <button id="retry">Retry</button>
     </div>
+    <details id="advanced">
+      <summary>Use a different Orrery address</summary>
+      <label>Server URL <input id="server" type="url" placeholder="https://..."></label>
+      <div class="row"><button id="save">Save</button></div>
+    </details>
   </main>
-  <iframe id="frame" hidden allow="clipboard-write; microphone"></iframe>
+  <iframe id="frame" hidden allow="clipboard-write; microphone; language-model"></iframe>
   <script type="module" src="panel.js"></script>
 </body>
 </html>

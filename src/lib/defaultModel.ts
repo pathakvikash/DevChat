@@ -1,5 +1,5 @@
 import { isBridgeModel } from "@/lib/bridge/client";
-import { isBridgeLocalModel } from "@/lib/bridge/constants";
+import { isChromeAiModel, isBridgeLocalModel } from "@/lib/bridge/constants";
 
 /** The built-in preference for a new chat: Claude Haiku 5.5, through Anthropic's own API, else through OpenRouter. */
 export const PREFERRED_MODEL_ID = "anthropic/claude-haiku-5-5"; // `<provider id>/<Anthropic API id>`, as models.ts lists it
@@ -38,7 +38,7 @@ export function rankDefaultModels(saved: string | null | undefined, models: List
     ...(namedOnly ? [] : usable),
   ];
   const out = ranked.filter((m, i) => ranked.findIndex((x) => x.id === m.id) === i);
-  if (keepBridge && saved && !out.some((m) => m.id === saved) && (isBridgeModel(saved) || isBridgeLocalModel(saved))) out.unshift({ id: saved });
+  if (keepBridge && saved && !out.some((m) => m.id === saved) && (isBridgeModel(saved) || isBridgeLocalModel(saved) || isChromeAiModel(saved))) out.unshift({ id: saved });
   return out;
 }
 

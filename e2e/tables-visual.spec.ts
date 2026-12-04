@@ -68,7 +68,7 @@ for (const theme of THEMES) {
     for (const t of (await (await request.get("/api/tables")).json()) as Array<{ id: string }>) await request.delete(`/api/tables/${t.id}`);
     const { id } = await (await request.post("/api/tables", { data: { name: "Job leads" } })).json();
     await page.goto(`/tables/${id}`);
-    await expect(page.getByText("No rows yet. Run a workflow that saves here.")).toBeVisible();
+    await expect(page.getByText("No rows yet. Add one, or run a workflow that saves here.")).toBeVisible();
     await settle(page, theme);
     await expect(page).toHaveScreenshot(`table-empty-${theme}.png`);
   });

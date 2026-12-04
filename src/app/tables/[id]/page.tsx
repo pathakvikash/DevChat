@@ -4,7 +4,7 @@ import { BrandIcon } from "@/app/components/BrandIcon";
 import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Download, ExternalLink, Lock, Search, Sheet, ShieldQuestion, Table2, Trash2 } from "lucide-react";
+import { Download, ExternalLink, Lock, Plus, Search, Sheet, ShieldQuestion, Table2, Trash2 } from "lucide-react";
 import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
 import { useToast } from "@/app/components/Toast";
 import { connectHref } from "@/app/components/GoogleConnection";
@@ -96,6 +96,35 @@ function StatusSelect({ label, value, options, onCommit }: { label: string; valu
   );
 }
 
+/** A cell being typed in: Enter or leaving saves, Esc cancels. A long text takes Shift+Enter for a new line. */
+function CellEditor({ label, col, value, autoFocus, onSave, onCancel }: { label: string; col: Column; value: string; autoFocus?: boolean; onSave: (v: string) => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState(value);
+  const done = useRef(false);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) onSave(draft);
+    else onCancel();
+  };
+  const props = {
+    "aria-label": label,
+    value: draft,
+    autoFocus,
+    onChange: (e: React.ChangeEvent<HTMLInputElement & HTMLTextAreaElement>) => setDraft(e.target.value),
+    onBlur: () => finish(true),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Escape") finish(false);
+      else if (e.key === "Enter" && !(col.type === "longtext" && e.shiftKey)) {
+        e.preventDefault();
+        finish(true);
+      }
+    },
+    className: "focus-ring glass-input w-full min-w-[8rem] rounded-[var(--glass-radius-sm)] px-2 py-1 text-sm",
+  };
+  if (col.type === "longtext") return <textarea rows={2} {...props} />;
+  return <input type={col.type === "number" ? "number" : col.type === "date" ? "date" : col.type === "url" ? "url" : "text"} step={col.type === "number" ? "any" : undefined} {...props} />;
+}
+
 export default function TablePage({ params }: { params: Promise<{ id: string }> }) {
   // useSearchParams (pick mode) needs a Suspense boundary above it.
   return (
@@ -124,6 +153,8 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<TableRow | null>(null);
   const [syncing, setSyncing] = useState(false);
+  // The cell being typed in (a row id and a column key), if any.
+  const [editing, setEditing] = useState<{ rowId: string; key: string } | null>(null);
   // True after Google refused a refresh: the button turns into Reconnect Google.
   const [reconnect, setReconnect] = useState(false);
   const resumed = useRef(false);
@@ -310,6 +341,39 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
     toast(`Couldn't continue the run. ${(await res.json().catch(() => ({}))).error ?? "Try again."}`, "error");
   }
 
+  /** Adds an empty row at the top and opens its first cell for typing. */
+  async function addRow() {
+    const res = await fetch(`/api/tables/${id}/rows`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(status ? { status } : {}) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return toast(body.error ?? "Couldn't add the row. Try again.", "error");
+    setRows((r) => [body as TableRow, ...(r ?? [])]);
+    setTable((t) => (t ? { ...t, rowCount: t.rowCount + 1 } : t));
+    if (first) setEditing({ rowId: body.id, key: first });
+  }
+
+  async function saveCell(r: TableRow, c: Column, value: string) {
+    setEditing(null);
+    if (value.trim() === cellText(r.data[c.key]).trim()) return;
+    const res = await fetch(`/api/tables/${id}/rows/${r.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data: { [c.key]: value.trim() } }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) return toast(body.error ?? "Couldn't save the cell. Try again.", "error");
+    setRows((all) => (all ?? []).map((x) => (x.id === r.id ? { ...x, data: body.data, updatedAt: body.updatedAt } : x)));
+  }
+
+  async function deleteRow(r: TableRow) {
+    if (!window.confirm(`Delete “${titleOf(r)}”? This can't be undone.`)) return;
+    const res = await fetch(`/api/tables/${id}/rows`, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: [r.id] }) });
+    if (!res.ok) return toast("Couldn't delete the row. Try again.", "error");
+    setRows((all) => (all ?? []).filter((x) => x.id !== r.id));
+    setPicked((p) => {
+      const n = new Set(p);
+      n.delete(r.id);
+      return n;
+    });
+    setTable((t) => (t ? { ...t, rowCount: Math.max(0, t.rowCount - 1) } : t));
+    toast("Row deleted", "success");
+  }
+
   async function deletePicked() {
     const ids = [...picked];
     if (!window.confirm(`Delete ${ids.length} ${ids.length === 1 ? "row" : "rows"}? This can't be undone.`)) return;
@@ -428,6 +492,11 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
                 Show only rows on offer
               </button>
             )}
+            {!pick && (
+              <button type="button" onClick={() => void addRow()} className="focus-ring glass-button inline-flex h-9 items-center gap-1.5 rounded-[var(--glass-radius-md)] px-3 text-sm font-medium">
+                <Plus size={14} aria-hidden="true" /> Add row
+              </button>
+            )}
             {picked.size > 0 && !pick && (
               <>
                 <select
@@ -453,7 +522,12 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
           ) : visible.length === 0 ? (
             <div className="glass-card rounded-[var(--glass-radius-xl)] border-dashed p-12 text-center">
               <Table2 size={32} className="mx-auto mb-3 text-zinc-500" aria-hidden="true" />
-              <p className="text-sm text-zinc-400">{q || status ? "No rows match." : "No rows yet. Run a workflow that saves here."}</p>
+              <p className="text-sm text-zinc-400">{q || status ? "No rows match." : "No rows yet. Add one, or run a workflow that saves here."}</p>
+              {!q && !status && !pick && (
+                <button type="button" onClick={() => void addRow()} className="focus-ring glass-button-primary mt-4 inline-flex h-9 items-center gap-1.5 rounded-[var(--glass-radius-md)] px-3 text-sm font-medium text-white">
+                  <Plus size={14} aria-hidden="true" /> Add row
+                </button>
+              )}
             </div>
           ) : (
             <div className="glass-card max-h-[70vh] overflow-auto rounded-[var(--glass-radius-lg)]">
@@ -484,6 +558,11 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
                       ) : (
                         <th key="status" scope="col" className="px-3 py-2 font-medium">Status</th>
                       ),
+                    )}
+                    {!pick && (
+                      <th scope="col" className="w-10 px-2 py-2">
+                        <span className="sr-only">Actions</span>
+                      </th>
                     )}
                   </tr>
                 </thead>
@@ -527,14 +606,43 @@ function TableView({ params }: { params: Promise<{ id: string }> }) {
                             </button>
                           );
                         }
+                        const isEditing = !pick && editing?.rowId === r.id && editing.key === c.key;
                         return (
-                          <td key={c.key} title={text} className={`truncate px-3 py-2 text-zinc-200 ${sticky}`}>
-                            {body}
+                          <td
+                            key={c.key}
+                            data-col={c.key}
+                            title={isEditing ? undefined : text}
+                            tabIndex={pick || isEditing ? undefined : 0}
+                            onClick={(e) => {
+                              if (!pick && !isEditing && !(e.target as HTMLElement).closest("a,button")) setEditing({ rowId: r.id, key: c.key });
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && e.target === e.currentTarget && !pick) setEditing({ rowId: r.id, key: c.key });
+                            }}
+                            className={`${isEditing ? "" : "truncate"} px-3 py-2 text-zinc-200 ${pick ? "" : "cursor-text"} ${sticky}`}
+                          >
+                            {isEditing ? <CellEditor label={`${c.label || c.key} of ${titleOf(r)}`} col={c} value={text} autoFocus onSave={(v) => void saveCell(r, c, v)} onCancel={() => setEditing(null)} /> : body}
                           </td>
                         );
                       })}
+                      {!pick && (
+                        <td className="px-2 py-2">
+                          <button type="button" aria-label="Remove row" title="Delete row" onClick={() => void deleteRow(r)} className="focus-ring inline-flex h-8 w-8 items-center justify-center rounded-[var(--glass-radius-sm)] text-zinc-400 hover:text-red-400">
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
+                  {!pick && (
+                    <tr>
+                      <td colSpan={layout.length + 2} className="px-3 py-1">
+                        <button type="button" onClick={() => void addRow()} className="focus-ring inline-flex h-8 items-center gap-1.5 rounded-[var(--glass-radius-sm)] px-2 text-sm text-zinc-400 hover:text-zinc-100">
+                          <Plus size={14} aria-hidden="true" /> New row
+                        </button>
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

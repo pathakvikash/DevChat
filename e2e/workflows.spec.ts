@@ -179,17 +179,26 @@ test("a stale running run becomes Interrupted, and Resume continues from the car
   expect((await (await request.get(`/api/workflow-runs/${runId}?node=digest`)).json()).output.text).toBe(DIGEST);
 });
 
-test("the list shows each workflow with its last run, and New workflow starts from a template", async ({ page, request }) => {
+test("the page opens on a template gallery, and Blank creates an empty workflow", async ({ page }) => {
+  await page.goto("/workflows");
+  await expect(page.getByRole("heading", { name: "Start from a template" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your workflows" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Connect Google Sheets in Settings/ })).toBeVisible();
+  await page.getByRole("region", { name: "Start from a template" }).getByRole("button", { name: /^Blank/ }).click();
+  await expect(page).toHaveURL(/\/workflows\/[^/]+$/);
+});
+
+test("the list shows each workflow with its last run, and a template card starts a workflow", async ({ page, request }) => {
   const id = await createNews(request);
   await runToEnd(request, id);
 
   await page.goto("/workflows");
-  const row = page.getByRole("listitem").filter({ hasText: "News digest" });
+  const row = page.getByRole("listitem").filter({ hasText: /\d+ cards/ });
+  await expect(row).toContainText("News digest");
   await expect(row).toContainText("7 cards");
   await expect(row).toContainText("Done");
 
-  await page.getByRole("button", { name: /New workflow/ }).click();
-  await page.getByRole("menuitem", { name: /News digest/ }).click();
+  await page.getByRole("button", { name: /^News digest/ }).click();
   await expect(page).toHaveURL(/\/workflows\/[^/]+$/);
   await expect(page.getByRole("group", { name: /Search the news/ })).toBeVisible();
   await expect(page.getByRole("group", { name: /Post to a chat/ })).toBeVisible();
