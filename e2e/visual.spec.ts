@@ -65,6 +65,16 @@ for (const theme of THEMES) {
     await expect(page).toHaveScreenshot(`chat-reply-tool-${theme}.png`, { mask: dynamicBits(page) });
   });
 
+  test(`model picker, ${theme}`, async ({ page, request }) => {
+    await prepare(page, theme);
+    await openChat(page, await seed(request));
+    await page.getByRole("button", { name: /^Mock Echo/ }).click();
+    await expect(page.getByRole("searchbox", { name: "Search models" })).toBeFocused();
+    await settle(page, theme);
+    await expectNoHorizontalScroll(page);
+    await expect(page).toHaveScreenshot(`model-picker-${theme}.png`, { mask: dynamicBits(page) });
+  });
+
   test(`sidebar, ${theme}`, async ({ page, request }, testInfo) => {
     await prepare(page, theme);
     await openChat(page, await seed(request));
