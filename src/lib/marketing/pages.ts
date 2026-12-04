@@ -152,7 +152,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     slug: "workflows",
     title: "Automate Workflows With AI: Workflow Builder | Orrery",
     description:
-      "Build a no-code AI workflow on a canvas in Orrery: describe it or start from a template, connect cards for search, agents and tables, then run it.",
+      "Build a no-code AI workflow in Orrery: pick a colourful template card or describe it, connect cards for search, agents and tables, then run it on a canvas.",
     h1: "Automate workflows with an AI workflow builder",
     label: "AI workflows",
     blurb: "Describe a job, or start from a template, and run it as cards on a canvas.",
@@ -874,7 +874,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     slug: "tables",
     title: "Save AI Workflow Results to a Table | Orrery",
     description:
-      "Orrery workflows can save their results to a table. Search the rows, filter by status, change a status, export CSV or sync to Google Sheets.",
+      "Start a table from a starter card, or let a workflow save results to one. Search rows, filter by status, change a status, export CSV or sync to Google Sheets.",
     h1: "Save AI workflow results to tables you can filter and export",
     label: "tables",
     blurb: "Rows your workflows save, with a status you can change, CSV export and Google Sheets sync.",
@@ -883,7 +883,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     sections: [
       {
         h2: "Tables come from workflows",
-        p: "A workflow's Save to table card creates a table and fills it. The Tables page has no New table button.",
+        p: "A workflow's Save to table card creates a table and fills it. You can also start one from a starter card on the Tables page: Blank, Expense tracker, Reading list, Job applications, Contacts or Project tasks.",
         bullets: [
           "Tables are listed with their row count and when they last changed.",
           "A table filled from private sources is marked Private, and workflows cannot send what is in it to the web.",
@@ -915,7 +915,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     faq: [
       {
         q: "How do I create a table?",
-        a: "Add a Save to table card to a workflow and run it. The Tables page itself has no New table button.",
+        a: "Pick a starter card on the Tables page, or add a Save to table card to a workflow and run it. A starter gives you the columns; a workflow fills the rows.",
       },
       {
         q: "Can I get my rows into a spreadsheet?",

@@ -79,9 +79,23 @@ test("running News twice leaves no duplicates, and the second run stops at the F
   await expect(page.getByText("Nothing left after New articles").first()).toBeVisible();
 });
 
+test("a starter card creates a table with its columns and opens it", async ({ page, request }) => {
+  await page.goto("/tables");
+  const starters = page.getByRole("region", { name: "Start a table" }).getByRole("button");
+  await expect(starters).toHaveCount(6);
+  await starters.filter({ hasText: "Reading list" }).click();
+  await expect(page).toHaveURL(/\/tables\/[^/]+$/);
+  const id = page.url().split("/").pop()!;
+  const made = await (await request.get(`/api/tables/${id}`)).json();
+  expect(made.name).toBe("Reading list");
+  expect(made.columns.map((c: { key: string }) => c.key)).toEqual(["title", "url", "notes"]);
+  expect(made.statuses).toEqual(["to read", "reading", "done"]);
+  await request.delete(`/api/tables/${id}`);
+});
+
 test("the table list and the table view show what the run saved", async ({ page, request }) => {
   await page.goto("/tables");
-  await expect(page.getByText("No tables yet. A workflow's Save to table card creates one.")).toBeVisible();
+  await expect(page.getByText("Nothing here yet. Pick a starter above, or let a workflow's Save to table card create one.")).toBeVisible();
 
   await runToEnd(request, await createNews(request));
   await page.goto("/tables");

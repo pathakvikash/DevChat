@@ -11,11 +11,10 @@ async function clearWorkflows(request: APIRequestContext) {
   for (const w of (await (await request.get("/api/workflows")).json()) as Array<{ id: string }>) await request.delete(`/api/workflows/${w.id}`);
 }
 
-/** Creates a workflow from the New workflow menu and returns its id. */
+/** Creates a workflow from its template card and returns its id. */
 async function createFromMenu(page: Page, label: string): Promise<string> {
   await page.goto("/workflows");
-  await page.getByRole("button", { name: "New workflow" }).click();
-  await page.getByRole("menuitem", { name: new RegExp(`^${label}`) }).click();
+  await page.getByRole("button", { name: new RegExp(label) }).click(); // not anchored: a Local card's badge comes before its title
   await page.waitForURL(/\/workflows\/[^/]+$/);
   return page.url().split("/").pop()!;
 }
@@ -36,18 +35,14 @@ test.beforeEach(async ({ page, request }) => {
   await deleteAllChats(request);
 });
 
-test("the New workflow menu lists the two explainers after the others, the folder one marked Local", async ({ page }) => {
+test("the template gallery lists the two explainers after the others, the folder one marked Local", async ({ page }) => {
   await page.goto("/workflows");
-  await page.getByRole("button", { name: "New workflow" }).click();
-  const items = page.getByRole("menuitem");
-  await expect(items).toHaveCount(7); // 3 originals, 2 explainers, 2 GTM
-  await expect(items.filter({ hasText: "Explain a GitHub repo" })).toHaveCount(1);
-  const folder = items.filter({ hasText: "Explain a project folder" });
+  const cards = page.getByRole("region", { name: "Start from a template" }).getByRole("button");
+  await expect(cards).toHaveCount(7); // 3 originals, 2 explainers, 2 GTM
+  await expect(cards.filter({ hasText: "Explain a GitHub repo" })).toHaveCount(1);
+  const folder = cards.filter({ hasText: "Explain a project folder" });
   await expect(folder).toContainText("Local");
   await expect(folder).toBeEnabled();
-  await page.mouse.move(2, 2);
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.getByRole("menu")).toHaveScreenshot("new-workflow-menu-dark.png");
 });
 
 test("Explain a GitHub repo runs on the stubbed GitHub API and posts a chat with a drawn diagram", async ({ page, request }) => {
