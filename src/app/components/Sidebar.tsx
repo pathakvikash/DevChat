@@ -149,6 +149,8 @@ export default function Sidebar() {
   }, [refetch]);
 
   const filteredConversations = conversations.filter((c) => {
+    // An untouched placeholder chat (opened, nothing sent) stays out of the list unless it is the one open now.
+    if (c.title === "New Chat" && c._count?.messages === 0 && !c.pinned && pathname !== `/c/${c.id}`) return false;
     const matchesSearch = c.title.toLowerCase().includes(searchInput.toLowerCase());
     if (!matchesSearch) return false;
     return view === "archived" ? c.archived === true : c.archived !== true;
