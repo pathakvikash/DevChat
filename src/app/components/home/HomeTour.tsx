@@ -29,13 +29,13 @@ import {
 import { EASE_OUT, Reveal } from "./Reveal";
 import { ModesScene } from "./ModesScene";
 import { useScrollTo } from "./SmoothScroll";
-import { PROVIDER_ICON_PATHS, type ProviderIconKey } from "./providerIcons";
+import { BrandIcon } from "../BrandIcon";
 
 const linkBtn =
   "glass inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm text-[var(--foreground)]/80 transition hover:bg-[var(--glass-bg-hover)] hover:text-[var(--foreground)]";
 
-// `icon` is a brand mark from providerIcons.ts.
-const PROVIDERS: { name: string; icon?: ProviderIconKey; host?: boolean }[] = [
+// `icon` is a brand slug from src/lib/brandIcons.ts.
+const PROVIDERS: { name: string; icon?: string; host?: boolean }[] = [
   { name: "Anthropic", icon: "anthropic" },
   { name: "OpenAI", icon: "openai" },
   { name: "Google Gemini", icon: "googlegemini" },
@@ -253,13 +253,7 @@ export const HomeTour = memo(function HomeTour({ hostTools }: { hostTools: boole
                 delay={0.06 * i}
                 className="glass flex items-center gap-2 rounded-full px-4 py-2 text-sm text-[var(--foreground)]/70"
               >
-                {p.icon ? (
-                  <svg viewBox="0 0 24 24" className="size-4 shrink-0 fill-current" aria-hidden>
-                    <path d={PROVIDER_ICON_PATHS[p.icon]} />
-                  </svg>
-                ) : (
-                  <Terminal size={16} className="shrink-0" aria-hidden />
-                )}
+                <BrandIcon brand={p.icon ?? ""} fallback={<Terminal size={16} className="shrink-0" aria-hidden />} />
                 {p.name}
               </Reveal>
             ))}
