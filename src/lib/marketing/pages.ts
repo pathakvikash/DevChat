@@ -229,7 +229,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
           "An empty chat shows prompt suggestions based on the tab's title and URL, without reading its contents.",
           "The composer keeps its controls compact in the narrow side panel; attachments and the folder picker are under +.",
           "If the panel asks you to sign in, use its Sign in button, which opens Orrery in a normal tab, then press Retry.",
-          "The gear in the panel points the extension at a different Orrery address.",
+          "The ⋯ menu in the panel header points the extension at a different Orrery address.",
         ],
       },
       {
