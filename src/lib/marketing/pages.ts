@@ -874,7 +874,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     slug: "tables",
     title: "Save AI Workflow Results to a Table | Orrery",
     description:
-      "Start a table from a starter card, or let a workflow save results to one. Search rows, filter by status, change a status, export CSV or sync to Google Sheets.",
+      "Start a table from a starter card, or let a workflow save results to one. Add rows by hand, search, filter by status, export CSV or sync to Google Sheets.",
     h1: "Save AI workflow results to tables you can filter and export",
     label: "tables",
     blurb: "Rows your workflows save, with a status you can change, CSV export and Google Sheets sync.",
@@ -894,6 +894,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         p: "Open a table to see its rows in a grid.",
         bullets: [
           "Search rows, or filter by status.",
+          "Add Row adds a blank row. Click a cell to type in it: Enter or clicking away saves, Esc cancels. The bin on a row deletes it.",
           "Change a row's status, or tick several rows and set their status together.",
           "Open a row to read all its fields, and delete the rows you do not want.",
         ],
@@ -915,7 +916,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     faq: [
       {
         q: "How do I create a table?",
-        a: "Pick a starter card on the Tables page, or add a Save to table card to a workflow and run it. A starter gives you the columns; a workflow fills the rows.",
+        a: "Pick a starter card on the Tables page, or add a Save to table card to a workflow and run it. A starter gives you the columns; you or a workflow fill the rows.",
       },
       {
         q: "Can I get my rows into a spreadsheet?",

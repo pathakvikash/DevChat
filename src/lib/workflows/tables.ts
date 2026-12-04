@@ -287,3 +287,27 @@ export async function offeredRows(tableId: string, statuses: string[], ids: stri
   const byId = new Map(rows.map((r) => [r.id, item(r, parseRowData(r.data))]));
   return ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
 }
+
+export const MAX_CELL_CHARS = 5000;
+
+/**
+ * Cells typed by hand: only the table's columns, text capped at MAX_CELL_CHARS, numbers finite. An empty cell is `null`
+ * (meaning "clear it" on update). Returns an error message when something is off.
+ */
+export function cleanCells(columns: Column[], input: unknown): { cells: Record<string, string | number | null> } | { error: string } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "data must be an object of cells" };
+  const cells: Record<string, string | number | null> = {};
+  for (const [k, v] of Object.entries(input)) {
+    const col = columns.find((c) => c.key === k);
+    if (!col) return { error: `Unknown column “${k}”` };
+    if (v === null || v === "") cells[k] = null;
+    else if (col.type === "number") {
+      const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+      if (!Number.isFinite(n)) return { error: `“${col.label || col.key}” needs a number` };
+      cells[k] = n;
+    } else if (typeof v !== "string") return { error: `“${col.label || col.key}” needs text` };
+    else if (v.length > MAX_CELL_CHARS) return { error: `“${col.label || col.key}” can hold up to ${MAX_CELL_CHARS} characters` };
+    else cells[k] = v;
+  }
+  return { cells };
+}

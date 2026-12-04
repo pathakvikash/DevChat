@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { withUser } from "@/lib/workflows/http";
-import { loadTable, parseRowData } from "@/lib/workflows/tables";
+import { cleanCells, loadTable, MAX_TABLE_ROWS, parseRowData } from "@/lib/workflows/tables";
 
 type Ctx = { params: Promise<{ id: string }> };
 const PAGE = 100;
@@ -42,6 +42,24 @@ export async function GET(req: NextRequest, { params }: Ctx) {
       rows: page.map((r) => ({ id: r.id, key: r.key, status: r.status, data: parseRowData(r.data), createdAt: r.createdAt, updatedAt: r.updatedAt })),
       nextCursor: more ? page[page.length - 1].id : null,
     });
+  });
+}
+
+/** `{ data?, status? }`: add a row by hand (no dedupe key). Empty cells are left out. */
+export async function POST(req: NextRequest, { params }: Ctx) {
+  const { id } = await params;
+  return withUser(async (userId) => {
+    const table = await loadTable(userId, id);
+    if (!table) return NextResponse.json({ error: "Table not found" }, { status: 404 });
+    const body = (await req.json().catch(() => null)) as { data?: unknown; status?: unknown } | null;
+    const status = body?.status ?? table.statuses[0];
+    if (typeof status !== "string" || !table.statuses.includes(status)) return NextResponse.json({ error: `Status must be one of: ${table.statuses.join(", ")}` }, { status: 400 });
+    const c = cleanCells(table.columns, body?.data ?? {});
+    if ("error" in c) return NextResponse.json({ error: c.error }, { status: 400 });
+    if ((await prisma.dataTableRow.count({ where: { tableId: id } })) >= MAX_TABLE_ROWS) return NextResponse.json({ error: `A table can hold ${MAX_TABLE_ROWS.toLocaleString("en-US")} rows` }, { status: 409 });
+    const data = Object.fromEntries(Object.entries(c.cells).filter(([, v]) => v !== null));
+    const r = await prisma.dataTableRow.create({ data: { tableId: id, status, data: JSON.stringify(data) } });
+    return NextResponse.json({ id: r.id, key: r.key, status: r.status, data, createdAt: r.createdAt, updatedAt: r.updatedAt }, { status: 201 });
   });
 }
 
