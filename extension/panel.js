@@ -14,13 +14,32 @@ const send = (m) => frame.contentWindow?.postMessage({ ns: NS, v: 1, ...m }, ori
 const tabInfo = (t) => safeTabInfo(t);
 const activeTab = async () => (await chrome.tabs.query({ active: true, windowId: winId }))[0];
 
-function showSetup(msg) {
+// Checklist: 1 Installed (always), 2 Signed in (`signedIn`), 3 Connected (the frame's hello hides this screen).
+function showSetup(msg, signedIn = false) {
   ready = false;
   frame.hidden = true;
   frame.removeAttribute("src");
   $("setup").hidden = false;
   $("server").value = server;
+  $("host").textContent = new URL(server).host;
+  $("step-signin").classList.toggle("done", signedIn);
+  $("signin").hidden = signedIn;
   if (msg) $("msg").textContent = msg;
+}
+
+// A site's favicon, or the globe glyph when there is none or it fails to load.
+function setFavicon(imgId, globeId, tab) {
+  const img = $(imgId);
+  const url = /^https?:/.test(tab?.favIconUrl ?? "") ? tab.favIconUrl : "";
+  img.onerror = () => { img.hidden = true; $(globeId).hidden = false; };
+  img.hidden = !url;
+  $(globeId).hidden = !!url;
+  if (url) img.src = url;
+}
+function showTab(t) {
+  $("tabtitle").textContent = t?.title || "";
+  $("tabtitle").title = t?.title || "";
+  setFavicon("fav", "fav-globe", t);
 }
 
 // Follows Orrery's theme (exact strings only). The last one is remembered so the panel opens in it before the frame loads.
@@ -38,8 +57,8 @@ async function start() {
   } catch {
     return showSetup(`Cannot reach ${server}. Check the URL, then Retry.`);
   }
-  $("setup").hidden = true;
-  frame.hidden = false;
+  // Keep the checklist up (step 3 pending) until the frame's hello arrives.
+  showSetup("Connecting to Orrery…", true);
   frame.src = `${server}/c/new?ext=1`;
 }
 
@@ -51,8 +70,17 @@ $("save").onclick = async () => {
 };
 $("signin").onclick = () => chrome.tabs.create({ url: server });
 $("retry").onclick = start;
+const menu = $("menu");
+const toggleMenu = (open = menu.hidden) => {
+  menu.hidden = !open;
+  $("more").setAttribute("aria-expanded", String(open));
+};
+$("more").onclick = (e) => { e.stopPropagation(); toggleMenu(); };
+document.addEventListener("click", () => toggleMenu(false));
+document.addEventListener("keydown", (e) => e.key === "Escape" && toggleMenu(false));
 $("tab").onclick = () => chrome.tabs.create({ url: server });
-$("gear").onclick = () => showSetup("Server settings");
+$("gear").onclick = () => { $("advanced").open = true; showSetup("Server settings"); };
+$("reload").onclick = () => location.reload();
 
 // ---- bridge ----
 window.addEventListener("message", async (e) => {
@@ -64,7 +92,11 @@ window.addEventListener("message", async (e) => {
     denyAll();
     send({ type: "ready", version: chrome.runtime.getManifest().version });
     ready = true;
-    send({ type: "tab-info", tab: tabInfo(await activeTab()) });
+    $("setup").hidden = true;
+    frame.hidden = false;
+    const t = await activeTab();
+    showTab(t);
+    send({ type: "tab-info", tab: tabInfo(t) });
     deliverPending();
   } else if (m.type === "theme" && (m.theme === "dark" || m.theme === "light")) {
     setTheme(m.theme);
@@ -111,15 +143,24 @@ function next() {
     next();
   };
   $("approval-text").textContent = q.text;
+  $("approval-host").textContent = q.host || "Orrery";
+  setFavicon("approval-fav", "approval-globe", { favIconUrl: q.favicon });
   allow.disabled = true;
   allow.onclick = () => current?.(true);
   $("deny").onclick = () => current?.(false);
-  timers.push(setTimeout(() => (allow.disabled = false), INERT), setTimeout(() => current?.(false), q.deadline - Date.now()));
+  const left = q.deadline - Date.now();
+  const bar = $("countdown");
+  bar.style.transition = "none";
+  bar.style.transform = "scaleX(1)";
   $("approval").hidden = false;
+  bar.getBoundingClientRect(); // restart the transition from full
+  bar.style.transition = `transform ${left}ms linear`;
+  bar.style.transform = "scaleX(0)";
+  timers.push(setTimeout(() => (allow.disabled = false), INERT), setTimeout(() => current?.(false), left));
 }
-function approve(text, deadline = Date.now() + TTL) {
+function approve(text, deadline = Date.now() + TTL, site = {}) {
   return new Promise((resolve) => {
-    queue.push({ text, deadline, resolve });
+    queue.push({ text, deadline, resolve, ...site });
     next();
   });
 }
@@ -134,7 +175,7 @@ async function handle(method, p) {
     if (needsApproval(method, p, (await activeTab())?.id)) {
       let host = "";
       try { host = new URL(tab.url).host; } catch {}
-      if (!(await approve(`Orrery wants to read the tab “${clip(tab.title, 80)}” (${host}).`, asked + TTL))) throw new Error(DECLINED);
+      if (!(await approve(`Orrery wants to read the tab “${clip(tab.title, 80)}” (${host}).`, asked + TTL, { host, favicon: tab.favIconUrl }))) throw new Error(DECLINED);
       const now = await chrome.tabs.get(tab.id);
       if (now.url !== tab.url || now.windowId !== winId) throw new Error("The tab changed; ask again.");
     }
@@ -160,10 +201,16 @@ async function handle(method, p) {
 
 // ---- tab events ----
 chrome.tabs.onActivated.addListener(async (i) => {
-  if (ready && i.windowId === winId) send({ type: "tab-info", tab: tabInfo(await chrome.tabs.get(i.tabId)) });
+  if (!ready || i.windowId !== winId) return;
+  const t = await chrome.tabs.get(i.tabId);
+  showTab(t);
+  send({ type: "tab-info", tab: tabInfo(t) });
 });
 chrome.tabs.onUpdated.addListener((_id, c, t) => {
-  if (ready && t.active && t.windowId === winId && c.status === "complete") send({ type: "tab-info", tab: tabInfo(t) });
+  if (ready && t.active && t.windowId === winId && c.status === "complete") {
+    showTab(t);
+    send({ type: "tab-info", tab: tabInfo(t) });
+  }
 });
 
 // ---- pending actions from the context menu ----
