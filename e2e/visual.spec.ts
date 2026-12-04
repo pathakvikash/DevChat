@@ -9,6 +9,7 @@ const SETTINGS_SCREENS = [
   { path: "/settings", title: "General", screenshot: "settings-general" },
   { path: "/settings/preferences", title: "Preferences", screenshot: "settings-preferences" },
   { path: "/settings/ai", title: "AI settings", screenshot: "settings-ai" },
+  { path: "/settings/extension", title: "Browser extension", screenshot: "settings-extension" },
 ] as const;
 
 /** A fixed sidebar: one pinned chat, one plain chat, and the chat each test opens. */

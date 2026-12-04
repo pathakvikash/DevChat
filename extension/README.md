@@ -15,7 +15,7 @@ Change the shortcut at `chrome://extensions/shortcuts`.
 
 ## Change the server
 
-Default is `https://dev-chat-beta.vercel.app`. Click the gear in the panel, enter another http(s) URL, Save.
+Default is `https://dev-chat-beta.vercel.app`. Open the ⋯ menu in the panel, choose Server settings, enter another http(s) URL under "Use a different Orrery address", Save.
 That Orrery must allow this extension id (it does by default; `ORRERY_EXTENSION_IDS` adds more).
 
 ## Permissions
