@@ -741,3 +741,52 @@ html:has(#tour) {
     translate: 0 -20% !important;
   }
 }
+
+/* FeatureCard accents: RGB channels so one rule can tint the background, ring, glow and icon. Dark uses the 400 shades, light the 600 shades. */
+:root {
+  --fc-violet: 167 139 250;
+  --fc-blue: 96 165 250;
+  --fc-emerald: 52 211 153;
+  --fc-amber: 251 191 36;
+  --fc-rose: 251 113 133;
+  --fc-cyan: 34 211 238;
+  --fc-tint-a: 0.16;
+  --fc-ring-a: 0.28;
+  --fc-ring-hover-a: 0.6;
+  --fc-glow-a: 0.18;
+  --fc-icon-a: 0.18;
+}
+[data-theme="light"] {
+  --fc-violet: 124 58 237;
+  --fc-blue: 37 99 235;
+  --fc-emerald: 5 150 105;
+  --fc-amber: 217 119 6;
+  --fc-rose: 225 29 72;
+  --fc-cyan: 8 145 178;
+  --fc-tint-a: 0.09;
+  --fc-ring-a: 0.22;
+  --fc-ring-hover-a: 0.5;
+  --fc-glow-a: 0;
+  --fc-icon-a: 0.12;
+}
+.feature-card {
+  --fc: var(--fc-violet);
+  background: linear-gradient(135deg, rgb(var(--fc) / var(--fc-tint-a)), transparent 75%), var(--background);
+  box-shadow: inset 0 0 0 1px rgb(var(--fc) / var(--fc-ring-a)), 0 0 24px rgb(var(--fc) / var(--fc-glow-a));
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+.feature-card[data-accent="blue"] { --fc: var(--fc-blue); }
+.feature-card[data-accent="emerald"] { --fc: var(--fc-emerald); }
+.feature-card[data-accent="amber"] { --fc: var(--fc-amber); }
+.feature-card[data-accent="rose"] { --fc: var(--fc-rose); }
+.feature-card[data-accent="cyan"] { --fc: var(--fc-cyan); }
+.feature-card:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 0 0 1px rgb(var(--fc) / var(--fc-ring-hover-a)), 0 6px 28px rgb(var(--fc) / calc(var(--fc-glow-a) + 0.1));
+}
+.feature-card:focus-visible { outline: 2px solid rgb(var(--fc)); outline-offset: 2px; }
+.feature-card-icon { background: rgb(var(--fc) / var(--fc-icon-a)); color: rgb(var(--fc)); }
+@media (prefers-reduced-motion: reduce) {
+  .feature-card { transition: none; }
+  .feature-card:hover { transform: none !important; }
+}

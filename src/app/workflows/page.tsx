@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Play, Plus, Workflow } from "lucide-react";
+import { Briefcase, FileText, FolderSearch, GitFork, Megaphone, Newspaper, Play, Repeat, Workflow } from "lucide-react";
 import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
 import { getRelativeTime } from "@/app/components/MessageActions";
+import FeatureCard, { type Accent } from "@/app/components/FeatureCard";
 import { useToast } from "@/app/components/Toast";
 import { TEMPLATE_OPTIONS, type TemplateKind } from "@/lib/workflows/templates";
 import { runStatus, StatusBadge } from "./components/RunStatus";
@@ -19,12 +20,20 @@ interface Row {
   lastRun: { id: string; state: RunState; startedAt: string } | null;
 }
 
+const CARD: Record<TemplateKind, { icon: ReactNode; accent: Accent }> = {
+  blank: { icon: <FileText size={20} />, accent: "cyan" },
+  news: { icon: <Newspaper size={20} />, accent: "blue" },
+  jobs: { icon: <Briefcase size={20} />, accent: "emerald" },
+  gtm: { icon: <Megaphone size={20} />, accent: "rose" },
+  "gtm-followups": { icon: <Repeat size={20} />, accent: "amber" },
+  "explain-repo": { icon: <GitFork size={20} />, accent: "violet" },
+  "explain-folder": { icon: <FolderSearch size={20} />, accent: "cyan" },
+};
+
 export default function WorkflowsPage() {
   const router = useRouter();
   const { toast } = useToast();
   const [rows, setRows] = useState<Row[] | null>(null);
-  const [menu, setMenu] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
   // Whether command-line models and folders can be used here; the local templates are disabled when not.
   const [hostTools, setHostTools] = useState(false);
   const [hostWhy, setHostWhy] = useState("");
@@ -60,20 +69,7 @@ export default function WorkflowsPage() {
     return () => clearInterval(t);
   }, [anyRunning, load]);
 
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && setMenu(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", esc);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", esc);
-    };
-  }, [menu]);
-
   async function create(template: TemplateKind) {
-    setMenu(false);
     const res = await fetch("/api/workflows", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template }) });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -97,45 +93,43 @@ export default function WorkflowsPage() {
     <AppShell>
       <main className="min-h-full p-4 text-[var(--foreground)] sm:p-8">
         <div className="mx-auto max-w-4xl">
-          <div className="mb-2 flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <SidebarToggleButton />
-              <Workflow size={28} className="shrink-0 text-blue-400" aria-hidden="true" />
-              <h1 className="text-xl font-bold sm:text-2xl md:text-3xl">Workflows</h1>
-            </div>
-            <div ref={wrap} className="relative shrink-0">
-              <button type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="focus-ring glass-button-primary inline-flex h-9 items-center gap-1.5 rounded-[var(--glass-radius-md)] px-3 text-sm font-medium text-white">
-                <Plus size={14} aria-hidden="true" /> New workflow <ChevronDown size={14} aria-hidden="true" />
-              </button>
-              {menu && (
-                <ul role="menu" className="glass-panel-strong absolute right-0 top-full z-50 mt-1 w-72 rounded-[var(--glass-radius-md)] p-1 shadow-lg">
-                  {TEMPLATE_OPTIONS.map((t) => {
-                    const off = !!t.local && !hostTools;
-                    return (
-                      <li key={t.kind} role="none">
-                        <button type="button" role="menuitem" disabled={off} onClick={() => void create(t.kind)} className="focus-ring w-full rounded-[var(--glass-radius-sm)] px-3 py-2 text-left hover:bg-[var(--glass-bg-hover)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent">
-                          <span className="flex items-center gap-2 text-sm text-zinc-200">
-                            {t.label}
-                            {t.local && <span className="rounded-full border border-[var(--glass-border)] px-1.5 text-[10px] text-zinc-400">Local</span>}
-                          </span>
-                          <span className="block text-xs text-zinc-400">{off ? `Not available here. ${hostWhy}`.trim() : t.description}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+          <div className="mb-2 flex items-center gap-3">
+            <SidebarToggleButton />
+            <Workflow size={28} className="shrink-0 text-blue-400" aria-hidden="true" />
+            <h1 className="text-xl font-bold sm:text-2xl md:text-3xl">Workflows</h1>
           </div>
           <p className="mb-6 text-sm text-zinc-400">Flows of connected cards that run on the server, even with this page closed.</p>
 
+          <section aria-labelledby="start-heading" className="mb-8">
+            <h2 id="start-heading" className="mb-3 text-sm font-semibold text-zinc-300">Start from a template</h2>
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {TEMPLATE_OPTIONS.map((t) => {
+                const off = !!t.local && !hostTools;
+                return (
+                  <li key={t.kind}>
+                    <FeatureCard
+                      title={t.label}
+                      description={off ? `Not available here. ${hostWhy}`.trim() : t.description}
+                      icon={CARD[t.kind].icon}
+                      accent={CARD[t.kind].accent}
+                      badge={t.local ? "Local" : undefined}
+                      disabled={off}
+                      onClick={() => void create(t.kind)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-3 text-xs text-zinc-500">
+              Saving to Google Sheets? <Link href="/settings/connectors" className="focus-ring rounded-sm underline">Connect Google Sheets in Settings → Connectors</Link>.
+            </p>
+          </section>
+
+          <h2 className="mb-3 text-sm font-semibold text-zinc-300">Your workflows</h2>
           {rows === null ? (
             <p className="text-sm text-zinc-400">Loading…</p>
           ) : rows.length === 0 ? (
-            <div className="glass-card rounded-[var(--glass-radius-xl)] border-dashed p-12 text-center">
-              <Workflow size={32} className="mx-auto mb-3 text-zinc-500" aria-hidden="true" />
-              <p className="text-sm text-zinc-400">No workflows yet. Start from a template, or describe what you want done and Orrery lays out the cards.</p>
-            </div>
+            <p className="text-sm text-zinc-400">Nothing here yet. Pick a template above, and it opens ready to run.</p>
           ) : (
             <ul className="space-y-3">
               {rows.map((r) => (
