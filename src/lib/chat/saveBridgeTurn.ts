@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { saveUserMessage } from "@/lib/chat/saveUserMessage";
 import { safePersistAssistantMessage } from "@/lib/chat/persistAssistantMessage";
 import { denyOpenApprovals } from "@/lib/utils/messageParts";
+import { applyFallbackTitle } from "@/lib/chat/conversationTitle";
 import { recordTrace } from "@/lib/observability";
 import { afterResponse, labelMessageEval, recordMessageEval } from "@/lib/messageEval";
 import { BRIDGE_LOCAL_PREFIXES, BRIDGE_MODEL_PREFIX, isChromeAiModel, isTextOnlyModel } from "@/lib/bridge/constants";
@@ -136,6 +137,8 @@ export async function saveBridgeTurn(conversationId: string, raw: unknown, userI
     },
   );
   if (!saved) return { status: 500, body: { error: "Failed to save message" } };
+  // No server-side model call for a local turn: a deterministic title so the chat never stays "New Chat".
+  await applyFallbackTitle(conversationId).catch(() => null);
   // A network retry of a `continuing` save resends the same metrics: the trace is already there.
   const repeat =
     m && continuing && byId.has(assistant.id)

@@ -4,6 +4,7 @@ import { resolveNewChatModel } from "@/lib/resolveNewChatModel";
 import { requireUserId } from "@/lib/auth";
 import { deleteExpiredTemporaryChats, deleteStaleEmptyChats } from "@/lib/temporaryChat";
 import { parseDefaultMode } from "@/lib/firstRun";
+import { repairBlankTitles } from "@/lib/chat/conversationTitle";
 import { getSettingsKey } from "@/lib/settings";
 
 export async function GET(req: NextRequest) {
@@ -18,6 +19,7 @@ export async function GET(req: NextRequest) {
     } catch (e) {
       console.error("Temporary chat cleanup failed:", e); // never let it break the list
     }
+    await repairBlankTitles(userId).catch((e) => console.error("Title repair failed:", e));
     const where = { userId, temporary: false, parentId: null, ...(hasNote ? { note: { not: null } } : {}) };
 
     const conversations = await prisma.conversation.findMany({

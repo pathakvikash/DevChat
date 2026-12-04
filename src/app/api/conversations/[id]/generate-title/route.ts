@@ -6,6 +6,7 @@ import { temperatureFor } from "@/lib/reasoning";
 import { getConversationOrNull } from "@/lib/api/conversations";
 import { requireUserId } from "@/lib/auth";
 import { isSanityMode } from "@/lib/sanityMode";
+import { applyFallbackTitle, sanitizeTitle } from "@/lib/chat/conversationTitle";
 
 export async function POST(
   _req: NextRequest,
@@ -50,7 +51,7 @@ export async function POST(
       resolved = await resolveModel(conversation.model, userId);
     } catch {
       console.warn("[generate-title] No models available for title generation");
-      return NextResponse.json({ title: "New Chat" });
+      return NextResponse.json({ title: (await applyFallbackTitle(id)) ?? "New Chat" });
     }
     const isOllama = resolved.id.startsWith("ollama/");
 
@@ -58,16 +59,23 @@ export async function POST(
       .map((m) => `${m.role === "user" ? "Human" : "Assistant"}: ${m.content}`)
       .join("\n\n");
 
-    const result = await generateText({
-      model: resolved.model,
-      system: "Generate a very short title (max 6 words, no quotes, no punctuation at end) for this conversation based on its beginning. Reply with ONLY the title.",
-      prompt,
-      ...temperatureFor(resolved.id, 0.5),
-      abortSignal: AbortSignal.timeout(60_000), // a CLI model has no Stop button here
-      ...(isOllama ? { providerOptions: { ollama: { options: { num_predict: 20, temperature: 0.5 } } } } : {}),
-    });
+    let title = "";
+    try {
+      const result = await generateText({
+        model: resolved.model,
+        system: "Generate a very short title (max 6 words, no quotes, no punctuation at end) for this conversation based on its beginning. Reply with ONLY the title.",
+        prompt,
+        ...temperatureFor(resolved.id, 0.5),
+        abortSignal: AbortSignal.timeout(60_000), // a CLI model has no Stop button here
+        ...(isOllama ? { providerOptions: { ollama: { options: { num_predict: 20, temperature: 0.5 } } } } : {}),
+      });
+      title = sanitizeTitle(result.text);
+    } catch (e) {
+      console.warn("[generate-title] model failed, using fallback:", e instanceof Error ? e.message : "error");
+    }
 
-    const title = (result.text || "").trim().replace(/^["']|["']$/g, "") || "New Chat";
+    // Empty, junk or a failed call: the first user message names the chat instead.
+    if (!title) return NextResponse.json({ title: (await applyFallbackTitle(id)) ?? "New Chat" });
 
     await prisma.conversation.update({
       where: { id },
@@ -77,6 +85,7 @@ export async function POST(
     return NextResponse.json({ title });
   } catch (error) {
     console.error("Failed to generate title:", error);
-    return NextResponse.json({ title: "New Chat" });
+    const { id } = await params;
+    return NextResponse.json({ title: (await applyFallbackTitle(id).catch(() => null)) ?? "New Chat" });
   }
 }

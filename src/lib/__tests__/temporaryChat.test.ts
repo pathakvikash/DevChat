@@ -12,6 +12,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ requireUserId: vi.fn().mockResolvedValue("user-1") }));
 vi.mock("@/lib/settings", () => ({ getSettingsKey: vi.fn() }));
+vi.mock("@/lib/chat/conversationTitle", () => ({ repairBlankTitles: vi.fn().mockResolvedValue(0) })); // covered in conversationTitle.test.ts
 
 import { prisma } from "@/lib/db";
 const db = prisma as any;
