@@ -114,7 +114,7 @@ export function leadTools(ctx: TeamToolCtx): Record<string, Tool> {
       },
     }),
     assign_task: tool({
-      description: "Give a task to a worker role. A failed task goes back to todo so the new owner retries it.",
+      description: "Give a task to a worker role. A task that is doing or failed goes back to todo, so its new owner starts it again.",
       inputSchema: z.object({ taskId: z.string().min(1).max(64), role: z.string().min(1).max(60) }),
       execute: async ({ taskId, role }) => {
         const to = canonicalRole(ctx.workers, role);
@@ -122,10 +122,11 @@ export function leadTools(ctx: TeamToolCtx): Record<string, Tool> {
         const row = await prisma.dataTableRow.findFirst({ where: { id: taskId, tableId: ctx.tableId } });
         if (!row) return "Error: no such task on this board.";
         if (row.status === "done") return "Error: that task is already done.";
+        if (row.status === "waiting") return "Error: that task is waiting for the user's approval.";
         // Conditional on the status read above: a worker that finished it in between wins.
         const r = await prisma.dataTableRow.updateMany({
           where: { id: row.id, tableId: ctx.tableId, status: row.status },
-          data: { data: JSON.stringify({ ...parseRowData(row.data), role: to }), ...(row.status === "failed" ? { status: "todo" } : {}) },
+          data: { data: JSON.stringify({ ...parseRowData(row.data), role: to }), ...(row.status !== "todo" ? { status: "todo" } : {}) },
         });
         return r.count > 0 ? `Task ${row.id} is assigned to ${to}.` : "Error: that task changed while you assigned it. Read the board and try again.";
       },

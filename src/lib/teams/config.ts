@@ -110,6 +110,9 @@ export function parseTeamConfig(raw: unknown): { config: TeamConfig } | { error:
   return { config: { goal, lead: { model: leadModel, instructions: leadInstructions }, workers, budget: { maxTokens, maxMinutes }, maxParallel } };
 }
 
+/** A team's name: 1 to 80 characters, trimmed; null when it is not. */
+export const teamName = (v: unknown): string | null => (typeof v === "string" && v.trim().length >= 1 && v.trim().length <= 80 ? v.trim() : null);
+
 /** A stored config (already checked on save); null when it is damaged. */
 export function readTeamConfig(json: string): TeamConfig | null {
   try {

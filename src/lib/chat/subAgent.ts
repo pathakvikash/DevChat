@@ -61,8 +61,14 @@ export interface RunSubAgentOptions {
   keepPrivateWithWeb?: boolean;
   /** Replaces the helper prompt (workflow cards bring their own). */
   system?: string;
-  /** A follow-up run: the helper's saved messages, then `message` as the new user turn (`brief` is unused). */
-  resume?: { history: UIMessage[]; message: UIMessage };
+  /** A follow-up run: the helper's saved messages, then `message` as the new user turn (`brief` is unused).
+   *  Without `message` the turn continues from `history` alone (a team agent whose approval was just answered). */
+  resume?: { history: UIMessage[]; message?: UIMessage };
+  /** Team turns: keep the `needsApproval` of MCP tools and fetchUrl, so the turn can end on an approval request.
+   *  Chat helpers and workflow cards leave it off: nobody can answer there. */
+  keepApprovals?: boolean;
+  /** Signs and checks approval answers (the chat route passes AUTH_SECRET); needed with `keepApprovals`. */
+  toolApprovalSecret?: string;
 }
 
 export interface SubAgentResult {
@@ -72,7 +78,8 @@ export interface SubAgentResult {
   /** Model steps taken. */
   steps: number;
   usage: { inputTokens: number; outputTokens: number };
-  /** The brief as a user message, then the helper's reply as an assistant message (tool parts normalized). */
+  /** The brief (or follow-up) as a user message, then the helper's reply as an assistant message (tool parts normalized).
+   *  A resume without a new message has only the reply. */
   transcript: UIMessage[];
   error?: string;
 }
@@ -120,14 +127,14 @@ export function helperProviderOptions(options: ProviderOptions | undefined, mode
 const isPrivateTool = (name: string) =>
   name.startsWith("mcp_") || isAppToolId(name) || name === LOAD_APP_TOOLS || ["searchChats", "readChat", "rememberFact", "forgetFact", "sendToChat", "searchKnowledgeBase"].includes(name);
 
-export function helperTools(tools: Record<string, Tool>, keepPrivateWithWeb = false): Record<string, Tool> {
+export function helperTools(tools: Record<string, Tool>, keepPrivateWithWeb = false, keepApprovals = false): Record<string, Tool> {
   const webHelper = !keepPrivateWithWeb && ("fetchUrl" in tools || "webSearch" in tools);
   // The chat's URL and taint gates (buildTools gateUntrusted) need a person to answer a card; a helper has none, so they would stall it.
   const gated = (name: string) => name === "fetchUrl" || name.startsWith("mcp_") || ["rememberFact", "forgetFact", "searchChats", "readChat"].includes(name);
   return Object.fromEntries(
     Object.entries(tools)
       .filter(([name]) => !STRIPPED_TOOLS.has(name) && !(webHelper && isPrivateTool(name)))
-      .map(([name, t]) => [name, gated(name) && typeof t.needsApproval === "function" ? ({ ...t, needsApproval: undefined } as Tool) : t]),
+      .map(([name, t]) => [name, !keepApprovals && gated(name) && typeof t.needsApproval === "function" ? ({ ...t, needsApproval: undefined } as Tool) : t]),
   );
 }
 
@@ -150,7 +157,8 @@ const errorMessage = (err: unknown) => (err instanceof Error ? err.message : Str
 export async function runSubAgent(opts: RunSubAgentOptions): Promise<SubAgentResult> {
   const { brief, model, mode, workingFolder, onProgress = () => {}, timeoutMs = SUB_AGENT_TIMEOUT_MS, resume } = opts;
   const providerOptions = helperProviderOptions(opts.providerOptions, mode);
-  const userMessage: UIMessage = resume?.message ?? { id: generateId(), role: "user", parts: [{ type: "text", text: brief }] };
+  // A resume with no message continues from its history; every other run starts with one user message.
+  const userMessage: UIMessage | undefined = resume ? resume.message : { id: generateId(), role: "user", parts: [{ type: "text", text: brief }] };
   const zeroUsage = { inputTokens: 0, outputTokens: 0 };
 
   // Text deltas: the first one goes out at once, then at most one per window; the last pending one goes at the window's end.
@@ -193,7 +201,7 @@ export async function runSubAgent(opts: RunSubAgentOptions): Promise<SubAgentRes
       report: capReport(report, opts.maxReportChars ?? REPORT_MAX_CHARS),
       steps,
       usage,
-      transcript: [userMessage, assistant],
+      transcript: userMessage ? [userMessage, assistant] : [assistant],
       ...(error ? { error } : {}),
     };
   };
@@ -203,7 +211,7 @@ export async function runSubAgent(opts: RunSubAgentOptions): Promise<SubAgentRes
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = AbortSignal.any([opts.abortSignal, timeout]);
   // Models that cannot take tools get one text step, whatever the caller passed.
-  const tools = model.supportsTools ? helperTools(opts.tools, opts.keepPrivateWithWeb) : {};
+  const tools = model.supportsTools ? helperTools(opts.tools, opts.keepPrivateWithWeb, opts.keepApprovals) : {};
   const hasTools = Object.keys(tools).length > 0;
 
   let last: UIMessage | undefined;
@@ -244,7 +252,7 @@ export async function runSubAgent(opts: RunSubAgentOptions): Promise<SubAgentRes
   let result: ReturnType<typeof streamText>;
   try {
     const messages = resume
-      ? await convertToModelMessages(normalizeMessageToolParts([...resume.history, userMessage]), { tools })
+      ? await convertToModelMessages(normalizeMessageToolParts(userMessage ? [...resume.history, userMessage] : resume.history), { tools })
       : [{ role: "user" as const, content: brief }];
     result = streamText({
       model: model.model,
@@ -260,19 +268,23 @@ export async function runSubAgent(opts: RunSubAgentOptions): Promise<SubAgentRes
       abortSignal: signal,
       maxOutputTokens: Math.max(model.maxTokens, opts.maxTokens ?? 0),
       ...(providerOptions ? { providerOptions } : {}),
+      ...(opts.toolApprovalSecret ? { experimental_toolApprovalSecret: opts.toolApprovalSecret } : {}),
     });
   } catch (err) {
     return finish("error", undefined, zeroUsage, errorMessage(err));
   }
 
+  // A resume with no new message continues the saved assistant message (its answered approval gets the tool's output).
+  const continued = resume && !resume.message && resume.history.at(-1)?.role === "assistant" ? resume.history.at(-1) : undefined;
   const consume = async () => {
     const ui = result.toUIMessageStream<UIMessage>({
+      ...(continued ? { originalMessages: resume!.history } : {}),
       onError: (err) => {
         errorText = errorMessage(err);
         return errorText;
       },
     });
-    for await (const message of readUIMessageStream<UIMessage>({ stream: ui })) report(message);
+    for await (const message of readUIMessageStream<UIMessage>({ stream: ui, ...(continued ? { message: continued } : {}) })) report(message);
   };
 
   // The model may not close its stream on abort, so race the run against the signal.

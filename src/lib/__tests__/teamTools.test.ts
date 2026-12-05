@@ -81,12 +81,17 @@ describe("lead tools", () => {
     expect(await run(t.assign_task, { taskId: "row1", role: "Writer" })).toMatch(/already done/);
   });
 
-  it("puts a failed task back to todo when it is reassigned", async () => {
+  it("puts a doing or failed task back to todo when it is reassigned, and leaves a waiting one alone", async () => {
     const t = leadTools(ctx("lead"));
     await run(t.create_task, { title: "a", brief: "b" });
-    rows.get("row1")!.status = "failed";
-    await run(t.assign_task, { taskId: "row1", role: "Writer" });
-    expect(rows.get("row1")!.status).toBe("todo");
+    for (const status of ["failed", "doing"]) {
+      rows.get("row1")!.status = status;
+      await run(t.assign_task, { taskId: "row1", role: "Writer" });
+      expect(rows.get("row1")!.status).toBe("todo");
+    }
+    rows.get("row1")!.status = "waiting";
+    expect(await run(t.assign_task, { taskId: "row1", role: "Writer" })).toMatch(/waiting for the user/);
+    expect(rows.get("row1")!.status).toBe("waiting");
   });
 
   it(`caps the board at ${MAX_TASKS} tasks`, async () => {

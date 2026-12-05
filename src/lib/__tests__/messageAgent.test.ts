@@ -87,7 +87,7 @@ describe("messageAgent", () => {
     expect(run).toHaveBeenCalledOnce();
     const arg = run.mock.calls[0][0];
     expect(arg.resume?.history.map((m) => m.role)).toEqual(["user", "assistant"]);
-    expect(arg.resume?.message.parts).toEqual([
+    expect(arg.resume?.message?.parts).toEqual([
       { type: "data-agent-message", data: { from: "parent", fromConversationId: "parent-1", fromTitle: "Main chat", hop: 1 } },
       { type: "text", text: "Now check the second folder." },
     ]);
