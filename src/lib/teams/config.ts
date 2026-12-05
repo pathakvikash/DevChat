@@ -43,8 +43,8 @@ export function teamModelProblem(modelId: string): string | null {
   return null;
 }
 
-/** Whether a role's tools can stop for an approval (so the run needs AUTH_SECRET to sign and check the answers). */
-export const roleNeedsApprovals = (r: RoleConfig): boolean => r.mcpTools.length > 0 || r.apps.length > 0 || r.tools.includes("fetchUrl");
+/** Whether a role's tools can stop for an approval (so the run needs AUTH_SECRET to sign and check the answers). Any tool can: the untrusted-text gate asks for readChat, searchChats, executeCode and more. */
+export const roleNeedsApprovals = (r: RoleConfig): boolean => r.tools.length > 0 || r.mcpTools.length > 0 || r.apps.length > 0;
 
 const NAME_RE = /^[A-Za-z0-9][\w -]{0,39}$/;
 const ID_RE = /^[\w-]{1,200}$/;
@@ -73,8 +73,9 @@ function parseRole(raw: unknown, i: number): { role: RoleConfig } | { error: str
   if (!mcpTools) return { error: `${name}: MCP tools must look like mcp_<server>_<tool>` };
   const apps = list(raw.apps, 10, (s) => ID_RE.test(s));
   if (!apps) return { error: `${name}: apps must be app ids` };
-  const autoAllow = list(raw.autoAllow, 20, (s) => ID_RE.test(s));
-  if (!autoAllow) return { error: `${name}: the auto-allow list must be tool ids` };
+  // Every MCP and app tool asks (spec section 4): they can never be on the auto-allow list.
+  const autoAllow = list(raw.autoAllow, 20, (s) => ID_RE.test(s) && !s.startsWith("mcp_") && !s.startsWith("app_"));
+  if (!autoAllow) return { error: `${name}: the auto-allow list must be built-in tool ids (MCP and app tools always ask)` };
   return { role: { name, model, instructions, tools, mcpTools, apps, autoAllow } };
 }
 

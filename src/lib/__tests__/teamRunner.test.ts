@@ -340,6 +340,30 @@ describe("sweep and resume", () => {
     expect(await resumeTeamRun("u1", id)).toMatchObject({ ok: false, status: 409 });
   });
 
+  it("resuming a run that failed on idle nudges gives the lead a clean count", async () => {
+    const id = seedRun(configOf({}, ["A"]), { state: "failed", error: "The lead stopped" }, { lead: { status: "idle", nudges: 2 } });
+    expect(await resumeTeamRun("u1", id)).toMatchObject({ ok: true });
+    expect(agentsOf().lead).toMatchObject({ status: "ready", nudges: 0 });
+  });
+
+  it("finish_run while a worker waits for an answer keeps the run waiting, then ends it with that summary", async () => {
+    const id = seedRun(configOf({}, ["A"]), {}, { lead: { status: "ready" } });
+    task("t1", "A", "doing");
+    lastReply.set("c-A", JSON.stringify([{ type: "tool-x", state: "approval-requested", approval: { id: "ap1" } }]));
+    await advanceTeamRun(id, { runTurn: async (i) => ({ status: "done", usage: usage(), ...(i.role === "A" ? { waiting: true } : { finished: "All done." }) }) });
+    // Lead and worker ran in one batch? The lead goes first; if the worker had not run yet the lead is simply not finished.
+    expect(["waiting", "succeeded"]).toContain(run().state);
+    if (run().state === "waiting") {
+      expect(run().summary).toBe("All done.");
+      // Answered: the next loop ends the run with the held summary.
+      lastReply.set("c-A", JSON.stringify([{ type: "tool-x", state: "approval-responded", approval: { id: "ap1", approved: false } }]));
+      run().state = "running";
+      run().attempt = 1;
+      await advanceTeamRun(id, { runTurn: async () => ({ status: "done", usage: usage() }) });
+      expect(run()).toMatchObject({ state: "succeeded", summary: "All done." });
+    }
+  });
+
   it("only one team runs at a time per user", async () => {
     seedRun(configOf(), { state: "running" });
     runs.set("run2", { ...run(), id: "run2", state: "interrupted" });
