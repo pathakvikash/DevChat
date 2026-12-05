@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Trash2, Edit2, Sparkles, Loader2, Pin, Archive, X, MoreHorizontal, CheckSquare, Square, User as UserIcon, Columns2, Workflow, Table2, SquarePen, FileCode, BookOpen, Brain, PanelLeftClose, ListFilter, Check } from "lucide-react";
+import { Search, Trash2, Edit2, Sparkles, Loader2, Pin, Archive, X, MoreHorizontal, CheckSquare, Square, User as UserIcon, Columns2, SquarePen, PanelLeftClose, ListFilter, Check } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useSidebar } from "@/app/contexts/SidebarContext";
 import { CHAT_DRAG_TYPE, useSplitViewOptional } from "@/app/c/SplitViewContext";
@@ -21,6 +21,8 @@ import ProfileDialog from "./ProfileDialog";
 import { useToast } from "@/app/components/Toast";
 import { OrreryMark } from "./OrreryMark";
 import SidebarApps from "./SidebarApps";
+import AppLauncher from "./AppLauncher";
+import { NAV_SPACES } from "./spaces";
 
 interface ConversationItem {
   id: string;
@@ -360,13 +362,7 @@ export default function Sidebar() {
     );
   }
 
-  const navLinks = [
-    { href: "/workflows", label: "Workflows", Icon: Workflow },
-    { href: "/tables", label: "Tables", Icon: Table2 },
-    { href: "/artifacts", label: "Artifacts", Icon: FileCode },
-    { href: "/kb", label: "Knowledge", Icon: BookOpen },
-    { href: "/memory", label: "Memory", Icon: Brain },
-  ];
+  const navLinks = NAV_SPACES;
 
   const menuItem = "flex w-full items-center gap-2 px-3 py-2 text-xs text-[var(--foreground)] hover:bg-[var(--row-hover)] transition";
 
@@ -572,6 +568,7 @@ export default function Sidebar() {
           <span className="text-sm font-semibold text-[var(--foreground)]">Orrery</span>
         </Link>
         <div className="flex items-center gap-1">
+          <AppLauncher />
           <button
             onClick={toggleCollapsed}
             className="hidden md:flex size-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-[var(--row-hover)] hover:text-[var(--foreground)]"

@@ -12,6 +12,7 @@ export async function GET(req: NextRequest) {
     const apps = await listApps(userId, { includeUnapproved });
     const rows = apps.map((a) => ({
         id: a.id,
+        ...(a.kind ? { kind: a.kind } : {}),
         name: a.name,
         icon: a.icon,
         baseUrl: a.baseUrl,

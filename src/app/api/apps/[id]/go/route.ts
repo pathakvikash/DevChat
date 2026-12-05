@@ -9,6 +9,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   return withUser(async ({ userId, email }) => {
     const app = await getApp(userId, id);
     if (!app) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    // A link app without sign-in is just its URL.
+    if (app.kind === "link" && !app.ssoPath) return NextResponse.redirect(app.baseUrl, 302);
     const q = req.nextUrl.searchParams;
     try {
       const url = await buildGoUrl(app, q.get("link"), q.get("params"), async () => {

@@ -17,9 +17,9 @@ export function assertAllowedUrl(u: URL, what = "URL"): void {
   throw new ManifestError(`${what} must use https`);
 }
 
-const samePath = (p: string) => p.startsWith("/") && !p.startsWith("//") && !p.includes("\\");
+export const samePath = (p: string) => p.startsWith("/") && !p.startsWith("//") && !p.includes("\\");
 
-function pin(origin: string, raw: string, what: string): void {
+export function pin(origin: string, raw: string, what: string): void {
   let u: URL;
   try {
     u = new URL(raw);
@@ -60,7 +60,7 @@ export function manifestUrlFor(input: string): URL {
   return u;
 }
 
-async function getText(u: URL): Promise<string> {
+export async function getText(u: URL): Promise<string> {
   if (dev() && isLocal(u.hostname)) {
     // safeFetch refuses loopback on purpose; development only. In production an https://localhost URL passes
     // assertAllowedUrl, so it must still go through safeFetch, which refuses it.
