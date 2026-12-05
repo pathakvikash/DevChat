@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // In-memory TeamRun, board and queue: just the calls the runner makes.
 const runs = new Map<string, any>();
 const rows = new Map<string, { id: string; tableId: string; status: string; data: string }>();
+const lastReply = new Map<string, string>(); // conversation id -> parts JSON of its last assistant message
 let queued: string[] = []; // conversation ids with an undelivered queued message
 const matches = (r: any, where: Record<string, any>) =>
   Object.entries(where).every(([k, v]) => {
@@ -36,6 +37,7 @@ vi.mock("@/lib/db", () => {
         return { count };
       }),
     },
+    message: { findFirst: vi.fn(async ({ where }: any) => (lastReply.has(where.conversationId) ? { parts: lastReply.get(where.conversationId) } : null)) },
     queuedMessage: {
       findMany: vi.fn(async ({ where }: any) => queued.filter((c) => where.conversationId.in.includes(c)).map((conversationId) => ({ conversationId }))),
     },
@@ -105,6 +107,7 @@ const scripted = (over: Partial<TeamRunnerDeps> & { onTurn?: (i: TurnInput) => P
 beforeEach(() => {
   runs.clear();
   rows.clear();
+  lastReply.clear();
   queued = [];
   resetTeamShutdownForTests();
   delete process.env.VERCEL;
@@ -255,11 +258,22 @@ describe("advanceTeamRun", () => {
   it("a turn that ends on an approval request puts the run in waiting", async () => {
     const id = seedRun(configOf({}, ["A"]), {}, { lead: { status: "ready" } });
     task("t1", "A");
+    lastReply.set("c-A", JSON.stringify([{ type: "tool-x", state: "approval-requested", approval: { id: "ap1" } }]));
     await advanceTeamRun(id, { runTurn: async (i) => ({ status: "done", usage: usage(), ...(i.role === "A" ? { waiting: true } : {}) }) });
     expect(run().state).toBe("waiting");
     expect(agentsOf().A.status).toBe("waiting");
     // The task shows as waiting on the board until it is answered.
     expect(rows.get("t1")!.status).toBe("waiting");
+  });
+
+  it("an answered approval makes the waiting agent ready again, and its task goes back to doing", async () => {
+    const id = seedRun(configOf({}, ["A"]), { state: "running" }, { A: { status: "waiting" } });
+    task("t1", "A", "waiting");
+    lastReply.set("c-A", JSON.stringify([{ type: "tool-x", state: "approval-responded", approval: { id: "ap1", approved: true } }]));
+    const turns: string[] = [];
+    await advanceTeamRun(id, { runTurn: async (i) => (turns.push(i.role), { status: "done", usage: usage(), ...(i.role === "lead" ? { finished: "ok" } : {}) }) });
+    expect(turns).toContain("A");
+    expect(rows.get("t1")!.status).toBe("doing");
   });
 
   it("fails the run when a turn fails, and when the lead idles through two nudges", async () => {

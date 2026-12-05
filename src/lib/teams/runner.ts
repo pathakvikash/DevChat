@@ -17,6 +17,8 @@ import { getSettingsKey } from "@/lib/settings";
 import { BLOCKED_TOOLS, filterTools, resolveAgentModel, resolveMcpTools } from "@/lib/workflows/cards/agent";
 import { parseRowData } from "@/lib/workflows/tables";
 import { LEAD, readTeamConfig, roleNeedsApprovals, teamModelProblem, type RoleConfig, type TeamConfig } from "./config";
+import { parseParts, settleAnswered, toolIdOf } from "./approvals";
+import { notifyApproval, notifyRunEnded } from "./notify";
 import { createBoard, leadTools, OPEN_STATUSES, readBoardText, workerTools, type TeamToolCtx } from "./tools";
 
 // The team runner (docs/design/agent-teams-phase1.md, section 3). It copies the Workflows runner's patterns
@@ -57,6 +59,8 @@ export const parseAgents = (json: string): Agents => {
 
 type Usage = { inputTokens: number; outputTokens: number };
 const zero: Usage = { inputTokens: 0, outputTokens: 0 };
+/** Notifications never hold up or break a run. */
+const fireAndForget = (p: Promise<void>) => void p.catch((e) => console.error("[teams] notify failed:", message(e)));
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export interface TurnInput {
@@ -76,6 +80,8 @@ export interface TurnResult {
   error?: string;
   /** The turn ended on an approval request. */
   waiting?: boolean;
+  /** The card the turn is waiting on (for notify). */
+  approval?: { approvalId: string; toolName: string };
   /** finish_run was called with this summary. */
   finished?: string;
 }
@@ -170,6 +176,20 @@ async function setRoleTasks(tableId: string, role: string, from: string[], to: s
   if (ids.length > 0) await prisma.dataTableRow.updateMany({ where: { tableId, id: { in: ids }, status: { in: from } }, data: { status: to } });
 }
 
+/**
+ * A `waiting` agent whose last reply has no open approval card any more was answered (answerTeamApproval, or a phase-4
+ * callback): it is ready again, and its tasks go back to doing. Read from the saved message, so it needs no write from the answerer.
+ */
+async function releaseAnswered(tableId: string, agents: Agents): Promise<void> {
+  for (const [role, a] of Object.entries(agents)) {
+    if (a.status !== "waiting") continue;
+    const last = await prisma.message.findFirst({ where: { conversationId: a.conversationId, role: "assistant" }, orderBy: { createdAt: "desc" }, select: { parts: true } });
+    if (!last || approvalPending(parseParts(last.parts))) continue;
+    a.status = "ready";
+    if (role !== LEAD) await setRoleTasks(tableId, role, ["waiting"], "doing");
+  }
+}
+
 // ─── The loop ─────────────────────────────────────────────────────────────
 
 /**
@@ -211,6 +231,7 @@ export async function advanceTeamRun(runId: string, deps: TeamRunnerDeps = defau
       data: { agents: JSON.stringify(agents), inputTokens, outputTokens, activeMs, heartbeatAt: new Date(), ...extra },
     });
     if (r.count === 0) ctrl.abort();
+    else if (extra.state === "failed" || extra.state === "succeeded") fireAndForget(notifyRunEnded({ id: runId, userId: run.userId, teamId: run.teamId, state: extra.state }));
     return r.count > 0;
   };
 
@@ -235,6 +256,7 @@ export async function advanceTeamRun(runId: string, deps: TeamRunnerDeps = defau
         return;
       }
 
+      await releaseAnswered(run.tableId, agents);
       let ready = await pickReady(run.tableId, agents);
       if (ready.length === 0) {
         if (Object.values(agents).some((a) => a.status === "waiting")) {
@@ -322,6 +344,10 @@ export async function advanceTeamRun(runId: string, deps: TeamRunnerDeps = defau
         console.error("[teams] could not mark waiting tasks:", message(e)),
       );
 
+      batch.forEach((role, i) => {
+        const a = results[i].approval;
+        if (results[i].waiting && a) fireAndForget(notifyApproval({ id: runId, userId: run.userId, teamId: run.teamId }, role, { conversationId: agents[role].conversationId, approvalId: a.approvalId, toolName: a.toolName }));
+      });
       if (failure) {
         await save({ state: "failed", error: failure, endedAt: new Date() });
         return;
@@ -408,13 +434,14 @@ async function saveUser(conversationId: string, text: string, parts: unknown[]):
  */
 async function startTurnMessages(input: TurnInput, conversationId: string): Promise<{ continuesId?: string }> {
   const last = await prisma.message.findFirst({ where: { conversationId }, orderBy: { createdAt: "desc" }, select: { id: true, role: true, parts: true } });
-  let resumesApproval = false;
-  try {
-    resumesApproval = last?.role === "assistant" && JSON.parse(last.parts ?? "[]").some((p: { state?: string }) => p?.state === "approval-responded");
-  } catch {
-    // unreadable parts: treat as an ordinary turn
+  if (last?.role === "assistant") {
+    // An answered approval: this turn runs the approved call. Stamp it first, so a turn that is cut off after the call ran is not run again.
+    const settled = settleAnswered(parseParts(last.parts));
+    if (parseParts(last.parts).some((p) => p?.state === "approval-responded")) {
+      if (settled.changed) await prisma.message.updateMany({ where: { id: last.id, conversationId }, data: { parts: JSON.stringify(settled.parts) } });
+      return { continuesId: last.id };
+    }
   }
-  if (resumesApproval) return { continuesId: last!.id };
   let saved = 0;
   for (const q of await claimQueued(conversationId)) {
     await saveUser(conversationId, q.text, [...(q.agent ? [buildAgentMessagePart(q.agent)] : []), { type: "text", text: q.text }]);
@@ -529,11 +556,13 @@ export async function executeTurn(input: TurnInput): Promise<TurnResult> {
     });
     // Saved right after the turn, so an approved call that already ran is in the history if the process dies after this.
     await finishSubAgentChild(conversationId, model.id, result, continuesId).catch((e) => console.error("[teams] could not save the turn:", message(e)));
+    const card = parseParts(JSON.stringify(result.transcript.at(-1)?.parts ?? [])).find((p) => p.state === "approval-requested");
+    const pending = card?.approval?.id ? { approvalId: card.approval.id, toolName: toolIdOf(card) } : undefined;
     return {
       status: result.status,
       usage: result.usage,
       ...(result.error ? { error: result.error } : {}),
-      ...(approvalPending(result.transcript.at(-1)?.parts) ? { waiting: true } : {}),
+      ...(pending ? { waiting: true, approval: pending } : {}),
       ...(finished !== undefined ? { finished } : {}),
     };
   } catch (e) {
@@ -695,6 +724,10 @@ export async function cancelTeamRun(userId: string, runId: string): Promise<bool
     where: { id: runId, userId, state: { in: ["running", "queued", "waiting", "paused", "interrupted"] } },
     data: { state: "cancelled", endedAt: new Date() },
   });
-  if (r.count > 0) active.get(runId)?.ctrl.abort();
+  if (r.count > 0) {
+    active.get(runId)?.ctrl.abort();
+    const run = await prisma.teamRun.findFirst({ where: { id: runId, userId }, select: { teamId: true } });
+    fireAndForget(notifyRunEnded({ id: runId, userId, teamId: run?.teamId ?? "", state: "cancelled" }));
+  }
   return r.count > 0;
 }
