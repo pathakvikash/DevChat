@@ -46,6 +46,10 @@ Orrery wins on breadth (apps, data, workflows, UI); Xiryn wins on giving an agen
 3. Vault with masked hints.
 4. Schedules/triggers via Workflows; Telegram control.
 
+## Decision: communication channel (5 Dec 2026)
+
+Telegram bot first, plus Orrery's own web push notifications. Telegram: free, long-polling from the bridge or server (no public URL), inline Approve/Deny buttons, files and voice. Slack later for team workspaces; WhatsApp not now (Meta business verification, per-conversation cost, public webhook). Email only for summaries.
+
 ## Open questions
 
 - Who can start desktop agents on a shared Orrery: owner only (default) or every user with a bridge.
