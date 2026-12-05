@@ -27,6 +27,8 @@ model User {
   traces         Trace[]
   workflows      Workflow[]
   workflowRuns   WorkflowRun[]
+  teams          Team[]
+  teamRuns       TeamRun[]
   dataTables     DataTable[]
 }
 
@@ -449,4 +451,44 @@ model App {
   createdBy     String // owner's user id
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+}
+
+// ─── Agent teams (docs/design/agent-teams-phase1.md): a lead and worker roles that plan and run on the server. ───
+// JSON is stored as TEXT so both schemas stay identical.
+model Team {
+  id        String    @id @default(cuid())
+  userId    String
+  name      String
+  config    String // JSON {goal, lead, workers[], budget, maxParallel}
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  runs      TeamRun[]
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
+}
+
+model TeamRun {
+  id                 String    @id @default(cuid())
+  teamId             String
+  userId             String // duplicated for ownership checks and the per-user run cap
+  state              String // running | queued | waiting | paused | succeeded | failed | cancelled | interrupted
+  config             String // snapshot at start
+  leadConversationId String // plain id, no FK: the lead chat (its workers are its children)
+  tableId            String // plain id, no FK: the board
+  agents             String    @default("{}") // JSON {role: {conversationId, status: idle|ready|running|waiting, tokens}}
+  summary            String?
+  error              String?
+  inputTokens        Int       @default(0)
+  outputTokens       Int       @default(0)
+  activeMs           Int       @default(0)
+  attempt            Int       @default(0) // bumped by Resume; every save of an older loop then matches no row
+  heartbeatAt        DateTime  @default(now())
+  startedAt          DateTime  @default(now())
+  endedAt            DateTime?
+  team               Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, state])
+  @@index([teamId, startedAt])
 }
