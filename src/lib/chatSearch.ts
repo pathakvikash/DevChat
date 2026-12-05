@@ -45,7 +45,7 @@ export async function searchUserChats(
 ): Promise<{ hits: ChatHit[]; leftOut: number }> {
   // A chat that read files from a working folder is not searchable: its text would leave through a tool with no card.
   const unreadable = await chatsThatReadFiles(userId);
-  const owned = { userId, ...NOT_TEMPORARY, parentId: null, id: { notIn: unreadable, ...(excludeId ? { not: excludeId } : {}) } };
+  const owned = { userId, ...NOT_TEMPORARY, parentId: null, kind: "main", id: { notIn: unreadable, ...(excludeId ? { not: excludeId } : {}) } };
   const [byTitle, byMessage, leftOut] = await Promise.all([
     prisma.conversation.findMany({
       where: { ...owned, title: contains(query) },
@@ -67,6 +67,7 @@ export async function searchUserChats(
             userId,
             ...NOT_TEMPORARY,
             parentId: null,
+            kind: "main",
             id: { in: unreadable, ...(excludeId ? { not: excludeId } : {}) },
             OR: [{ title: contains(query) }, { messages: { some: { content: contains(query) } } }],
           },
@@ -106,7 +107,7 @@ export async function readUserChat(userId: string, id: string, budgetTokens: num
     return "That chat read files from a working folder, so it can't be quoted here. Open it directly.";
   }
   const chat = await prisma.conversation.findFirst({
-    where: { id, userId, ...NOT_TEMPORARY, parentId: null },
+    where: { id, userId, ...NOT_TEMPORARY, parentId: null, kind: "main" },
     select: { title: true, compressedSummary: true, compressedAt: true },
   });
   if (!chat) return null;

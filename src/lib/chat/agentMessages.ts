@@ -16,7 +16,7 @@ export const ID_RE = /^[\w-]{1,64}$/;
 /** A title as the model reads it: one line, no quotes. */
 export const promptTitle = (title: string): string => title.replace(/[\r\n]+/g, " ").replace(/["`]/g, "'").trim();
 
-export type AgentSender = "chat" | "side" | "parent" | "workflow";
+export type AgentSender = "chat" | "side" | "parent" | "workflow" | "team";
 export type AgentPaneKind = "chat" | "side" | "subagent";
 
 export interface AgentMessageData {
@@ -46,7 +46,7 @@ export interface AgentTarget {
   title: string;
 }
 
-const SENDERS: readonly AgentSender[] = ["chat", "side", "parent", "workflow"];
+const SENDERS: readonly AgentSender[] = ["chat", "side", "parent", "workflow", "team"];
 
 export function buildAgentMessagePart(data: AgentMessageData): AgentMessagePart {
   const { from, fromConversationId, fromTitle, hop, readFiles, webText } = data;
@@ -163,6 +163,7 @@ export function senderName(d: Pick<AgentMessageData, "from" | "fromTitle">): str
   if (d.from === "side") return "side chat";
   if (d.from === "parent") return "the main chat's assistant";
   if (d.from === "workflow") return "a workflow";
+  if (d.from === "team") return "a team agent";
   return "another chat";
 }
 
@@ -186,7 +187,9 @@ export function agentMessageModelText(d: AgentMessageData, body: string): string
       ? "(the main chat, not the user)"
       : d.from === "workflow"
         ? "(a DevChat workflow run, not the user)"
-        : "(another chat, not the user; reply only through sendToChat)";
+        : d.from === "team"
+          ? "(another agent on the team, not the user)"
+          : "(another chat, not the user; reply only through sendToChat)";
   return `Message from ${senderName(d)} ${who}:\n${fenceText(body)}`;
 }
 

@@ -200,6 +200,13 @@ export async function POST(req: Request) {
         headers: { "Content-Type": "application/json" },
       });
     }
+    // A team's chats are driven by its run; a send here would race the runner.
+    if (settings.kind === "team-lead" || settings.kind === "team-worker") {
+      return new Response(JSON.stringify({ error: "Team chats cannot be sent to directly. Steer the team from its run page." }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     const openPanes = parseOpenPanes(bodyOpenPanes);
     if (!openPanes) {
       return new Response(JSON.stringify({ error: "openPanes must be up to 3 panes with an id, title and kind" }), {

@@ -197,6 +197,34 @@ test("workflows", async ({ page }) => {
   await shoot(page, "workflows");
 });
 
+test("agent-teams", async ({ page }) => {
+  const request = page.request;
+  const listed = await request.get("/api/teams");
+  expect(listed.ok(), await listed.text()).toBe(true);
+  for (const t of ((await listed.json()) as { teams: Array<{ id: string }> }).teams) await request.delete(`/api/teams/${t.id}`);
+  const role = (name: string, instructions: string) => ({ name, model: "mock/team", instructions, tools: [] });
+  const made = await request.post("/api/teams", {
+    data: {
+      name: "Study apps brief",
+      config: {
+        goal: "Compare the best note-taking apps for students and write a one-page brief.",
+        lead: { model: "mock/team", instructions: "" },
+        workers: [role("Researcher A", "Look at features and price."), role("Researcher B", "Look at reviews and offline use.")],
+      },
+    },
+  });
+  expect(made.ok()).toBe(true);
+  const started = await request.post(`/api/teams/${(await made.json()).id}/start`);
+  expect(started.status()).toBe(202);
+  const { runId } = await started.json();
+  await expect.poll(async () => (await (await request.get(`/api/team-runs/${runId}`)).json()).state, { timeout: 45_000 }).toBe("succeeded");
+  await page.goto(`/teams/runs/${runId}`);
+  await expect(page.getByTestId("run-summary")).toBeVisible();
+  await expect(page.getByTestId("board-task")).toHaveCount(2);
+  await page.waitForLoadState("networkidle");
+  await shoot(page, "agent-teams");
+});
+
 test("visuals", async ({ page }) => {
   const request = page.request;
   await stubModels(page);

@@ -14,6 +14,8 @@ interface Turn {
   delayMs?: number;
   /** doStream throws this, as a provider that fails before streaming. */
   fail?: string;
+  /** Tokens counted per step (default 10). A team goal with `burn tokens` makes the lead's first turn count 600 a step, to reach a small budget. */
+  tokens?: number;
 }
 
 const usage = (n: number) => ({
@@ -130,6 +132,65 @@ function flowgenTurn(o: CallOptions): Turn {
   const repairing = o.prompt.some((m) => m.role === "assistant");
   const broken = o.prompt.some((m) => m.role === "user" && textOf(m).includes("broken"));
   return { chunks: [broken && !repairing ? "```json\n{ not json" : `\`\`\`json\n${JSON.stringify(NEWS_FLOW)}\n\`\`\``] };
+}
+
+// Agent teams (src/lib/teams/runner.ts): the lead's and the workers' scripts, keyed on the system prompt. Every team role can
+// use "mock/team". Tool results of the current turn say what happened so far, so each turn is a short fixed script.
+const systemOf = ({ prompt }: CallOptions): string => textOf(prompt.find((m) => m.role === "system") ?? { content: "" });
+const toolResultsThisTurn = ({ prompt }: CallOptions): string[] => {
+  const turnStart = prompt.reduce((at, m, i) => (m.role === "user" ? i : at), -1);
+  return prompt
+    .slice(turnStart + 1)
+    .filter((m) => m.role === "tool")
+    .flatMap((m) =>
+      m.role === "tool"
+        ? m.content.map((p) => (p.type !== "tool-result" ? "" : p.output.type === "text" || p.output.type === "error-text" ? p.output.value : p.output.type === "json" ? JSON.stringify(p.output.value) : ""))
+        : [],
+    );
+};
+
+// Lead: the first turn creates two tasks and assigns them (the first worker role, then the second, or the first again), then
+// ends. After that it reads the board it is sent: all tasks done (or it was nudged) means finish_run, otherwise it waits.
+function teamLeadTurn(o: CallOptions): Turn {
+  const system = systemOf(o);
+  const workers = [...(/Worker roles:\n((?:- .*\n?)+)/.exec(system)?.[1] ?? "").matchAll(/^- (.+?): /gm)].map((m) => m[1]);
+  const results = toolResultsThisTurn(o);
+  const user = lastUserText(o);
+  const id = (i: number) => /Created task (\S+?)\./.exec(results[i] ?? "")?.[1] ?? "";
+  const call = (name: string, input: object): Turn => ({ tool: { name, input }, toolCallId: `mock-lead-${o.prompt.length}`, delayMs: 15 });
+  if (user.startsWith("Update for the lead")) {
+    const open = /"status": "(todo|doing|waiting)"/.test(user) && !user.includes("Nothing is running");
+    if (open) return { chunks: words("Mock lead: still waiting for the workers."), delayMs: 15 };
+    return results.length ? { chunks: words("Mock lead: the run is finished."), delayMs: 15 } : call("finish_run", { summary: "Mock team summary (deterministic): every task is done." });
+  }
+  // First turn (the brief). An `approve: <tool>` in the goal is copied into the first brief, so a spec can make a worker call an app action.
+  const approve = /approve:\s*[\w-]+/.exec(user)?.[0];
+  if (results.length === 0) return call("create_task", { title: "Mock task one", brief: `Do the first part.${approve ? ` ${approve}` : ""}` });
+  if (results.length === 1) return call("create_task", { title: "Mock task two", brief: "Do the second part." });
+  if (results.length === 2) return call("assign_task", { taskId: id(0), role: workers[0] ?? "Worker" });
+  if (results.length === 3) return call("assign_task", { taskId: id(1), role: workers[1] ?? workers[0] ?? "Worker" });
+  return { chunks: words("Mock lead: both tasks are assigned."), delayMs: 15 };
+}
+
+// Worker: finish_task for the task it was given. A brief with `approve: <tool>` first calls that tool (an app action that asks
+// the user), then finishes once the call has its answer.
+function teamWorkerTurn(o: CallOptions): Turn {
+  const user = lastUserText(o);
+  const results = toolResultsThisTurn(o);
+  const taskId = /"taskId": "([^"]+)"/.exec(user)?.[1] ?? "";
+  const title = /"title": "([^"]*)"/.exec(user)?.[1] ?? "task";
+  const gate = /approve:\s*([\w-]+)/.exec(user)?.[1];
+  const toolId = `mock-worker-${o.prompt.length}`;
+  if (results.some((r) => /^Task \S+ is (done|failed)/.test(r))) return { chunks: words("Mock worker: the task is reported."), delayMs: 15 };
+  if (gate && results.length === 0 && offersTool(o, gate)) return { tool: { name: gate, input: gate === "searchChats" ? { query: "mock approval" } : {} }, toolCallId: toolId, delayMs: 15 };
+  return { tool: { name: "finish_task", input: { taskId, output: `Mock result for ${title} (deterministic)`, status: "done" } }, toolCallId: toolId, delayMs: 15 };
+}
+
+function teamTurn(o: CallOptions): Turn {
+  const system = systemOf(o);
+  if (system.startsWith("You are the lead of a team in Orrery")) return /burn tokens/.test(lastUserText(o)) ? { ...teamLeadTurn(o), tokens: 600 } : teamLeadTurn(o);
+  if (system.startsWith("You are a worker on a team in Orrery")) return teamWorkerTurn(o);
+  return echo(o);
 }
 
 const MODELS: Record<string, { name: string; tools: boolean; turn: (o: CallOptions) => Turn }> = {
@@ -314,6 +375,8 @@ const MODELS: Record<string, { name: string; tools: boolean; turn: (o: CallOptio
       return { chunks: [JSON.stringify(label)] };
     },
   },
+  // A team's lead and workers (src/lib/teams/runner.ts): one model, the script follows the system prompt.
+  "mock/team": { name: "Mock Team", tools: true, turn: teamTurn },
 };
 
 function build(id: string): MockLanguageModelV3 {
@@ -332,7 +395,7 @@ function build(id: string): MockLanguageModelV3 {
         for (const delta of t.chunks ?? []) parts.push({ type: "text-delta", id: "t1", delta });
         parts.push({ type: "text-end", id: "t1" });
       }
-      parts.push({ type: "finish", usage: usage(10), finishReason: { unified: t.tool ? "tool-calls" : "stop", raw: undefined } });
+      parts.push({ type: "finish", usage: usage(t.tokens ?? 10), finishReason: { unified: t.tool ? "tool-calls" : "stop", raw: undefined } });
       return { stream: simulateReadableStream({ chunks: parts, initialDelayInMs: null, chunkDelayInMs: t.delayMs ?? null }) };
     },
     doGenerate: async (options) => {
@@ -342,7 +405,7 @@ function build(id: string): MockLanguageModelV3 {
           ? [{ type: "tool-call", toolCallId: t.toolCallId ?? "mock-call-1", toolName: t.tool.name, input: JSON.stringify(t.tool.input) }]
           : [{ type: "text", text: (t.chunks ?? []).join("") }],
         finishReason: { unified: t.tool ? "tool-calls" : "stop", raw: undefined },
-        usage: usage(10),
+        usage: usage(t.tokens ?? 10),
         warnings: [],
       };
     },

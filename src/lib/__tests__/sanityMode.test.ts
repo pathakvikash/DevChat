@@ -117,6 +117,7 @@ describe("mock model provider", () => {
       "mock/notools",
       "mock/summary",
       "mock/label",
+      "mock/team",
     ]);
     expect(getModel("mock/notools").supportsTools).toBe(false);
     expect(getModel("mock/echo").supportsTools).toBe(true);

@@ -20,7 +20,8 @@ export async function GET(req: NextRequest) {
       console.error("Temporary chat cleanup failed:", e); // never let it break the list
     }
     await repairBlankTitles(userId).catch((e) => console.error("Title repair failed:", e));
-    const where = { userId, temporary: false, parentId: null, ...(hasNote ? { note: { not: null } } : {}) };
+    // kind "main": team leads have no parent either, and their chats stay out of the sidebar.
+    const where = { userId, temporary: false, parentId: null, kind: "main", ...(hasNote ? { note: { not: null } } : {}) };
 
     const conversations = await prisma.conversation.findMany({
       select: {

@@ -48,7 +48,7 @@ afterEach(() => {
 describe("searchUserChats", () => {
   it("only looks at the user's own non-temporary chats, minus the excluded one", async () => {
     await searchUserChats("u1", "cache", { excludeId: "current" });
-    const owned = { userId: "u1", temporary: false, parentId: null, id: { notIn: [], not: "current" } };
+    const owned = { userId: "u1", temporary: false, parentId: null, kind: "main", id: { notIn: [], not: "current" } };
     expect(db.conversation.findMany.mock.calls[0][0].where).toMatchObject(owned);
     expect(db.message.findMany.mock.calls[0][0].where.conversation).toEqual(owned);
   });
@@ -71,6 +71,7 @@ describe("searchUserChats", () => {
         userId: "u1",
         temporary: false,
         parentId: null,
+        kind: "main",
         id: { in: ["x", "kid", "p"], not: "current" },
         OR: [{ title: { contains: "cache" } }, { messages: { some: { content: { contains: "cache" } } } }],
       },

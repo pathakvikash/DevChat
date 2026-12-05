@@ -42,7 +42,7 @@ describe("side chats are hidden from every list", () => {
 
   it("model usage counts main chats only", async () => {
     await modelUsage();
-    expect(db.conversation.findMany.mock.calls[0][0].where).toEqual({ userId: "user-1", parentId: null });
+    expect(db.conversation.findMany.mock.calls[0][0].where).toEqual({ userId: "user-1", parentId: null, kind: "main" });
   });
 
   it("analytics counts main chats as conversations, but keeps side chat tokens", async () => {
@@ -57,7 +57,7 @@ describe("side chats are hidden from every list", () => {
 
   it("the dataset export takes feedback only from main chats that are not temporary", async () => {
     await dataset(new Request("http://localhost/api/dataset") as any);
-    expect(db.message.findMany.mock.calls[0][0].where.conversation).toEqual({ userId: "user-1", parentId: null, temporary: false });
+    expect(db.message.findMany.mock.calls[0][0].where.conversation).toEqual({ userId: "user-1", parentId: null, kind: "main", temporary: false });
   });
 });
 

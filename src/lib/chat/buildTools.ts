@@ -475,10 +475,25 @@ async function startSubAgentChild(opts: SubAgentToolOptions, title: string, task
   return child.id;
 }
 
-async function finishSubAgentChild(childId: string, modelId: string, result: SubAgentResult): Promise<void> {
-  const reply = result.transcript[1];
+/** Saves a finished run as its child's assistant row and adds its tokens. Team turns call it too.
+ *  `replaces`: the id of the saved assistant row this run continued (an answered approval); that row is rewritten, not copied. */
+export async function finishSubAgentChild(childId: string, modelId: string, result: SubAgentResult, replaces?: string): Promise<void> {
+  // The reply is last: a resume with no new message has no user row before it.
+  const reply = result.transcript.at(-1);
   const { inputTokens, outputTokens } = result.usage;
-  if (reply?.parts.length) {
+  if (reply?.parts.length && replaces) {
+    const old = await prisma.message.findFirst({ where: { id: replaces, conversationId: childId }, select: { inputTokens: true, outputTokens: true } });
+    await prisma.message.updateMany({
+      where: { id: replaces, conversationId: childId },
+      data: {
+        content: result.report,
+        parts: JSON.stringify(reply.parts),
+        inputTokens: (old?.inputTokens ?? 0) + inputTokens,
+        outputTokens: (old?.outputTokens ?? 0) + outputTokens,
+        model: modelId,
+      },
+    });
+  } else if (reply?.parts.length) {
     await prisma.message.create({
       data: {
         conversationId: childId,
