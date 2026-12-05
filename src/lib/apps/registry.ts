@@ -4,7 +4,8 @@ import { prisma } from "@/lib/db";
 import { withMcpClient } from "@/lib/mcp/client";
 import { appFetch } from "@/lib/net/safeFetch";
 import { decryptValue, encryptValue, SettingsDecryptError } from "@/lib/settings";
-import { fetchManifest } from "./manifest";
+import { linkId, linkMeta } from "./link";
+import { fetchManifest, ManifestError } from "./manifest";
 import { signAppToken, signJwksAppToken } from "./token";
 import {
   manifestSchema,
@@ -14,6 +15,7 @@ import {
   type AppRegistry,
   type AppTool,
   ConflictError,
+  type LinkManifest,
   type JobStatus,
   type OrreryResult,
 } from "./types";
@@ -59,7 +61,29 @@ function parseTools(json: string): AppTool[] {
   }
 }
 
+const linkRecord = (row: AppRow, m: LinkManifest): AppRecord => ({
+  id: row.id,
+  kind: "link",
+  name: row.name,
+  icon: m.icon,
+  baseUrl: row.baseUrl,
+  description: "",
+  goodFor: "",
+  mcpUrl: "",
+  auth: "none",
+  ssoPath: m.sso?.path,
+  capabilities: [],
+  deepLinks: {},
+  permission: "read",
+  manifestVersion: 1,
+  approved: row.approved,
+  status: "ok",
+  tools: [],
+});
+
 function toRecord(row: AppRow): AppRecord {
+  const raw = JSON.parse(row.manifestJson);
+  if (raw?.kind === "link") return linkRecord(row, raw);
   const m = manifestSchema.parse(JSON.parse(row.manifestJson));
   return {
     id: row.id,
@@ -158,6 +182,8 @@ const isAuthRefusal = (e: unknown): boolean => {
  * re-reviewing it after a change shows the real tools. The signed token never goes to a different origin.
  */
 export async function previewApp(url: string, ownerEmail: string) {
+  const link = await linkMeta(url);
+  if (link) return { kind: "link" as const, manifest: link, origin: new URL(link.baseUrl).origin, tools: [] as AppTool[], toolsUnavailable: false, warnings: [] as string[] };
   const { manifest, origin } = await fetchManifest(url);
   const warnings: string[] = [];
   let tools: AppTool[] = [];
@@ -202,6 +228,8 @@ async function liveToolsOrEmpty(m: AppManifest, email: string, secret: string): 
 
 /** Stores the app (approved, as the owner confirmed in preview). A new app gets a random secret, returned once; re-registering keeps the secret. */
 export async function registerApp(url: string, ownerUserId: string, ownerEmail: string): Promise<{ app: AppRecord; secret?: string | null }> {
+  const link = await linkMeta(url);
+  if (link) return { app: await storeLink(link, ownerUserId) };
   const { manifest } = await fetchManifest(url);
   const existing: AppRow | null = await db.app.findUnique({ where: { id: manifest.id } });
   if (existing && new URL(existing.baseUrl).origin !== new URL(manifest.baseUrl).origin)
@@ -233,6 +261,34 @@ export async function registerApp(url: string, ownerUserId: string, ownerEmail: 
   };
 }
 
+/** Stores a link app (approved, no tools, no secret). The same site added again updates its row; a taken id gets a suffix. */
+async function storeLink(link: LinkManifest, ownerUserId: string): Promise<AppRecord> {
+  const origin = new URL(link.baseUrl).origin;
+  for (let n = 0; n < 20; n++) {
+    const id = linkId(link.baseUrl, n);
+    const existing: AppRow | null = await db.app.findUnique({ where: { id } });
+    if (existing && (existing.mcpUrl || new URL(existing.baseUrl).origin !== origin)) continue;
+    const data = linkData(link);
+    const row: AppRow = existing
+      ? await db.app.update({ where: { id }, data })
+      : await db.app.create({ data: { ...data, id, secretEnc: "", createdBy: ownerUserId } });
+    return toRecord(row);
+  }
+  throw new ConflictError("Too many apps share this host name.");
+}
+
+const linkData = (link: LinkManifest) => ({
+  name: link.name,
+  baseUrl: link.baseUrl,
+  mcpUrl: "",
+  manifestJson: JSON.stringify({ kind: "link", name: link.name, icon: link.icon, baseUrl: link.baseUrl, sso: link.sso }),
+  auth: "none",
+  permission: "read",
+  approved: true,
+  status: "ok",
+  toolsJson: "[]",
+});
+
 /** JSON with sorted object keys, so key order alone never counts as a change. */
 const stable = (v: unknown): string =>
   JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
@@ -256,6 +312,12 @@ const linksKey = (l: Record<string, string> | undefined) => JSON.stringify(Objec
 export async function refreshApp(id: string, ownerEmail: string): Promise<{ app: AppRecord; changed: string[] } | null> {
   const row: AppRow | null = await db.app.findUnique({ where: { id } });
   if (!row) return null;
+  if (!row.mcpUrl) {
+    const link = await linkMeta(row.baseUrl);
+    if (!link) throw new ManifestError("This site now publishes an app manifest with tools. Remove the link and add it again.");
+    if (new URL(link.baseUrl).origin !== new URL(row.baseUrl).origin) throw new ConflictError("This link now points to a different site. Remove it and add it again.");
+    return { app: toRecord(await db.app.update({ where: { id }, data: linkData(link) })), changed: [] };
+  }
   const { manifest } = await fetchManifest(row.baseUrl);
   if (manifest.id !== id) throw new Error(`The manifest at ${row.baseUrl} now has id "${manifest.id}", not "${id}"`);
   const secret = decryptSecret(row.secretEnc);
@@ -324,7 +386,7 @@ function parseJob(r: AppCallResult, structuredContent: unknown): JobStatus | und
 /** For the file route: the app's file as a raw fetch Response, signed for this user. Null when the app is not available. */
 export async function openAppFile(appId: string, email: string, name: string, signal?: AbortSignal): Promise<Response | null> {
   const row: AppRow | null = await db.app.findUnique({ where: { id: appId } });
-  if (!row || !row.approved) return null;
+  if (!row || !row.approved || !row.mcpUrl) return null;
   const m = manifestSchema.parse(JSON.parse(row.manifestJson));
   const url = new URL("/api/orrery/file", row.baseUrl);
   url.searchParams.set("name", name);

@@ -92,12 +92,8 @@ test("after a reload, a sidebar click before the side chat loads still replaces 
     await held;
     await route.continue();
   });
-  // The split view's own lookup of a's side chats (not held) must answer before the click.
-  const lookup = page.waitForResponse((r) => r.url().includes(`/api/conversations/${a}/children`));
+  // No waiting for the split view's own lookup of a's side chats: the click must work at any point of the load.
   await page.reload();
-  await (await lookup).finished();
-  // Let the app parse the reply and commit the parent before clicking.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100))));
   await expect(pane(page, side)).toBeVisible();
   await expect(page.getByRole("link", { name: /Beta notes/ })).toBeVisible();
 

@@ -35,6 +35,16 @@ export const manifestSchema = z.object({
     .optional(),
 });
 export type AppManifest = z.infer<typeof manifestSchema>;
+
+/** The optional manifest of a link app: no MCP, no tools. Extra keys are ignored. */
+export const linkManifestSchema = z.object({
+  manifestVersion: z.literal(1).optional(),
+  name: z.string().min(1).max(60),
+  icon: z.string().url().optional(),
+  baseUrl: z.string().url(),
+  sso: z.object({ path: z.string().startsWith("/") }).optional(),
+});
+export type LinkManifest = z.infer<typeof linkManifestSchema>;
 export type AppSuggest = NonNullable<AppManifest["suggest"]>;
 
 export const SUGGEST_VAR_NAME = /^[A-Za-z0-9_ -]{1,64}$/;
@@ -77,6 +87,8 @@ export interface AppTool {
 /** What the client and the model-facing code see. Never contains the secret. */
 export interface AppRecord {
   id: string;
+  /** "link": a plain tile (no tools, no MCP, no secret). Missing means a full app. */
+  kind?: "link";
   name: string;
   icon?: string;
   baseUrl: string;

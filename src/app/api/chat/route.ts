@@ -311,7 +311,7 @@ export async function POST(req: Request) {
     // Approved apps: main chats with tools only. Side chats are read-only helpers and sub-agents never reach this route.
     const apps =
       useTools && settings.kind === "main"
-        ? await listApps(userId).catch((e) => {
+        ? await listApps(userId).then((all) => all.filter((a) => a.kind !== "link")).catch((e) => {
             console.error("[apps] could not list apps:", e);
             return [];
           })
