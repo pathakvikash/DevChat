@@ -579,6 +579,15 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         ],
       },
       {
+        h2: "App launcher and link apps",
+        p: "The grid button in the sidebar header opens a launcher with Orrery's own spaces and every approved app.",
+        bullets: [
+          "Search the tiles, move with the arrow keys and press Esc to close.",
+          "Pin the apps you use most. The sidebar shows only your pins, in the order you choose, and the choice is saved per user.",
+          "An owner can also add any site as a link app by its address. It opens in a new tab and has no tools.",
+        ],
+      },
+      {
         h2: "Apps built for Orrery",
         p: "Three sibling apps are designed around this contract. Their availability depends on the apps being registered in your Orrery.",
         bullets: [

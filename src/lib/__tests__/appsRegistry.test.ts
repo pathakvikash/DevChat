@@ -9,7 +9,8 @@ vi.mock("@/lib/db", () => ({ prisma: { app } }));
 const withMcpClient = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/mcp/client", () => ({ withMcpClient: (...a: unknown[]) => withMcpClient(...a) }));
 const fetchManifest = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/apps/manifest", () => ({ fetchManifest: (...a: unknown[]) => fetchManifest(...a) }));
+vi.mock("@/lib/apps/manifest", () => ({ fetchManifest: (...a: unknown[]) => fetchManifest(...a), ManifestError: class ManifestError extends Error {} }));
+vi.mock("@/lib/apps/link", () => ({ linkMeta: async () => null, linkId: () => "x" })); // these tests are about full apps
 vi.mock("@/lib/apps/token", async () => ({
   ...(await vi.importActual<typeof import("@/lib/apps/token")>("@/lib/apps/token")),
   signJwksAppToken: vi.fn().mockResolvedValue("mock-jwks-token"),
