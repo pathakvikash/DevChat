@@ -1,6 +1,6 @@
 // Link apps: a tile that opens a URL. Metadata comes from an optional small manifest or from the page itself.
 import { safeFetch } from "@/lib/net/safeFetch";
-import { assertAllowedUrl, getText, ManifestError, MANIFEST_TIMEOUT_MS, manifestUrlFor, pin, samePath } from "./manifest";
+import { RESERVED_APP_IDS, assertAllowedUrl, getText, ManifestError, MANIFEST_TIMEOUT_MS, manifestUrlFor, pin, samePath } from "./manifest";
 import { linkManifestSchema, type LinkManifest } from "./types";
 
 const PAGE_MAX_BYTES = 256 * 1024;
@@ -89,6 +89,6 @@ export async function linkMeta(input: string): Promise<LinkManifest | null> {
 /** An id the App table accepts (a-z, 0-9, hyphen; 2 to 32 characters), from the host name. `n` > 0 adds a suffix when the id is taken. */
 export function linkId(baseUrl: string, n = 0): string {
   const slug = hostName(new URL(baseUrl)).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const suffix = n ? `-${n + 1}` : "";
+  const suffix = n ? `-${n + 1}` : RESERVED_APP_IDS.has(slug) ? "-app" : "";
   return `${(slug || "link").slice(0, 32 - suffix.length).replace(/-$/, "")}${suffix}`.padEnd(2, "0");
 }

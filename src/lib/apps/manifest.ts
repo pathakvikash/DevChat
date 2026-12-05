@@ -38,6 +38,7 @@ export function validateManifest(raw: unknown, origin: string): AppManifest {
     throw new ManifestError(`Invalid manifest: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
   }
   const m = parsed.data;
+  if (RESERVED_APP_IDS.has(m.id)) throw new ManifestError(`App id "${m.id}" is reserved`);
   pin(origin, m.baseUrl, "baseUrl");
   pin(origin, m.mcp.url, "mcp.url");
   if (m.icon) pin(origin, m.icon, "icon");
@@ -93,3 +94,6 @@ export async function fetchManifest(url: string): Promise<{ manifest: AppManifes
   }
   return { manifest: validateManifest(json, u.origin), origin: u.origin };
 }
+
+/** Ids that collide with static routes under /api/apps. */
+export const RESERVED_APP_IDS = new Set(["pins", "preview", "refresh-result", "suggest"]);
