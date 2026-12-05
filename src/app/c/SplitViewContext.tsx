@@ -205,12 +205,13 @@ export function SplitViewProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("resize", sync);
   }, []);
 
-  const loadInfo = useCallback(async () => {
+  const loadInfoNow = useCallback(async () => {
     try {
       const list = await fetchConversations();
       const next: Record<string, PaneInfo> = {};
       for (const c of list) next[c.id] = { title: c.title, model: c.model, workingFolder: c.workingFolder ?? null };
       setInfo(next);
+      live.current.info = next; // a waiting replace reads these before the next render commits them
       // After a reload a side chat's pane learns its parent only after its own fetch; a sidebar click
       // before that would replace the side chat instead of its main chat. The list above holds only
       // main chats, so ask each open main chat for its side chats and record the parents now.
@@ -224,12 +225,19 @@ export function SplitViewProvider({ children }: { children: React.ReactNode }) {
             for (const s of sides) if (orphans.includes(s.id)) found[s.id] = pid;
           }),
         );
-        if (Object.keys(found).length) setParentOf((prev) => ({ ...found, ...prev }));
+        if (Object.keys(found).length) {
+          setParentOf((prev) => ({ ...found, ...prev }));
+          live.current.parentOf = { ...found, ...live.current.parentOf };
+        }
       }
     } catch {
       // Titles are cosmetic; the panes still work without them.
     }
   }, []);
+
+  // The latest load; a replace waits for it while some open pane is neither a known main chat nor a known side chat.
+  const loading = useRef<Promise<void>>(Promise.resolve());
+  const loadInfo = useCallback(() => (loading.current = loadInfoNow()), [loadInfoNow]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads titles for the open panes
@@ -322,7 +330,10 @@ export function SplitViewProvider({ children }: { children: React.ReactNode }) {
   };
 
   // Swap a chat for another. Side chats of the replaced main chat close with it (one confirm covers all busy panes).
-  const swapChat = (oldId: string, id: string) => {
+  const swapChat = async (oldId: string, id: string) => {
+    // After a reload a side chat's parent is unknown until loadInfo answers; deciding now would replace the side chat.
+    const unknown = () => live.current.ids.some((x) => !live.current.info[x] && !live.current.parentOf[x]);
+    for (let seen; unknown() && seen !== loading.current; ) await (seen = loading.current);
     const { ids: now, focus: cur, parentOf: parents } = live.current;
     if (now.includes(id)) return focusPane(id);
     if (!now.length) return commit({ ids: [id], focus: id });
