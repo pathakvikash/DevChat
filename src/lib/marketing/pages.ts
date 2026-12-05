@@ -144,8 +144,70 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
         a: "Any model Orrery supports. Tool use depends on what the chosen model can do, so a small local model may manage fewer steps than a large cloud one.",
       },
     ],
-    related: ["/features/workflows", "/features/apps", "/use-cases/research"],
+    related: ["/features/agent-teams", "/features/workflows", "/features/apps"],
     screenshot: { src: "/marketing/agents.webp", alt: "Orrery in Agent mode with Confirm each change on: a card asks to create a document called Offsite checklist, with Deny, Allow for this chat and Allow buttons", width: 1280, height: 800 },
+  },
+  {
+    section: "features",
+    slug: "agent-teams",
+    title: "AI Agent Teams: A Lead and Workers | Orrery",
+    description:
+      "Set up an AI agent team in Orrery: a lead plans the work, worker roles do it on a shared board, and anything risky waits for your OK. Budgets keep it in check.",
+    h1: "AI agent teams that plan, work and ask first",
+    label: "Agent teams",
+    blurb: "A lead splits a goal into tasks, workers do them on a shared board, and risky steps wait for you.",
+    intro:
+      "An agent team is a lead and up to four worker roles. You write the goal. The lead turns it into tasks on a board, hands each to a worker, and ends with a summary. It runs on the server, so you can close the tab.",
+    sections: [
+      {
+        h2: "Set up a team",
+        p: "Start from a template or a blank form. There is no canvas to draw.",
+        bullets: [
+          "Pick a model for the lead and for each worker role.",
+          "Give each role its instructions, tools and approved apps.",
+          "Set a token and time budget and how many agents work at once.",
+        ],
+      },
+      {
+        h2: "Watch the run",
+        p: "The run page has three columns: the board, the agents and the chat of the one you pick.",
+        bullets: [
+          "Each task shows its owner, status and output.",
+          "Dots show who is working, waiting or idle.",
+          "Send a message to steer an agent while it works.",
+        ],
+      },
+      {
+        h2: "You stay in control",
+        p: "Tools that change things or reach outside stop and wait for an answer.",
+        bullets: [
+          "An approval card shows the call with Allow and Deny buttons.",
+          "A run that hits its budget pauses. Raise the budget to resume, or cancel it.",
+          "Cancel stops every agent at once.",
+        ],
+      },
+    ],
+    faq: [
+      {
+        q: "What is an agent team?",
+        a: "A lead agent and up to four worker roles that share a task board. The lead plans and assigns tasks, the workers finish them, and the lead writes a summary for you.",
+      },
+      {
+        q: "Does it keep running when I close the page?",
+        a: "Yes. The run lives on the server. Open the run page again to see the board and answer anything that is waiting for you.",
+      },
+      {
+        q: "Can an agent act without asking me?",
+        a: "Only for tools you allowed. Apps and connected MCP tools always ask first, and any tool asks first once it has read text from the web or from another agent.",
+      },
+      {
+        q: "How do I keep the cost down?",
+        a: "Set a token and time budget. When a run reaches it, the run pauses and waits for you to raise the budget or stop it.",
+      },
+    ],
+    related: ["/features/agents", "/features/workflows", "/features/apps"],
+    appPaths: ["/teams"],
+    screenshot: { src: "/marketing/agent-teams.webp", alt: "An Orrery agent team run that is done: a summary at the top, a board with two finished tasks, the lead and two researchers in the agents list, and the lead's chat", width: 1280, height: 800 },
   },
   {
     section: "features",

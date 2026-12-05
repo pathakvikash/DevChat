@@ -14,6 +14,8 @@ interface Turn {
   delayMs?: number;
   /** doStream throws this, as a provider that fails before streaming. */
   fail?: string;
+  /** Tokens counted per step (default 10). A team goal with `burn tokens` makes the lead's first turn count 600 a step, to reach a small budget. */
+  tokens?: number;
 }
 
 const usage = (n: number) => ({
@@ -180,13 +182,13 @@ function teamWorkerTurn(o: CallOptions): Turn {
   const gate = /approve:\s*([\w-]+)/.exec(user)?.[1];
   const toolId = `mock-worker-${o.prompt.length}`;
   if (results.some((r) => /^Task \S+ is (done|failed)/.test(r))) return { chunks: words("Mock worker: the task is reported."), delayMs: 15 };
-  if (gate && results.length === 0 && offersTool(o, gate)) return { tool: { name: gate, input: {} }, toolCallId: toolId, delayMs: 15 };
+  if (gate && results.length === 0 && offersTool(o, gate)) return { tool: { name: gate, input: gate === "searchChats" ? { query: "mock approval" } : {} }, toolCallId: toolId, delayMs: 15 };
   return { tool: { name: "finish_task", input: { taskId, output: `Mock result for ${title} (deterministic)`, status: "done" } }, toolCallId: toolId, delayMs: 15 };
 }
 
 function teamTurn(o: CallOptions): Turn {
   const system = systemOf(o);
-  if (system.startsWith("You are the lead of a team in Orrery")) return teamLeadTurn(o);
+  if (system.startsWith("You are the lead of a team in Orrery")) return /burn tokens/.test(lastUserText(o)) ? { ...teamLeadTurn(o), tokens: 600 } : teamLeadTurn(o);
   if (system.startsWith("You are a worker on a team in Orrery")) return teamWorkerTurn(o);
   return echo(o);
 }
@@ -393,7 +395,7 @@ function build(id: string): MockLanguageModelV3 {
         for (const delta of t.chunks ?? []) parts.push({ type: "text-delta", id: "t1", delta });
         parts.push({ type: "text-end", id: "t1" });
       }
-      parts.push({ type: "finish", usage: usage(10), finishReason: { unified: t.tool ? "tool-calls" : "stop", raw: undefined } });
+      parts.push({ type: "finish", usage: usage(t.tokens ?? 10), finishReason: { unified: t.tool ? "tool-calls" : "stop", raw: undefined } });
       return { stream: simulateReadableStream({ chunks: parts, initialDelayInMs: null, chunkDelayInMs: t.delayMs ?? null }) };
     },
     doGenerate: async (options) => {
@@ -403,7 +405,7 @@ function build(id: string): MockLanguageModelV3 {
           ? [{ type: "tool-call", toolCallId: t.toolCallId ?? "mock-call-1", toolName: t.tool.name, input: JSON.stringify(t.tool.input) }]
           : [{ type: "text", text: (t.chunks ?? []).join("") }],
         finishReason: { unified: t.tool ? "tool-calls" : "stop", raw: undefined },
-        usage: usage(10),
+        usage: usage(t.tokens ?? 10),
         warnings: [],
       };
     },

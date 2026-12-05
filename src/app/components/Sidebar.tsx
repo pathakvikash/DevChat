@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { usePathname, useRouter } from "next/navigation";
-import { Search, Trash2, Edit2, Sparkles, Loader2, Pin, Archive, X, MoreHorizontal, CheckSquare, Square, User as UserIcon, Columns2, Workflow, Table2, SquarePen, FileCode, BookOpen, Brain, PanelLeftClose, ListFilter, Check } from "lucide-react";
+import { Search, Trash2, Edit2, Sparkles, Loader2, Pin, Archive, X, MoreHorizontal, CheckSquare, Square, User as UserIcon, Columns2, Workflow, Users, Table2, SquarePen, FileCode, BookOpen, Brain, PanelLeftClose, ListFilter, Check } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { useSidebar } from "@/app/contexts/SidebarContext";
 import { CHAT_DRAG_TYPE, useSplitViewOptional } from "@/app/c/SplitViewContext";
@@ -362,6 +362,7 @@ export default function Sidebar() {
 
   const navLinks = [
     { href: "/workflows", label: "Workflows", Icon: Workflow },
+    { href: "/teams", label: "Teams", Icon: Users },
     { href: "/tables", label: "Tables", Icon: Table2 },
     { href: "/artifacts", label: "Artifacts", Icon: FileCode },
     { href: "/kb", label: "Knowledge", Icon: BookOpen },
