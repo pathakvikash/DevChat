@@ -17,9 +17,9 @@ export function assertAllowedUrl(u: URL, what = "URL"): void {
   throw new ManifestError(`${what} must use https`);
 }
 
-const samePath = (p: string) => p.startsWith("/") && !p.startsWith("//") && !p.includes("\\");
+export const samePath = (p: string) => p.startsWith("/") && !p.startsWith("//") && !p.includes("\\");
 
-function pin(origin: string, raw: string, what: string): void {
+export function pin(origin: string, raw: string, what: string): void {
   let u: URL;
   try {
     u = new URL(raw);
@@ -38,6 +38,7 @@ export function validateManifest(raw: unknown, origin: string): AppManifest {
     throw new ManifestError(`Invalid manifest: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
   }
   const m = parsed.data;
+  if (RESERVED_APP_IDS.has(m.id)) throw new ManifestError(`App id "${m.id}" is reserved`);
   pin(origin, m.baseUrl, "baseUrl");
   pin(origin, m.mcp.url, "mcp.url");
   if (m.icon) pin(origin, m.icon, "icon");
@@ -60,7 +61,7 @@ export function manifestUrlFor(input: string): URL {
   return u;
 }
 
-async function getText(u: URL): Promise<string> {
+export async function getText(u: URL): Promise<string> {
   if (dev() && isLocal(u.hostname)) {
     // safeFetch refuses loopback on purpose; development only. In production an https://localhost URL passes
     // assertAllowedUrl, so it must still go through safeFetch, which refuses it.
@@ -93,3 +94,6 @@ export async function fetchManifest(url: string): Promise<{ manifest: AppManifes
   }
   return { manifest: validateManifest(json, u.origin), origin: u.origin };
 }
+
+/** Ids that collide with static routes under /api/apps. */
+export const RESERVED_APP_IDS = new Set(["pins", "preview", "refresh-result", "suggest"]);

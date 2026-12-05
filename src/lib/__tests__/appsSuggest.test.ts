@@ -12,7 +12,8 @@ vi.mock("@/lib/auth", () => ({ requireUserId, UnauthorizedError: Unauthorized })
 const withMcpClient = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/mcp/client", () => ({ withMcpClient: (...a: unknown[]) => withMcpClient(...a) }));
 const fetchManifest = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/apps/manifest", () => ({ fetchManifest: (...a: unknown[]) => fetchManifest(...a) }));
+vi.mock("@/lib/apps/manifest", () => ({ fetchManifest: (...a: unknown[]) => fetchManifest(...a), ManifestError: class ManifestError extends Error {} }));
+vi.mock("@/lib/apps/link", () => ({ linkMeta: async () => null, linkId: () => "x" })); // these tests are about full apps
 
 import { callAppTool, refreshApp, registerApp, toolWarnings } from "@/lib/apps/registry";
 import { suggestionsSchema, manifestSchema } from "@/lib/apps/types";

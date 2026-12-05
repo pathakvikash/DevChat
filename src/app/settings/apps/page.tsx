@@ -9,10 +9,10 @@ import {
 import { SidebarToggleButton } from "@/app/components/AppShell";
 import { useToast } from "@/app/components/Toast";
 import { AppIcon } from "@/app/components/AppIcon";
-import type { AppManifest, AppRecord, AppTool } from "@/lib/apps/types";
+import type { AppManifest, AppRecord, AppTool, LinkManifest } from "@/lib/apps/types";
 import { envSnippet, groupTools, permissionCopy } from "@/lib/apps/ui";
 
-interface Preview { manifest: AppManifest; origin: string; tools: AppTool[]; toolsUnavailable?: boolean; warnings: string[] }
+interface Preview { kind?: "link"; manifest: AppManifest | LinkManifest; origin: string; tools: AppTool[]; toolsUnavailable?: boolean; warnings: string[] }
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
@@ -31,6 +31,10 @@ function PermissionBadge({ permission }: { permission: AppRecord["permission"] }
       {permissionCopy(permission).label}
     </span>
   );
+}
+
+function LinkBadge() {
+  return <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--row-active)] text-zinc-300">Link</span>;
 }
 
 function ToolList({ tools }: { tools: AppTool[] }) {
@@ -157,7 +161,7 @@ function AppsContent() {
   }
 
   async function remove(app: AppRecord) {
-    if (!confirm(`Remove "${app.name}"? Its secret stops working and chats lose its tools.`)) return;
+    if (!confirm(app.kind === "link" ? `Remove "${app.name}"?` : `Remove "${app.name}"? Its secret stops working and chats lose its tools.`)) return;
     setBusyId(app.id);
     try {
       await call(`/api/apps/${app.id}`, { method: "DELETE" });
@@ -167,7 +171,8 @@ function AppsContent() {
     finally { setBusyId(null); }
   }
 
-  const perm = preview ? permissionCopy(preview.manifest.permission) : null;
+  const previewLink = preview?.kind === "link";
+  const perm = preview && "permission" in preview.manifest ? permissionCopy(preview.manifest.permission) : null;
 
   const content = (
     <main className="text-[var(--foreground)]">
@@ -213,17 +218,19 @@ function AppsContent() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-base sm:text-lg font-semibold truncate">{app.name}</h3>
-                      <PermissionBadge permission={app.permission} />
-                      <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                        <span aria-hidden="true" className={`size-1.5 rounded-full ${app.status === "ok" ? "bg-emerald-400" : "bg-red-400"}`} />
-                        {app.status === "ok" ? "Reachable" : "Unreachable"}
-                      </span>
+                      {app.kind === "link" ? <LinkBadge /> : <PermissionBadge permission={app.permission} />}
+                      {app.kind !== "link" && (
+                        <span className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
+                          <span aria-hidden="true" className={`size-1.5 rounded-full ${app.status === "ok" ? "bg-emerald-400" : "bg-red-400"}`} />
+                          {app.status === "ok" ? "Reachable" : "Unreachable"}
+                        </span>
+                      )}
                       {app.approved === false && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-[var(--warn-bg)] text-[var(--warn-text)]">Needs approval</span>
                       )}
                     </div>
                     <p className="text-sm text-zinc-400 font-mono truncate">{app.baseUrl}</p>
-                    {app.tools && <p className="text-xs text-zinc-400 mt-1">{app.tools.length} tool{app.tools.length === 1 ? "" : "s"}</p>}
+                    {app.kind !== "link" && app.tools && <p className="text-xs text-zinc-400 mt-1">{app.tools.length} tool{app.tools.length === 1 ? "" : "s"}</p>}
                     {app.approved === false && (
                       <p className="text-xs text-[var(--warn-text)] mt-1">Its origin, permission or tools changed. Review it before chats can use it again.</p>
                     )}
@@ -264,10 +271,10 @@ function AppsContent() {
                 {previewing ? <><Loader2 size={16} className="animate-spin" /> Checking...</> : <><Plus size={16} /> Check app</>}
               </button>
             </form>
-            <p className="text-xs text-zinc-400">Paste the app&apos;s base URL. Orrery reads <span className="font-mono">/.well-known/orrery-app.json</span> from it and shows what it will allow before anything is saved.</p>
-            {previewError && <p role="alert" className="text-sm text-[var(--danger-text)] flex items-center gap-1"><XCircle size={14} /> {previewError}</p>}
+            <p className="text-xs text-zinc-400">Paste the app&apos;s URL. An app with a manifest at <span className="font-mono">/.well-known/orrery-app.json</span> is added with its tools. Any other site is added as a link that opens in a new tab, named after its page title. You see what will be saved first.</p>
+            {previewError && <p role="alert" data-testid="app-url-error" className="text-sm text-[var(--danger-text)] flex items-center gap-1"><XCircle size={14} /> {previewError}</p>}
 
-            {preview && perm && (
+            {preview && (previewLink || perm) && (
               <div className="rounded-[var(--glass-radius-lg)] border border-zinc-700/50 p-4 space-y-4" data-testid="app-review">
                 <div className="flex items-center gap-3">
                   <AppIcon app={{ name: preview.manifest.name, icon: preview.manifest.icon }} size={40} />
@@ -276,6 +283,13 @@ function AppsContent() {
                     <p className="text-xs text-zinc-400 font-mono truncate">{preview.origin}</p>
                   </div>
                 </div>
+                {previewLink || !("permission" in preview.manifest) || !perm ? (
+                  <div className="rounded-[var(--glass-radius-md)] border border-zinc-700/50 p-3 text-sm space-y-2">
+                    <LinkBadge />
+                    <p className="text-zinc-300">A link opens {preview.origin} in a new tab. It has no tools and is never called by chat.{preview.manifest.sso ? " Orrery signs you in when it opens." : ""}</p>
+                  </div>
+                ) : (
+                  <>
                 <p className="text-sm text-zinc-300">{preview.manifest.description}</p>
                 <div className={`rounded-[var(--glass-radius-md)] border p-3 text-sm ${preview.manifest.permission === "actions" ? "border-amber-900/50 bg-amber-500/10" : "border-emerald-900/50 bg-emerald-500/10"}`}>
                   <PermissionBadge permission={preview.manifest.permission} />
@@ -295,6 +309,8 @@ function AppsContent() {
                     </>
                   )}
                 </div>
+                  </>
+                )}
                 {preview.warnings.length > 0 && (
                   <ul className="space-y-1" aria-label="Warnings">
                     {preview.warnings.map((w) => <li key={w} className="text-xs text-[var(--warn-text)] flex items-start gap-1"><ShieldAlert size={12} className="shrink-0 mt-0.5" /> {w}</li>)}
