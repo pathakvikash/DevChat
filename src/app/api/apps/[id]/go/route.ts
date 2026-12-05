@@ -12,7 +12,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const q = req.nextUrl.searchParams;
     try {
       const url = await buildGoUrl(app, q.get("link"), q.get("params"), async () => {
-        if (app.auth === "orrery-jwks") return signJwksHandoffToken({ appId: app.id, email });
+        // JWKS (ES256) unless the app verifies with a shared secret. An app whose tools are public (auth "none")
+        // still verifies its sign-in link against Orrery's public key, never a secret it was never given.
+        if (app.auth !== "orrery-jwt") return signJwksHandoffToken({ appId: app.id, email });
         const secret = await getAppSecret(app.id);
         if (!secret) throw new GoError("App has no secret");
         return signHandoffToken({ appId: app.id, email, secret });

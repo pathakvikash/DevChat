@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { jwtVerify } from "jose";
+import { createLocalJWKSet, exportJWK, jwtVerify } from "jose";
 import { NextRequest } from "next/server";
 
 const h = vi.hoisted(() => ({
@@ -22,6 +22,12 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/hostAccess", () => ({ canUseHostTools: h.canUseHostTools }));
 vi.mock("@/lib/apps/registry", () => h);
+const keys = vi.hoisted(async () => {
+  const { generateKeyPair } = await import("jose");
+  return generateKeyPair("ES256");
+});
+vi.mock("@/lib/apps/signingKey", () => ({ getSigningKey: async () => ({ kid: "k1", privateKey: (await keys).privateKey }) }));
+vi.mock("@/lib/site", async (orig) => ({ ...(await orig<typeof import("@/lib/site")>()), siteUrl: () => new URL("https://orrery.example.com") }));
 
 import { GET as list, POST as register } from "@/app/api/apps/route";
 import { POST as preview } from "@/app/api/apps/preview/route";
@@ -117,6 +123,7 @@ describe("owner routes", () => {
 
 describe("GET /api/apps/[id]/go", () => {
   it("302s to the sso path with a handoff token and the encoded same-origin next path", async () => {
+    h.getApp.mockResolvedValue({ ...app, auth: "orrery-jwt" });
     const res = await go(req(`/api/apps/pp/go?link=quote&params=${encodeURIComponent(JSON.stringify({ file: "a b&c=d.stl" }))}`), ctx());
     expect(res.status).toBe(302);
     const loc = new URL(res.headers.get("location")!);
@@ -124,6 +131,18 @@ describe("GET /api/apps/[id]/go", () => {
     expect(loc.searchParams.get("next")).toBe("/quote?file=a%20b%26c%3Dd.stl");
     const { payload } = await jwtVerify(loc.searchParams.get("token")!, new TextEncoder().encode("handoff-secret-handoff-secret-12"), { audience: "pp" });
     expect(payload).toMatchObject({ sub: "me@x.co", purpose: "sso" });
+  });
+
+  it("signs the handoff with Orrery's public key for apps that are not shared-secret apps (auth none or jwks)", async () => {
+    const jwk = { ...(await exportJWK((await keys).publicKey)), kid: "k1", alg: "ES256" };
+    for (const auth of ["none", "orrery-jwks", undefined]) {
+      h.getApp.mockResolvedValue({ ...app, auth });
+      const loc = new URL((await go(req("/api/apps/pp/go"), ctx())).headers.get("location")!);
+      const { payload, protectedHeader } = await jwtVerify(loc.searchParams.get("token")!, createLocalJWKSet({ keys: [jwk] }), { audience: "pp", issuer: "https://orrery.example.com" });
+      expect(protectedHeader.alg).toBe("ES256");
+      expect(payload).toMatchObject({ sub: "me@x.co", purpose: "sso" });
+    }
+    expect(h.getAppSecret).not.toHaveBeenCalled();
   });
 
   it("404s an unapproved or unknown app and 400s an unknown link", async () => {
