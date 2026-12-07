@@ -17,7 +17,9 @@ test("the extension page offers a download and installation guidance", async ({ 
 test("Copy on the extension page says Copied, then resets, and a refused clipboard shows a toast", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/settings/extension");
-  const copy = page.getByRole("button", { name: "Copy" });
+  await page.waitForLoadState("networkidle"); // a click before hydration does nothing
+  // The button's name changes with its label, so find it by where it sits.
+  const copy = page.locator("p", { hasText: "chrome://extensions" }).getByRole("button");
   await copy.click();
   await expect(copy).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("chrome://extensions");
