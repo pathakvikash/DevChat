@@ -18,7 +18,7 @@ const seen = (at: string | null) => {
 };
 
 /** Settings > Local bridge > Link for agent desktops (docs/design/agent-teams-phase2.md, section 1): one click makes a link token on the server and hands it straight to the bridge. */
-export default function BridgeDesktopLink() {
+export default function BridgeDesktopLink({ compact = false }: { compact?: boolean } = {}) {
   const bridge = useBridge();
   const [links, setLinks] = useState<Link[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,12 +64,16 @@ export default function BridgeDesktopLink() {
   }
 
   return (
-    <div className="space-y-3 border-t border-[var(--glass-border)] pt-4" data-testid="desktop-link">
-      <h3 className="text-sm font-semibold">Agent desktops</h3>
-      <p className="text-sm text-zinc-400">
-        Team roles that need a browser can work in a desktop on your computer. Linking lets the bridge pick up their jobs from this server; desktops stay off until you run{" "}
-        <code className="font-mono text-zinc-200">npm run bridge -- --desktops on</code> in a terminal (Docker needed).
-      </p>
+    <div className={compact ? "space-y-3" : "space-y-3 border-t border-[var(--glass-border)] pt-4"} data-testid="desktop-link">
+      {!compact && (
+        <>
+          <h3 className="text-sm font-semibold">Agent desktops</h3>
+          <p className="text-sm text-zinc-400">
+            Team roles that need a browser can work in a desktop on your computer. Linking lets the bridge pick up their jobs from this server; desktops stay off until you run{" "}
+            <code className="font-mono text-zinc-200">npm run bridge -- --desktops on</code> in a terminal (Docker needed).
+          </p>
+        </>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" onClick={() => void link()} disabled={busy || !bridge.hasToken} className={`${btn} glass-button-primary text-white`}>
           Link for agent desktops

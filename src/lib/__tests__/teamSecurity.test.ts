@@ -31,8 +31,8 @@ describe("team config", () => {
     expect(parseTeamConfig(team({ goal: "  " }))).toHaveProperty("error");
   });
 
-  it("both templates are valid once a model is picked", () => {
-    expect(TEAM_TEMPLATES).toHaveLength(2);
+  it("every template is valid once a model is picked", () => {
+    expect(TEAM_TEMPLATES).toHaveLength(3);
     for (const t of TEAM_TEMPLATES) expect(parseTeamConfig(templateConfig(t.id, "mock/echo")), t.id).toHaveProperty("config");
   });
 });

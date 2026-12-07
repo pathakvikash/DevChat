@@ -188,7 +188,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
       {
         h2: "Give a worker its own browser",
-        p: "Tick Needs a desktop on a role and it works in a browser on your computer, run by the local bridge. You can watch it live and take over.",
+        p: "Tick Needs a desktop on a role and it works in a browser on your computer, run by the local bridge. You can watch it live and take over. The Computer use page in the sidebar sets this up for you: it checks the bridge, Docker and the link, then starts a one-browser task from a goal.",
         bullets: [
           "Needs Docker and the bridge started with npm run bridge -- --desktops on. Link it once in Settings.",
           "Open the Desktop tab on the run page to watch. Take over to log in or fix something, then hand back.",
@@ -215,7 +215,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
       },
     ],
     related: ["/features/agents", "/features/workflows", "/features/apps"],
-    appPaths: ["/teams"],
+    appPaths: ["/teams", "/desktops"],
     screenshot: { src: "/marketing/agent-teams.webp", alt: "An Orrery agent team run that is done: a summary at the top, a board with two finished tasks, the lead and two researchers in the agents list, and the lead's chat", width: 1280, height: 800 },
   },
   {

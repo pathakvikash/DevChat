@@ -26,6 +26,8 @@ export interface TeamRunView {
   desktops?: Record<string, string>;
 }
 
+export const STATE_WORD: Record<string, string> = { running: "Running", queued: "Running", waiting: "Needs your OK", paused: "Paused", interrupted: "Interrupted", failed: "Failed", succeeded: "Done", cancelled: "Cancelled" };
+
 /** States where the loop is, or is about to be, doing something. A paused, interrupted or ended run waits for a click. */
 export const LIVE_STATES: TeamRunState[] = ["running", "queued", "waiting"];
 

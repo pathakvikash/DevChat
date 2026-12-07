@@ -1,7 +1,8 @@
 "use client";
 
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ShieldQuestion, Square, RotateCcw, Users } from "lucide-react";
 import type { UIMessage } from "ai";
 import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
@@ -202,13 +203,25 @@ function RaiseBudget({ run, onDone }: { run: TeamRunView; onDone: () => void }) 
 }
 
 export default function TeamRunPage({ params }: { params: Promise<{ id: string }> }) {
+  // useSearchParams (?tab=desktop) needs a Suspense boundary above it.
+  return (
+    <Suspense fallback={null}>
+      <TeamRunView params={params} />
+    </Suspense>
+  );
+}
+
+function TeamRunView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  // ?tab=desktop opens the first desktop role's Desktop tab (the Computer use page links here).
+  const wantDesktop = useSearchParams().get("tab") === "desktop";
+
   const { toast } = useToast();
   const { run, loaded, restart } = useTeamRun(id);
-  const [pick, setPick] = useState<string>("lead");
+  const [pick, setPick] = useState<string | null>(null);
   const [rows, setRows] = useState<TableRow[] | null>(null);
   const [open, setOpen] = useState<TableRow | null>(null);
-  const [tab, setTab] = useState<"transcript" | "desktop">("transcript");
+  const [tab, setTab] = useState<"transcript" | "desktop">(wantDesktop ? "desktop" : "transcript");
   // Desktops the user is driving, kept here so the take-over ping goes on when their pane is not showing.
   const [driven, setDriven] = useState<Record<string, boolean>>({});
   useTakeoverPing(driven, !!run && [...LIVE_STATES, "paused"].includes(run.state));
@@ -229,7 +242,7 @@ export default function TeamRunPage({ params }: { params: Promise<{ id: string }
   }, [tableId, version]);
 
   const agents = useMemo(() => Object.entries(run?.agents ?? {}), [run?.agents]);
-  const selected = run?.agents[pick] ? pick : "lead";
+  const selected = pick && run?.agents[pick] ? pick : (wantDesktop && Object.keys(run?.desktops ?? {})[0]) || "lead";
   const conversationId = run?.agents[selected]?.conversationId;
   const needsOk = agents.filter(([, a]) => a.status === "waiting");
   const desktopId = run?.desktops?.[selected];

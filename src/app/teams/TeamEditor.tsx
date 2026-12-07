@@ -60,7 +60,7 @@ function DesktopCheck() {
   );
 }
 
-const parseSites = (text: string): string[] => text.split(/[\s,]+/).filter(Boolean);
+export const parseSites = (text: string): string[] => text.split(/[\s,]+/).filter(Boolean);
 
 function Role({ role, apps, canRemove, onChange, onRemove, index }: { role: RoleConfig; apps: AppChoice[]; canRemove: boolean; onChange: (r: RoleConfig) => void; onRemove: () => void; index: number }) {
   const at = `Worker ${index + 1}`;
