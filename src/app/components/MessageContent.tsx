@@ -1,6 +1,6 @@
 "use client";
 
-import MarkdownMessage from "./MarkdownMessage";
+import MarkdownMessage, { QuestionAnswerContext } from "./MarkdownMessage";
 import ToolInvocation from "./ToolInvocation";
 import { SideToolCall } from "./sidechat/SideFold";
 import {
@@ -88,7 +88,7 @@ export default function MessageContent({
   const validSpec = useMemo(() => validateGenerativeUiSpec(safeSpec), [safeSpec]);
 
   return (
-    <>
+    <QuestionAnswerContext.Provider value={isAssistant ? onUiSubmit : undefined}>
       {merged.map((item) => {
         if (item.type === "tool-group" && compact) {
           return (
@@ -170,6 +170,6 @@ export default function MessageContent({
       {isStreaming && !toolParts?.length && (
         <span className="ml-1 animate-pulse">▊</span>
       )}
-    </>
+    </QuestionAnswerContext.Provider>
   );
 }

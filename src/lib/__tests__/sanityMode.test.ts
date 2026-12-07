@@ -106,6 +106,7 @@ describe("mock model provider", () => {
       "mock/tool",
       "mock/write",
       "mock/plan",
+      "mock/question",
       "mock/subagent",
       "mock/talker",
       "mock/files",
