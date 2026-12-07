@@ -6,8 +6,8 @@ import { desktopId, type Desktops } from "./desktops";
 //   body     { results: [{ jobId, ok: true, value } | { jobId, ok: false, error }], desktops: [{ id, driving }] }
 //   response { jobs: [{ id, runId, role, op, input }], active: [desktopId], longPoll: boolean }
 // Results of this round's jobs go out with the next poll. The server holds a poll for up to 20 s when it has no job, so
-// while `longPoll` is true the next poll follows at once; otherwise the bridge waits 60 s. A desktop the server does not
-// list in `active` is destroyed. A 401 means the link was revoked: the poller stops.
+// while `longPoll` is true the next poll follows at once; otherwise the bridge waits 20 s. A desktop the server does not
+// list in `active` is destroyed, and a job for one is refused without starting anything. A 401 means the link was revoked: the poller stops.
 
 const PollResponse = z.object({
   jobs: z.array(z.object({ id: z.string(), runId: z.string(), role: z.string(), op: z.string(), input: z.unknown().optional() })).max(50),
@@ -16,12 +16,12 @@ const PollResponse = z.object({
 });
 
 export type PollResult = { jobId: string; ok: true; value: unknown } | { jobId: string; ok: false; error: string };
-export type PollHttp = (url: string, init: { headers: Record<string, string>; body: string }) => Promise<{ status: number; json(): Promise<unknown> }>;
+export type PollHttp = (url: string, init: { headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ status: number; json(): Promise<unknown> }>;
 
-export const IDLE_POLL_MS = 60_000;
+export const IDLE_POLL_MS = 20_000;
 export const ERROR_RETRY_MS = 5_000;
 
-export const fetchPoll: PollHttp = (url, init) => fetch(url, { method: "POST", headers: init.headers, body: init.body, signal: AbortSignal.timeout(45_000) });
+export const fetchPoll: PollHttp = (url, init) => fetch(url, { method: "POST", headers: init.headers, body: init.body, signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(45_000)]) : AbortSignal.timeout(45_000) });
 
 export type PollerOptions = {
   /** The saved link, or null when there is none (or desktops are off): the poller idles. */
@@ -45,6 +45,8 @@ export function createPoller(o: PollerOptions) {
   let running = false;
   let wakeSleep: (() => void) | null = null;
   let offlineLogged = false;
+  let inflight: AbortController | null = null;
+  let woke = false; // a wake() since this round's request was built
 
   const sleep =
     o.sleep ??
@@ -71,17 +73,22 @@ export function createPoller(o: PollerOptions) {
     if (!link) return idleMs;
     const sent = pending;
     let res: Awaited<ReturnType<PollHttp>>;
+    woke = false;
+    const ac = (inflight = new AbortController());
     try {
       res = await http(`${link.server}/api/bridge/poll`, {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${link.token}` },
         body: JSON.stringify({ results: sent, desktops: o.desktops.state() }),
+        signal: ac.signal,
       });
     } catch {
+      if (ac.signal.aborted) return 0; // wake(): poll again at once, with the new state
       if (!offlineLogged) log("Orrery is not reachable; will keep trying.");
       offlineLogged = true;
       return errorMs;
     }
     offlineLogged = false;
+    inflight = null;
     if (res.status === 401) {
       log("link revoked: the desktop link was removed in Orrery's settings. Link again from Settings > Local bridge.");
       o.onRevoked?.();
@@ -101,8 +108,13 @@ export function createPoller(o: PollerOptions) {
     await o.desktops.destroyExcept(active);
     // One desktop does its jobs in order; different desktops run side by side.
     const byDesktop = new Map<string, typeof jobs>();
+    const live = new Set(active);
     for (const j of jobs) {
       const d = desktopId(j.runId, j.role);
+      if (!live.has(d)) {
+        pending.push({ jobId: j.id, ok: false, error: "The run is no longer active" });
+        continue;
+      }
       byDesktop.set(d, [...(byDesktop.get(d) ?? []), j]);
     }
     await Promise.all(
@@ -122,7 +134,7 @@ export function createPoller(o: PollerOptions) {
           return errorMs;
         });
         if (wait === "stop") return;
-        if (wait > 0) await sleep(wait);
+        if (wait > 0 && !woke) await sleep(wait);
       }
     } finally {
       running = false;
@@ -137,10 +149,14 @@ export function createPoller(o: PollerOptions) {
       running = true;
       void loop();
     },
-    /** A new link was saved: poll now. */
+    /** A new link was saved, or the user took over or handed back: poll now (an in-flight long-poll is cut short). */
     wake() {
+      woke = true;
       if (!running) this.start();
-      else wakeSleep?.();
+      else {
+        inflight?.abort();
+        wakeSleep?.();
+      }
     },
     isRunning: () => running,
   };

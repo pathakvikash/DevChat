@@ -10,9 +10,11 @@ import asyncio
 import ipaddress
 import socket
 import sys
+import time
 from urllib.parse import urlsplit
 
 PORTS = {80, 443}
+IDLE_S = 120  # a tunnel with no bytes in either direction for this long is closed
 BLOCKED_HOSTS = {"host.docker.internal", "gateway.docker.internal", "localhost"}
 V4_BLOCKED = [ipaddress.ip_network(n) for n in (
     "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
@@ -48,12 +50,19 @@ async def open_checked(host, port):
     return await asyncio.open_connection(addrs[0], port)
 
 
-async def pump(reader, writer):
+async def pump(reader, writer, last):
+    """Copies until EOF, or until neither direction (they share `last`) moved a byte for IDLE_S."""
     try:
         while True:
-            data = await reader.read(65536)
+            try:
+                data = await asyncio.wait_for(reader.read(65536), IDLE_S)
+            except asyncio.TimeoutError:
+                if time.monotonic() - last[0] >= IDLE_S:
+                    break
+                continue
             if not data:
                 break
+            last[0] = time.monotonic()
             writer.write(data)
             await writer.drain()
     except (ConnectionError, asyncio.CancelledError):
@@ -91,7 +100,8 @@ async def handle(reader, writer):
             path = (u.path or "/") + ("?" + u.query if u.query else "")
             headers = [h for h in rest.split("\r\n") if h and not h.lower().startswith(("proxy-", "connection:"))]
             up_w.write((f"{method} {path} HTTP/1.1\r\n" + "\r\n".join(headers) + "\r\nConnection: close\r\n\r\n").encode("latin-1"))
-        await asyncio.gather(pump(reader, up_w), pump(up_r, writer))
+        last = [time.monotonic()]
+        await asyncio.gather(pump(reader, up_w, last), pump(up_r, writer, last))
     except PermissionError:
         writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
     except Exception:

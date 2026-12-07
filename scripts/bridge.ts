@@ -161,6 +161,8 @@ export interface BridgeDeps {
   updateConfig?: (fn: (c: BridgeConfig) => void) => void;
   /** Called after a link was saved (the poller starts or wakes). */
   onLinked?: () => void;
+  /** Called when the user takes over or hands back a desktop, so `driving` reaches Orrery at once. */
+  onDriving?: () => void;
 }
 
 const LinkBody = z.object({ server: z.string().max(200), token: z.string().min(32).max(200) });
@@ -430,7 +432,7 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     // The desktop view is fetched by an iframe, which sends no token: the ticket in the path is its credential.
     const viewTarget = parseViewUrl(req.url ?? "");
-    if (viewTarget) return serveView(req, res, viewTarget, tickets, { port, origins: cfg.origins, webPort: desktops.webPort });
+    if (viewTarget) return serveView(req, res, viewTarget, tickets, { port, origins: cfg.origins, webPort: desktops.webPort, gateToken: desktops.gateToken });
     const verdict = checkBridgeRequest(
       { method: req.method, host: req.headers.host, origin, authorization: req.headers.authorization, contentType: req.headers["content-type"] },
       { token: cfg.token, origins: cfg.origins, port },
@@ -482,8 +484,10 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
         const ticket = tickets.issue(id);
         return send(res, 200, { ticket, path: `/desktops/${id}/v/${ticket}/vnc.html`, websocketPath: `desktops/${id}/v/${ticket}/websockify`, password: desktops.password(id), expiresInMs: TICKET_TTL_MS }, cors);
       }
+      const was = desktops.state().find((d) => d.id === id)?.driving ?? false;
       if (action === "takeover") desktops.takeover(id);
       else desktops.handback(id);
+      if (was !== (action === "takeover")) deps.onDriving?.(); // not for the page's keep-alive pings
       return send(res, 200, { ok: true, driving: action === "takeover" }, cors);
     }
     return send(res, 404, { error: "Not found" }, cors);
@@ -509,7 +513,7 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
       // no config, no view
     }
     if (!t || !cfg || !cfg.desktops) return void socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-    upgradeView(req, socket, head, t, tickets, { port: (socket.localPort ?? deps.port ?? BRIDGE_PORT) as number, origins: cfg.origins, webPort: desktops.webPort });
+    upgradeView(req, socket, head, t, tickets, { port: (socket.localPort ?? deps.port ?? BRIDGE_PORT) as number, origins: cfg.origins, webPort: desktops.webPort, gateToken: desktops.gateToken });
   });
   return server;
 }
@@ -606,7 +610,7 @@ export async function main(argv = process.argv.slice(2), dir = defaultConfigDir(
   // Per request, but never creating: a config that vanished must not turn into a new token.
   const desktops = createDesktops({ log: (l) => console.log(l), maxDesktops: () => { try { return readConfig(dir).maxDesktops ?? 2; } catch { return 2; } } });
   const later: { poller?: Poller } = {}; // the server's onLinked needs the poller, which needs the server's desktops
-  const server = createBridgeServer(() => readConfig(dir), { desktops, updateConfig: (fn) => updateConfig(dir, fn), onLinked: () => later.poller?.wake() });
+  const server = createBridgeServer(() => readConfig(dir), { desktops, updateConfig: (fn) => updateConfig(dir, fn), onLinked: () => later.poller?.wake(), onDriving: () => later.poller?.wake() });
   const poller = (later.poller = createPoller({
     desktops,
     log: (l) => console.log(l),
@@ -631,7 +635,7 @@ export async function main(argv = process.argv.slice(2), dir = defaultConfigDir(
     process.exit(1);
   });
   // Containers left by a bridge that died are removed now, and ours when this one exits.
-  // The poller idles (60 s) while desktops are off or no link is saved, so turning either on needs no restart.
+  // The poller idles (20 s) while desktops are off or no link is saved, so turning either on needs no restart.
   void (config.desktops ? desktops.cleanup() : Promise.resolve()).finally(() => poller.start());
   // Claude Code processes (running or waiting on a card) must not outlive the daemon.
   process.once("exit", () => {

@@ -1,7 +1,8 @@
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { isSecretField, lookupScript, SECRET_REFUSAL, takeSnapshot, type Evaluator } from "./desktopSnapshot";
+import { createElementApi, type ElementApi } from "./desktopCdp";
+import { isSecretField, riskFlags, SECRET_REFUSAL, takeSnapshot } from "./desktopSnapshot";
 
 // Agent desktops: one Chromium container per agent per run, driven over CDP. Docker is reached only through `DockerExec`
 // (execFile, no shell), and the browser only through `DesktopPage`, so tests fake both.
@@ -9,6 +10,8 @@ import { isSecretField, lookupScript, SECRET_REFUSAL, takeSnapshot, type Evaluat
 export const DESKTOP_IMAGE = "orrery-desktop:1";
 export const DESKTOP_LABEL = "orrery.desktop";
 export const DRIVING_MSG = "The user is driving; end your turn";
+export const CHANGED_MSG = "The page changed; take a fresh snapshot";
+export const NEEDS_APPROVAL_MSG = "This element needs approval; take a fresh snapshot";
 export const IDLE_MS = 10 * 60_000;
 export const DRIVING_TTL_MS = 60_000;
 const DOWNLOADS = "/home/agent/Downloads";
@@ -20,6 +23,9 @@ export const desktopId = (runId: string, role: string) => createHash("sha256").u
 
 export const PRESS_KEYS = ["Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown"] as const;
 const ref = z.string().regex(/^e\d{1,4}$/);
+// What the agent saw for the ref, and the user's yes for a flagged one: both are checked again here, at action time.
+const target = { ref, name: z.string().max(200), approved: z.boolean().optional() };
+const NO_CONTROL = "Text cannot contain line breaks or control characters; use submit";
 const none = z.object({}).strict();
 export const OP_SCHEMAS = {
   snapshot: none,
@@ -29,10 +35,10 @@ export const OP_SCHEMAS = {
   scroll: z.object({ direction: z.enum(["up", "down"]), amount: z.number().min(0.1).max(10).optional() }).strict(),
   wait: z.object({ ms: z.number().int().min(0).max(10_000) }).strict(),
   navigate: z.object({ url: z.string().max(2000).refine((u) => /^https?:\/\/[^/\s]/i.test(u), "http(s) URLs only") }).strict(),
-  click: z.object({ ref }).strict(),
-  type: z.object({ ref, text: z.string().max(5000), submit: z.boolean().optional() }).strict(),
-  press: z.object({ key: z.enum(PRESS_KEYS) }).strict(),
-  click_xy: z.object({ x: z.number().int().min(0).max(1280), y: z.number().int().min(0).max(800) }).strict(),
+  click: z.object(target).strict(),
+  type: z.object({ ...target, text: z.string().max(5000).regex(/^[^\x00-\x1f\x7f]*$/, NO_CONTROL), submit: z.boolean().optional() }).strict(),
+  press: z.object({ key: z.enum(PRESS_KEYS), approved: z.boolean().optional() }).strict(),
+  click_xy: z.object({ x: z.number().int().min(0).max(1280), y: z.number().int().min(0).max(800), approved: z.boolean().optional() }).strict(),
 } as const;
 export type DesktopOpName = keyof typeof OP_SCHEMAS;
 
@@ -55,7 +61,8 @@ export const realDocker: DockerExec = (args, opts) =>
   );
 
 /** The slice of Playwright's Page the ops use. */
-export interface DesktopPage extends Evaluator {
+export interface DesktopPage extends ElementApi {
+  evaluate(script: string): Promise<unknown>;
   url(): string;
   title(): Promise<string>;
   goto(url: string, opts: { timeout: number; waitUntil: "domcontentloaded" }): Promise<unknown>;
@@ -65,28 +72,49 @@ export interface DesktopPage extends Evaluator {
   waitForTimeout(ms: number): Promise<void>;
 }
 export type DesktopConn = { page: DesktopPage; close(): Promise<void> };
-export type ConnectCdp = (endpoint: string) => Promise<DesktopConn>;
+/** `token` is the desktop's gate token, sent on every request to its DevTools port. */
+export type ConnectCdp = (endpoint: string, token?: string) => Promise<DesktopConn>;
+export const GATE_HEADER = "x-orrery-token";
 
-export const realConnect: ConnectCdp = async (endpoint) => {
+export const realConnect: ConnectCdp = async (endpoint, token) => {
   const { chromium } = await import("playwright-core");
-  const browser = await chromium.connectOverCDP(endpoint, { timeout: 3000 });
+  const browser = await chromium.connectOverCDP(endpoint, { timeout: 3000, headers: token ? { [GATE_HEADER]: token } : undefined });
   const ctx = browser.contexts()[0] ?? (await browser.newContext());
-  const page = ctx.pages()[0] ?? (await ctx.newPage());
-  return { page: page as unknown as DesktopPage, close: () => browser.close() };
+  // Chromium's own UI (the omnibox popup) shows up as "pages" too, some of them 1x1: take the real tab.
+  const page = ctx.pages().find((p) => /^(about:blank|https?:)/.test(p.url())) ?? (await ctx.newPage());
+  const cdp = await ctx.newCDPSession(page);
+  const send = (method: string, params?: Record<string, unknown>) => (cdp as unknown as { send(m: string, p?: object): Promise<unknown> }).send(method, params);
+  const desktopPage: DesktopPage = {
+    ...createElementApi({ send }, page.mouse),
+    evaluate: (script) => page.evaluate(script),
+    url: () => page.url(),
+    title: () => page.title(),
+    goto: (url, opts) => page.goto(url, opts),
+    screenshot: (opts) => page.screenshot(opts),
+    mouse: page.mouse,
+    keyboard: page.keyboard,
+    waitForTimeout: (ms) => page.waitForTimeout(ms),
+  };
+  return { page: desktopPage, close: () => browser.close() };
 };
 
 // ─── docker run ─────────────────────────────────────────────────────────────
 
 export const containerName = (id: string) => `orrery-desktop-${id}`;
+/** One network per desktop (same name as its container): a desktop cannot reach another one's DevTools or VNC port. */
+export const networkName = containerName;
 
-/** The exact `docker run` for one desktop. The VNC password is passed by name, so it is not in the argument list. */
+/** No traffic between containers on it, and Docker keeps separate bridge networks apart. */
+export const networkArgs = (id: string) => ["network", "create", "--driver", "bridge", "--opt", "com.docker.network.bridge.enable_icc=false", "--label", `${DESKTOP_LABEL}=1`, networkName(id)];
+
+/** The exact `docker run` for one desktop. The VNC password and gate token are passed by name, so they are not in the argument list. */
 export function runArgs(id: string): string[] {
   return [
-    "run", "-d", "--rm", "--name", containerName(id), "--label", `${DESKTOP_LABEL}=1`, "--label", `${DESKTOP_LABEL}.id=${id}`,
+    "run", "-d", "--rm", "--name", containerName(id), "--network", networkName(id), "--label", `${DESKTOP_LABEL}=1`, "--label", `${DESKTOP_LABEL}.id=${id}`,
     "--cpus", "1", "--memory", "2g", "--pids-limit", "512", "--shm-size", "1g", "--read-only",
     "--tmpfs", "/tmp:size=256m", "--tmpfs", "/home/agent:size=1g",
     "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1000",
-    "-e", "VNC_PASSWORD",
+    "-e", "VNC_PASSWORD", "-e", "GATE_TOKEN",
     "-p", "127.0.0.1::6080", "-p", "127.0.0.1::9223",
     DESKTOP_IMAGE,
   ];
@@ -100,7 +128,7 @@ const mappedPort = (out: string) => {
 
 // ─── Manager ────────────────────────────────────────────────────────────────
 
-type Desktop = { id: string; password: string; webPort: number; cdpPort: number; conn: DesktopConn; drivingUntil: number; idle?: NodeJS.Timeout; queue: Promise<unknown> };
+type Desktop = { id: string; password: string; token: string; webPort: number; cdpPort: number; conn: DesktopConn; drivingUntil: number; idle?: NodeJS.Timeout; queue: Promise<unknown> };
 
 export type DesktopsOptions = {
   docker?: DockerExec;
@@ -130,6 +158,12 @@ export function createDesktops(o: DesktopsOptions = {}) {
     d.idle.unref?.();
   };
 
+  /** The container first, then its network (which cannot go while the container is on it). */
+  async function removeAll(id: string) {
+    await docker(["rm", "-f", containerName(id)], { timeoutMs: 20_000 }).catch(() => {});
+    await docker(["network", "rm", networkName(id)], { timeoutMs: 20_000 }).catch(() => {});
+  }
+
   async function destroy(id: string, idle = false) {
     const d = live.get(id);
     live.delete(id);
@@ -140,7 +174,7 @@ export function createDesktops(o: DesktopsOptions = {}) {
       clearTimeout(d.idle);
       await d.conn.close().catch(() => {});
     }
-    await docker(["rm", "-f", containerName(id)], { timeoutMs: 20_000 }).catch(() => {});
+    await removeAll(id);
     if (d) log(`desktop ${id} ${idle ? "stopped (idle)" : "destroyed"}`);
   }
 
@@ -150,15 +184,19 @@ export function createDesktops(o: DesktopsOptions = {}) {
       throw new Error("The desktop image is not built. In a terminal run: npm run bridge -- --desktops on");
     });
     const password = randomBytes(6).toString("base64url"); // 8 characters: VNC passwords are cut to 8
+    const token = randomBytes(16).toString("hex");
     try {
-      await docker(runArgs(id), { env: { VNC_PASSWORD: password } });
+      await docker(networkArgs(id)).catch((e: Error) => {
+        if (!/already exists/i.test(e.message)) throw e; // left by a crash: the run below reuses it
+      });
+      await docker(runArgs(id), { env: { VNC_PASSWORD: password, GATE_TOKEN: token } });
       const webPort = mappedPort(await docker(["port", containerName(id), "6080/tcp"]));
       const cdpPort = mappedPort(await docker(["port", containerName(id), "9223/tcp"]));
       const deadline = now() + (o.readyTimeoutMs ?? 30_000);
       for (;;) {
         try {
-          const conn = await connect(`http://127.0.0.1:${cdpPort}`);
-          const d: Desktop = { id, password, webPort, cdpPort, conn, drivingUntil: 0, queue: Promise.resolve() };
+          const conn = await connect(`http://127.0.0.1:${cdpPort}`, token);
+          const d: Desktop = { id, password, token, webPort, cdpPort, conn, drivingUntil: 0, queue: Promise.resolve() };
           live.set(id, d);
           touch(d);
           log(`desktop ${id} started`);
@@ -169,7 +207,7 @@ export function createDesktops(o: DesktopsOptions = {}) {
         }
       }
     } catch (e) {
-      await docker(["rm", "-f", containerName(id)], { timeoutMs: 20_000 }).catch(() => {});
+      await removeAll(id);
       throw e;
     }
   }
@@ -187,6 +225,24 @@ export function createDesktops(o: DesktopsOptions = {}) {
   }
 
   const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
+
+  /** The ref's live element must still have the name the agent saw, and a flagged one needs `approved`. */
+  async function checked(page: DesktopPage, input: Record<string, unknown>) {
+    const el = await page.inspect(String(input.ref));
+    if (!el || el.name !== input.name) throw new Error(CHANGED_MSG);
+    if (riskFlags(el).length > 0 && input.approved !== true) throw new Error(NEEDS_APPROVAL_MSG);
+    return el;
+  }
+
+  /** The page's origin after the op, from the browser's own record of the frame URL ("" for opaque origins such as about:blank). */
+  const originOf = (page: DesktopPage) => {
+    try {
+      const o = new URL(page.url()).origin;
+      return o === "null" ? "" : o;
+    } catch {
+      return "";
+    }
+  };
 
   async function exec(d: Desktop, op: DesktopOpName, input: Record<string, unknown>): Promise<unknown> {
     const page = d.conn.page;
@@ -216,18 +272,16 @@ export function createDesktops(o: DesktopsOptions = {}) {
         await page.goto(String(input.url), { timeout: 20_000, waitUntil: "domcontentloaded" });
         return { url: page.url(), title: await page.title() };
       case "click": {
-        const hit = (await page.evaluate(lookupScript(String(input.ref), false))) as { x: number; y: number } | null;
-        if (!hit) throw new Error("That ref is not on the page any more; take a fresh snapshot.");
-        await page.mouse.click(hit.x, hit.y);
+        await checked(page, input);
+        if (!(await page.click(String(input.ref)))) throw new Error(CHANGED_MSG);
         await settle();
         return { ok: true };
       }
       case "type": {
-        const hit = (await page.evaluate(lookupScript(String(input.ref), false))) as { tag: string; type?: string; autocomplete?: string } | null;
-        if (!hit) throw new Error("That ref is not on the page any more; take a fresh snapshot.");
-        // Checked before anything is focused or typed.
-        if (isSecretField(hit)) throw new Error(SECRET_REFUSAL);
-        await page.evaluate(lookupScript(String(input.ref), true));
+        const el = await checked(page, input);
+        // Checked before anything is focused or typed. `approved` never lifts this one.
+        if (isSecretField(el)) throw new Error(SECRET_REFUSAL);
+        if (!(await page.focus(String(input.ref)))) throw new Error(CHANGED_MSG);
         await page.keyboard.type(String(input.text));
         if (input.submit === true) await page.keyboard.press("Enter");
         await settle();
@@ -254,14 +308,15 @@ export function createDesktops(o: DesktopsOptions = {}) {
         if (d.drivingUntil > now()) throw new Error(DRIVING_MSG);
         touch(d);
         try {
-          return await Promise.race([exec(d, op, input), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("The desktop took too long to answer.")), 40_000).unref?.())]);
+          const value = await Promise.race([exec(d, op, input), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("The desktop took too long to answer.")), 40_000).unref?.())]);
+          return { ...(value as object), origin: originOf(d.conn.page) };
         } finally {
           touch(d);
         }
       });
       d.queue = job.catch(() => {});
       const value = await job;
-      return note && value && typeof value === "object" && !Array.isArray(value) ? { ...value, note } : value;
+      return note ? { ...(value as object), note } : value;
     },
     destroy: (id: string) => destroy(id),
     /** Destroys every desktop the server did not list as active. */
@@ -273,6 +328,8 @@ export function createDesktops(o: DesktopsOptions = {}) {
     has: (id: string) => live.has(id),
     webPort: (id: string) => live.get(id)?.webPort,
     password: (id: string) => live.get(id)?.password,
+    /** What the bridge sends (X-Orrery-Token) to get through the desktop's gate. */
+    gateToken: (id: string) => live.get(id)?.token,
     state: () => [...live.values()].map((d) => ({ id: d.id, driving: d.drivingUntil > now() })),
     /** Take-over, or the page's keep-alive ping while it is driving: driving lasts 60 s from the last call. */
     takeover(id: string) {
@@ -290,12 +347,19 @@ export function createDesktops(o: DesktopsOptions = {}) {
       for (const id of [...live.keys()]) await destroy(id);
       const ids = (await docker(["ps", "-aq", "--filter", `label=${DESKTOP_LABEL}`], { timeoutMs: 15_000 }).catch(() => "")).split(/\s+/).filter(Boolean);
       if (ids.length) await docker(["rm", "-f", ...ids], { timeoutMs: 30_000 }).catch(() => {});
+      const nets = (await docker(["network", "ls", "-q", "--filter", `label=${DESKTOP_LABEL}`], { timeoutMs: 15_000 }).catch(() => "")).split(/\s+/).filter(Boolean);
+      if (nets.length) await docker(["network", "rm", ...nets], { timeoutMs: 30_000 }).catch(() => {});
     },
     /** For the process `exit` event, where nothing async can run. */
     cleanupSync() {
       for (const id of new Set([...live.keys(), ...starting.keys()])) {
         try {
           execFileSync("docker", ["rm", "-f", containerName(id)], { stdio: "ignore", timeout: 15_000 });
+        } catch {
+          // already gone
+        }
+        try {
+          execFileSync("docker", ["network", "rm", networkName(id)], { stdio: "ignore", timeout: 15_000 });
         } catch {
           // already gone
         }

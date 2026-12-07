@@ -96,6 +96,7 @@ function fakeServer(answers: ({ status?: number; body?: unknown } | Error)[]) {
 
 const link = () => ({ server: ORIGIN, token: LINK_TOKEN });
 const job = (id: string, op = "wait", input: unknown = { ms: 0 }, runId = "run1", role = "buyer") => ({ id, runId, role, op, input });
+const BUYER = desktopId("run1", "buyer");
 const reply = (jobs: unknown[] = [], active: string[] = [], longPoll = false) => ({ body: { jobs, active, longPoll } });
 
 function desktopsStub(run: (id: string, op: unknown, input: unknown) => Promise<unknown> = async () => ({ ok: true })) {
@@ -117,7 +118,7 @@ describe("link poller", () => {
   });
 
   it("reports a failing job as ok:false with the message, and the result is sent once", async () => {
-    const s = fakeServer([reply([job("j1")]), reply(), reply()]);
+    const s = fakeServer([reply([job("j1")], [BUYER]), reply(), reply()]);
     const d = desktopsStub(async () => {
       throw new Error("The user is driving; end your turn");
     });
@@ -136,10 +137,39 @@ describe("link poller", () => {
     expect(d.destroyExcept).toHaveBeenCalledWith(["keep1"]);
   });
 
-  it("waits 60 s when the server says no long-poll, and polls again at once when it says so", async () => {
+  it("waits 20 s when the server says no long-poll, and polls again at once when it says so", async () => {
     const d = desktopsStub();
-    expect(await createPoller({ getLink: link, desktops: d, http: fakeServer([reply([], [], false)]).http }).pollOnce()).toBe(60_000);
+    expect(await createPoller({ getLink: link, desktops: d, http: fakeServer([reply([], [], false)]).http }).pollOnce()).toBe(20_000);
     expect(await createPoller({ getLink: link, desktops: d, http: fakeServer([reply([], [], true)]).http }).pollOnce()).toBe(0);
+  });
+
+  it("refuses a job for a desktop that is not active, without running it", async () => {
+    const s = fakeServer([reply([job("j1"), job("j2", "wait", {}, "run1", "other")], [BUYER]), reply()]);
+    const d = desktopsStub();
+    const p = createPoller({ getLink: link, desktops: d, http: s.http });
+    await p.pollOnce();
+    await p.pollOnce();
+    expect(d.run).toHaveBeenCalledTimes(1);
+    expect(d.run.mock.calls[0][0]).toBe(BUYER);
+    expect(s.sent[1].body.results).toEqual([{ jobId: "j2", ok: false, error: "The run is no longer active" }, { jobId: "j1", ok: true, value: { ok: true } }]);
+  });
+
+  it("wake() cuts an in-flight long-poll short and polls again at once with the new state", async () => {
+    const sent: { body: { desktops: unknown[] } }[] = [];
+    let driving = false;
+    const http: PollHttp = (_url, init) => {
+      sent.push({ body: JSON.parse(init.body) });
+      if (sent.length > 1) return Promise.resolve({ status: 200, json: async () => ({ jobs: [], active: [], longPoll: false }) });
+      return new Promise((_res, rej) => init.signal?.addEventListener("abort", () => rej(new Error("aborted")))); // the first long-poll hangs
+    };
+    const d = { ...desktopsStub(), state: vi.fn(() => [{ id: "d1", driving }]) };
+    const p = createPoller({ getLink: link, desktops: d, http, sleep: () => new Promise<void>(() => {}), errorMs: 60_000 });
+    p.start();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    driving = true;
+    p.wake();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1].body.desktops).toEqual([{ id: "d1", driving: true }]);
   });
 
   it("on 401 stops, logs link revoked and drops the link; it can be started again", async () => {
@@ -157,7 +187,7 @@ describe("link poller", () => {
   });
 
   it("keeps results when Orrery is unreachable and sends them on the retry", async () => {
-    const s = fakeServer([reply([job("j1")]), new Error("offline"), reply()]);
+    const s = fakeServer([reply([job("j1")], [BUYER]), new Error("offline"), reply()]);
     const p = createPoller({ getLink: link, desktops: desktopsStub(), http: s.http, errorMs: 7 });
     await p.pollOnce();
     expect(await p.pollOnce()).toBe(7);

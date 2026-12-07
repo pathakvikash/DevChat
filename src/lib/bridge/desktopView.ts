@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from "node:http";
 import { connect, type Socket } from "node:net";
+import { GATE_HEADER } from "./desktops";
 import { originAllowed } from "./protocol";
 
 // The live view: noVNC served by the container's websockify, proxied through the bridge so the page needs no other port.
@@ -39,7 +40,7 @@ export class TicketStore {
 
 export type ViewTarget = { id: string; ticket: string; rest: string; search: string };
 
-type Ctx = { port: number; origins: readonly string[]; webPort: (id: string) => number | undefined };
+type Ctx = { port: number; origins: readonly string[]; webPort: (id: string) => number | undefined; gateToken: (id: string) => string | undefined };
 
 const selfOrigin = (port: number) => `http://127.0.0.1:${port}`;
 /** The page's origin, or the bridge's own: the WebSocket is opened by the iframe, whose origin is the bridge. */
@@ -59,9 +60,10 @@ export function serveView(req: IncomingMessage, res: ServerResponse, t: ViewTarg
   if (!tickets.peek(t.id, t.ticket)) return fail(403, "The view link expired; open the desktop again");
   const web = c.webPort(t.id);
   if (!web) return fail(404, "No such desktop");
-  const up = httpRequest({ host: "127.0.0.1", port: web, method: req.method, path: "/" + t.rest + t.search, headers: { host: `127.0.0.1:${web}` } }, (r) => {
-    const headers: Record<string, string | string[] | undefined> = { ...r.headers, "content-security-policy": frameAncestors(c.origins), "cache-control": "no-store" };
-    delete headers["x-frame-options"];
+  const up = httpRequest({ host: "127.0.0.1", port: web, method: req.method, path: "/" + t.rest + t.search, headers: { host: `127.0.0.1:${web}`, [GATE_HEADER]: c.gateToken(t.id) ?? "" } }, (r) => {
+    // Only what the files need: no Set-Cookie, no upstream framing or security headers.
+    const headers: Record<string, string> = { "content-security-policy": frameAncestors(c.origins), "cache-control": "no-store" };
+    for (const k of ["content-type", "content-length"]) if (typeof r.headers[k] === "string") headers[k] = r.headers[k];
     res.writeHead(r.statusCode ?? 502, headers);
     r.pipe(res);
   });
@@ -90,10 +92,10 @@ export function upgradeView(req: IncomingMessage, socket: Socket, head: Buffer, 
   up.once("error", close);
   socket.once("error", close);
   up.once("connect", () => {
-    const lines = [`GET /websockify${t.search} HTTP/1.1`, `Host: 127.0.0.1:${web}`];
+    const lines = [`GET /websockify${t.search} HTTP/1.1`, `Host: 127.0.0.1:${web}`, `${GATE_HEADER}: ${c.gateToken(t.id) ?? ""}`];
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
       const k = req.rawHeaders[i];
-      if (!/^(host|origin)$/i.test(k)) lines.push(`${k}: ${req.rawHeaders[i + 1]}`);
+      if (!/^(host|origin|x-orrery-token)$/i.test(k)) lines.push(`${k}: ${req.rawHeaders[i + 1]}`);
     }
     up.write(lines.join("\r\n") + "\r\n\r\n");
     if (head.length) up.write(head);

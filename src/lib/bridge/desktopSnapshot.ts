@@ -1,6 +1,7 @@
 // What the desktop worker sees: the visible interactive elements of the page, each with a ref, a role, a name and risk flags.
-// The page script only collects raw facts (plain JS in a string, so no bundler helper can leak into the page); the risk
-// rules run here in Node as pure functions, which is what the unit tests cover.
+// The scripts only collect raw facts (plain JS in strings, so no bundler helper can leak into the page); the risk rules run
+// here in Node as pure functions, which is what the unit tests cover. The scripts run in an isolated world (see desktopCdp.ts)
+// and keep no state: the ref -> node map lives in Node.
 
 /** What the page script reports for one element. */
 export type RawElement = {
@@ -48,16 +49,8 @@ export function riskFlags(el: RawElement): string[] {
   return flags.length ? ["risky", ...flags] : flags;
 }
 
-/** Plain JS: runs in the page. Returns raw facts for up to 120 visible interactive elements and remembers them under window.__orreryRefs. */
-export const SNAPSHOT_SCRIPT = `(() => {
-  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=switch],[contenteditable=""],[contenteditable=true],[onclick],[tabindex]:not([tabindex="-1"])';
-  const vw = innerWidth, vh = innerHeight;
-  const visible = (el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) return false;
-    const s = getComputedStyle(el);
-    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
-  };
+/** Plain JS shared by the snapshot and the per-ref check, so an element's name is computed by one function. */
+const FACTS = `
   const clean = (t) => (t || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
   const nameOf = (el) => {
     let n = el.getAttribute('aria-label');
@@ -80,42 +73,58 @@ export const SNAPSHOT_SCRIPT = `(() => {
     if (t === 'input') return type === 'checkbox' || type === 'radio' ? type : type === 'submit' || type === 'button' || type === 'image' ? 'button' : 'textbox';
     return 'clickable';
   };
+  const factsOf = (el) => {
+    const form = el.form || el.closest('form');
+    return {
+      tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase() || undefined,
+      role: roleOf(el), name: nameOf(el), autocomplete: el.getAttribute('autocomplete') || undefined,
+      inForm: !!form, formHasPassword: !!(form && form.querySelector('input[type=password]')), disabled: !!el.disabled || undefined,
+    };
+  };`;
+
+/**
+ * Plain JS, run in an isolated world. Returns { meta: JSON of {url,title,els}, nodes: [element, ...] } with no ref on it:
+ * refs are the 1-based indexes of `nodes`, assigned in Node (desktopCdp.ts).
+ */
+export const SNAPSHOT_SCRIPT = `(() => {
+  const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=switch],[contenteditable=""],[contenteditable=true],[onclick],[tabindex]:not([tabindex="-1"])';
+  const vw = innerWidth, vh = innerHeight;
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) return false;
+    const s = getComputedStyle(el);
+    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
+  };${FACTS}
   const cands = Array.from(document.querySelectorAll(SEL));
   const pointer = (el) => getComputedStyle(el).cursor === 'pointer';
   for (const el of Array.from(document.querySelectorAll('div,span,li,img,td')).slice(0, 3000)) {
     if (pointer(el) && !(el.parentElement && pointer(el.parentElement))) cands.push(el);
   }
-  const seen = new Set(), refs = new Map(), els = [];
+  const seen = new Set(), nodes = [], els = [];
   for (const el of cands) {
-    if (els.length >= 120) break;
+    if (nodes.length >= 120) break;
     if (seen.has(el) || !visible(el)) continue;
     seen.add(el);
-    const ref = 'e' + (els.length + 1);
-    refs.set(ref, el);
-    const form = el.form || el.closest('form');
-    els.push({
-      ref, tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase() || undefined,
-      role: roleOf(el), name: nameOf(el), autocomplete: el.getAttribute('autocomplete') || undefined,
-      inForm: !!form, formHasPassword: !!(form && form.querySelector('input[type=password]')), disabled: !!el.disabled || undefined,
-    });
+    nodes.push(el);
+    els.push(Object.assign({ ref: 'e' + nodes.length }, factsOf(el)));
   }
-  window.__orreryRefs = refs;
-  return { url: location.href, title: document.title, els };
+  return { meta: JSON.stringify({ url: location.href, title: document.title, els }), nodes };
 })()`;
 
-/** Plain JS for one ref: scrolls it into view, optionally focuses and selects it, returns its centre and type facts, or null. */
-export const lookupScript = (ref: string, focus: boolean) => `((ref, focus) => {
-  const el = window.__orreryRefs && window.__orreryRefs.get(ref);
-  if (!el || !el.isConnected) return null;
-  el.scrollIntoView({ block: 'center', inline: 'center' });
-  if (focus) { el.focus(); if (el.select) { try { el.select(); } catch (e) {} } }
-  const r = el.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2, tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase() || undefined, autocomplete: el.getAttribute('autocomplete') || undefined };
-})(${JSON.stringify(ref)}, ${focus ? "true" : "false"})`;
+/** Method body for Runtime.callFunctionOn on one element (`this`): its live facts, or null when it left the document. */
+export const FACTS_FN = `function () {${FACTS}
+  return this.isConnected ? factsOf(this) : null;
+}`;
 
-export type Evaluator = { evaluate(script: string): Promise<unknown> };
+/** `this` is the element: true when it is `t` or inside it. */
+export const WITHIN_FN = "function (t) { return t === this || t.contains(this); }";
 
-export async function takeSnapshot(page: Evaluator): Promise<Snapshot> {
-  const raw = (await page.evaluate(SNAPSHOT_SCRIPT)) as { url: string; title: string; els: RawElement[] };
+/** `this` is the element: select its text when it can, then say whether it holds the focus. */
+export const FOCUSED_FN = "function () { if (this.select) { try { this.select(); } catch (e) {} } const a = document.activeElement; return a === this || this.contains(a); }";
+
+export type RawSnapshot = { url: string; title: string; els: RawElement[] };
+
+export async function takeSnapshot(page: { snapshot(): Promise<RawSnapshot> }): Promise<Snapshot> {
+  const raw = await page.snapshot();
   return { url: raw.url, title: raw.title, elements: raw.els.map((e) => ({ ref: e.ref, role: e.role, name: e.name, flags: riskFlags(e) })) };
 }
