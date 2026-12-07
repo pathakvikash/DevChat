@@ -173,7 +173,7 @@ describe("searchFiles", () => {
     expect(await call(listing, "searchFiles", { query: "foo(" })).toContain("ok.txt:3: foo(bar)");
     expect(await call(listing, "searchFiles", { query: "[x]" })).toContain("ok.txt:3:");
     expect(await call(listing, "searchFiles", { query: ".*" })).toContain('No matches for ".*".');
-}, 20_000); // four scans: over the 5 s default when the whole suite runs in parallel
+  }, 20_000); // four scans: over the 5 s default when the whole suite runs in parallel
 
   it("searchFiles skips secret, hidden, binary and >256 KB files", async () => {
     const out = await call(listing, "searchFiles", { query: "NEEDLE" });
