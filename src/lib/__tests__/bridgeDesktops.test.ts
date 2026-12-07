@@ -47,10 +47,10 @@ function fakePage(facts: Record<string, Partial<RawElement>> = {}, opts: { hitOk
     evaluate: async () => "page text",
     snapshot: async () => ({ url: "https://example.com/", title: "Example", els: Object.values(els) }),
     inspect: async (ref) => els[ref] ?? null,
-    click: async (ref) => (log.push(`click ${ref}`), opts.hitOk !== false),
+    click: async (ref, verify) => (log.push(`click ${ref}`), opts.hitOk !== false && (!verify || verify(els[ref]))),
     focus: async (ref) => (log.push(`focus ${ref}`), true),
     screenshot: async () => Buffer.from("jpg"),
-    mouse: { click: async (x, y) => void log.push(`click ${x},${y}`) },
+    mouse: { click: async (x, y) => void log.push(`click ${x},${y}`), move: async () => {}, down: async () => {}, up: async () => {} },
     keyboard: { press: async (k) => void log.push(`press ${k}`), type: async (t) => void log.push(`type ${t}`) },
     waitForTimeout: async () => {},
   };
@@ -170,7 +170,7 @@ describe("desktop jobs", () => {
     const desktops = createDesktops({ docker: d.docker, connect: connectTo(fakePage().page) });
     await desktops.run("aaaaaaaaaaaaaaaa", "wait", { ms: 0 });
     expect(desktops.takeover("aaaaaaaaaaaaaaaa")).toBe(true);
-    expect(desktops.state()).toEqual([{ id: "aaaaaaaaaaaaaaaa", driving: true }]);
+    expect(desktops.state()).toEqual([{ id: "aaaaaaaaaaaaaaaa", driving: true, handedBack: false }]);
     await expect(desktops.run("aaaaaaaaaaaaaaaa", "snapshot", {})).rejects.toThrow(DRIVING_MSG);
     desktops.handback("aaaaaaaaaaaaaaaa");
     await expect(desktops.run("aaaaaaaaaaaaaaaa", "snapshot", {})).resolves.toBeTruthy();
@@ -190,6 +190,9 @@ describe("desktop jobs", () => {
   });
 
   const ID = "aaaaaaaaaaaaaaaa";
+  /** Runs a click or type the way the server does: carrying the id of a fresh snapshot. */
+  const act = async (d: ReturnType<typeof createDesktops>, op: string, input: Record<string, unknown>) =>
+    d.run(ID, op, { ...input, snapshot: ((await d.run(ID, "snapshot", {})) as { snapshot: string }).snapshot });
   async function withPage(f: ReturnType<typeof fakePage>) {
     return createDesktops({ docker: fakeDocker().docker, connect: connectTo(f.page) });
   }
@@ -197,8 +200,8 @@ describe("desktop jobs", () => {
   it("refuses to type into a password field, before focusing or typing, even when approved", async () => {
     const f = fakePage({ e1: { type: "password", name: "Password" } });
     const desktops = await withPage(f);
-    await expect(desktops.run(ID, "type", { ref: "e1", name: "Password", text: "hunter2" })).rejects.toThrow(NEEDS_APPROVAL_MSG);
-    await expect(desktops.run(ID, "type", { ref: "e1", name: "Password", text: "hunter2", approved: true })).rejects.toThrow(SECRET_REFUSAL);
+    await expect(act(desktops, "type", { ref: "e1", name: "Password", text: "hunter2" })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+    await expect(act(desktops, "type", { ref: "e1", name: "Password", text: "hunter2", approved: true })).rejects.toThrow(SECRET_REFUSAL);
     expect(f.log.some((l) => l.startsWith("type") || l.startsWith("focus"))).toBe(false);
     await desktops.cleanup();
   });
@@ -206,7 +209,7 @@ describe("desktop jobs", () => {
   it("types into a normal field and presses Enter only for submit", async () => {
     const f = fakePage();
     const desktops = await withPage(f);
-    await desktops.run(ID, "type", { ref: "e1", name: "Search", text: "hi", submit: true });
+    await act(desktops, "type", { ref: "e1", name: "Search", text: "hi", submit: true, approved: true });
     expect(f.log).toEqual(["focus e1", "type hi", "press Enter"]);
     await desktops.cleanup();
   });
@@ -214,11 +217,11 @@ describe("desktop jobs", () => {
   it("refuses a click or type when the element's name is not the one the agent saw, or the ref is gone", async () => {
     const f = fakePage();
     const desktops = await withPage(f);
-    await expect(desktops.run(ID, "click", { ref: "e2", name: "Pricing" })).rejects.toThrow(`${CHANGED_MSG}`);
-    await expect(desktops.run(ID, "type", { ref: "e1", name: "Other", text: "x" })).rejects.toThrow(CHANGED_MSG);
-    await expect(desktops.run(ID, "click", { ref: "e99", name: "Docs" })).rejects.toThrow(CHANGED_MSG);
+    await expect(act(desktops, "click", { ref: "e2", name: "Pricing" })).rejects.toThrow(`${CHANGED_MSG}`);
+    await expect(act(desktops, "type", { ref: "e1", name: "Other", text: "x" })).rejects.toThrow(CHANGED_MSG);
+    await expect(act(desktops, "click", { ref: "e99", name: "Docs" })).rejects.toThrow(CHANGED_MSG);
     expect(f.log).toEqual([]);
-    await desktops.run(ID, "click", { ref: "e2", name: "Docs" });
+    await act(desktops, "click", { ref: "e2", name: "Docs" });
     expect(f.log).toEqual(["click e2"]);
     await desktops.cleanup();
   });
@@ -227,21 +230,86 @@ describe("desktop jobs", () => {
     const f = fakePage({ e4: { name: "Next", inForm: true }, e5: { name: "Email", tag: "input", role: "textbox", inForm: true, formHasPassword: true }, e6: { name: "Go", tag: "input", type: "submit" } });
     const desktops = await withPage(f);
     for (const [ref, name] of [["e3", "Buy now"], ["e4", "Next"], ["e6", "Go"]]) {
-      await expect(desktops.run(ID, "click", { ref, name })).rejects.toThrow(NEEDS_APPROVAL_MSG);
-      await expect(desktops.run(ID, "click", { ref, name, approved: false })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+      await expect(act(desktops, "click", { ref, name })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+      await expect(act(desktops, "click", { ref, name, approved: false })).rejects.toThrow(NEEDS_APPROVAL_MSG);
     }
-    await expect(desktops.run(ID, "type", { ref: "e5", name: "Email", text: "a@b.c" })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+    await expect(act(desktops, "type", { ref: "e5", name: "Email", text: "a@b.c" })).rejects.toThrow(NEEDS_APPROVAL_MSG);
     expect(f.log).toEqual([]);
-    await desktops.run(ID, "click", { ref: "e3", name: "Buy now", approved: true });
-    await desktops.run(ID, "type", { ref: "e5", name: "Email", text: "a@b.c", approved: true });
+    await act(desktops, "click", { ref: "e3", name: "Buy now", approved: true });
+    await act(desktops, "type", { ref: "e5", name: "Email", text: "a@b.c", approved: true });
     expect(f.log).toEqual(["click e3", "focus e5", "type a@b.c"]);
+    await desktops.cleanup();
+  });
+
+  it("binds a click or type to the newest snapshot: a missing, unknown or older id is refused", async () => {
+    const f = fakePage();
+    const desktops = await withPage(f);
+    const take = async () => ((await desktops.run(ID, "snapshot", {})) as { snapshot: string }).snapshot;
+    const first = await take();
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    await expect(desktops.run(ID, "click", { ref: "e2", name: "Docs" })).rejects.toThrow(CHANGED_MSG);
+    await expect(desktops.run(ID, "type", { ref: "e1", name: "Search", text: "x" })).rejects.toThrow(CHANGED_MSG);
+    await expect(desktops.run(ID, "click", { ref: "e2", name: "Docs", snapshot: "0".repeat(32) })).rejects.toThrow(CHANGED_MSG);
+    const second = await take();
+    expect(second).not.toBe(first);
+    await expect(desktops.run(ID, "click", { ref: "e2", name: "Docs", snapshot: first })).rejects.toThrow(CHANGED_MSG);
+    expect(f.log).toEqual([]);
+    await desktops.run(ID, "click", { ref: "e2", name: "Docs", snapshot: second });
+    expect(f.log).toEqual(["click e2"]);
+    await desktops.cleanup();
+    // A desktop made anew has no snapshot at all.
+    const g = await withPage(fakePage());
+    await expect(g.run(ID, "click", { ref: "e2", name: "Docs", snapshot: second })).rejects.toThrow(CHANGED_MSG);
+    await g.cleanup();
+  });
+
+  it("enforces approval itself for sending a form and for a click by coordinates", async () => {
+    const f = fakePage();
+    const desktops = await withPage(f);
+    await expect(act(desktops, "type", { ref: "e1", name: "Search", text: "x", submit: true })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+    await expect(act(desktops, "type", { ref: "e1", name: "Search", text: "x", submit: true, approved: false })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+    await expect(desktops.run(ID, "click_xy", { x: 5, y: 6 })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+    await expect(desktops.run(ID, "click_xy", { x: 5, y: 6, approved: false })).rejects.toThrow(NEEDS_APPROVAL_MSG);
+    expect(f.log).toEqual([]); // nothing was focused, typed or clicked
+    await act(desktops, "type", { ref: "e1", name: "Search", text: "x" }); // plain typing still needs no approval
+    await desktops.run(ID, "click_xy", { x: 5, y: 6, approved: true });
+    expect(f.log).toEqual(["focus e1", "type x", "click 5,6"]);
+    await desktops.cleanup();
+  });
+
+  it("gives the click a recheck of name and risk, run after the mouse has moved", async () => {
+    const f = fakePage();
+    const verdicts: boolean[] = [];
+    f.page.click = async (_ref, verify) => {
+      verdicts.push(verify!(rawEl({ ref: "e2", tag: "a", role: "link", name: "Buy now" })), verify!(rawEl({ ref: "e2", tag: "a", role: "link", name: "Docs" })));
+      return verdicts[verdicts.length - 1];
+    };
+    const desktops = await withPage(f);
+    await act(desktops, "click", { ref: "e2", name: "Docs" });
+    expect(verdicts).toEqual([false, true]); // renamed: no; the same safe element: yes
+    await desktops.cleanup();
+  });
+
+  it("reports an explicit hand back apart from driving that lapsed", async () => {
+    let t = 1_000_000;
+    const desktops = createDesktops({ docker: fakeDocker().docker, connect: connectTo(fakePage().page), now: () => t });
+    await desktops.run(ID, "wait", { ms: 0 });
+    desktops.takeover(ID);
+    expect(desktops.state()[0]).toMatchObject({ driving: true, handedBack: false });
+    t += 61_000;
+    expect(desktops.state()[0]).toMatchObject({ driving: false, handedBack: false }); // no ping for 60 s
+    desktops.takeover(ID);
+    desktops.handback(ID);
+    expect(desktops.state()[0]).toMatchObject({ driving: false, handedBack: true });
+    desktops.takeover(ID);
+    expect(desktops.state()[0]).toMatchObject({ driving: true, handedBack: false });
     await desktops.cleanup();
   });
 
   it("does not click when the browser's hit test says something else is on top", async () => {
     const f = fakePage({}, { hitOk: false });
     const desktops = await withPage(f);
-    await expect(desktops.run(ID, "click", { ref: "e2", name: "Docs" })).rejects.toThrow(CHANGED_MSG);
+    await expect(act(desktops, "click", { ref: "e2", name: "Docs" })).rejects.toThrow(CHANGED_MSG);
     expect(f.log).not.toContain("click 1,1");
     await desktops.cleanup();
   });
@@ -249,8 +317,8 @@ describe("desktop jobs", () => {
   it("puts the page's live origin on every result ('' for an opaque origin)", async () => {
     const f = fakePage();
     const desktops = await withPage(f);
-    const ops: [string, Record<string, unknown>][] = [["snapshot", {}], ["read_text", {}], ["screenshot", {}], ["scroll", { direction: "down" }], ["wait", { ms: 0 }], ["list_downloads", {}], ["navigate", { url: "https://example.com/" }], ["click", { ref: "e2", name: "Docs" }], ["type", { ref: "e1", name: "Search", text: "x" }], ["press", { key: "Tab" }], ["click_xy", { x: 1, y: 2 }]];
-    for (const [op, input] of ops) expect(await desktops.run(ID, op, input), op).toMatchObject({ origin: "https://example.com" });
+    const ops: [string, Record<string, unknown>][] = [["snapshot", {}], ["read_text", {}], ["screenshot", {}], ["scroll", { direction: "down" }], ["wait", { ms: 0 }], ["list_downloads", {}], ["navigate", { url: "https://example.com/" }], ["click", { ref: "e2", name: "Docs" }], ["type", { ref: "e1", name: "Search", text: "x" }], ["press", { key: "Tab" }], ["click_xy", { x: 1, y: 2, approved: true }]];
+    for (const [op, input] of ops) expect(await (op === "click" || op === "type" ? act(desktops, op, input) : desktops.run(ID, op, input)), op).toMatchObject({ origin: "https://example.com" });
     await desktops.cleanup();
     for (const url of ["about:blank", "data:text/html,hi", "not a url"]) {
       const g = await withPage(fakePage({}, { url }));
@@ -270,6 +338,13 @@ describe("desktop snapshot risk flags", () => {
     expect(riskFlags(rawEl({ tag: "input", role: "textbox", name: "Email", inForm: true, formHasPassword: true }))).toEqual(expect.arrayContaining(["risky", "password-form"]));
     expect(riskFlags(rawEl({ name: "Sign in" }))).toContain("risky");
     expect(riskFlags(rawEl({ name: "Log in" }))).toContain("risky");
+  });
+  it("tests every label, not only the computed name", () => {
+    for (const texts of [["Search", "Buy now"], ["Pay"], ["order again"], ["delete account"], ["sign in"]]) {
+      expect(riskFlags(rawEl({ name: "Search", texts })), JSON.stringify(texts)).toEqual(expect.arrayContaining(["risky", "risky-name"]));
+    }
+    expect(riskFlags(rawEl({ tag: "a", role: "link", name: "Home", texts: ["Home", "account delete me"] }))).toContain("risky-name"); // from the link's path
+    expect(riskFlags(rawEl({ tag: "a", role: "link", name: "Home", texts: ["Home", "about us"] }))).toEqual([]);
   });
   it("leaves plain links and search boxes alone", () => {
     expect(riskFlags(rawEl({ tag: "a", role: "link", name: "Pricing" }))).toEqual([]);
@@ -357,22 +432,26 @@ async def ask(port, head):
     w.close()
     return data.split(b"\\r\\n")[0].decode()
 
+seen = []
+
 async def main():
     async def upstream(r, w):
-        await r.readuntil(b"\\r\\n\\r\\n")
+        got = await r.readuntil(b"\\r\\n\\r\\n")
+        seen.append(got)
         w.write(b"HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n"); await w.drain(); w.close()
     up = await asyncio.start_server(upstream, "127.0.0.1", 0)
     g = await asyncio.start_server(gate.make_handler(b"secret", up.sockets[0].getsockname()[1]), "127.0.0.1", 0)
     port = g.sockets[0].getsockname()[1]
     print(await ask(port, b"GET / HTTP/1.1\\r\\nHost: x\\r\\n\\r\\n"))
     print(await ask(port, b"GET / HTTP/1.1\\r\\nHost: x\\r\\nX-Orrery-Token: wrong\\r\\n\\r\\n"))
-    print(await ask(port, b"GET / HTTP/1.1\\r\\nHost: x\\r\\nx-orrery-token: secret\\r\\n\\r\\n"))
+    print(await ask(port, b"GET / HTTP/1.1\\r\\nHost: x\\r\\nx-orrery-token: secret\\r\\nX-Other: kept\\r\\n\\r\\n"))
+    print(seen[0].decode().lower().count("x-orrery-token"), b"X-Other: kept" in seen[0], seen[0].startswith(b"GET / HTTP/1.1\\r\\n"))
 
 asyncio.run(main())`;
   it.skipIf(py.status !== 0)("forwards only requests that carry the token", () => {
     const r = spawnSync("python3", ["-I", "-c", script], { encoding: "utf8" });
     expect(r.stderr).toBe("");
-    expect(r.stdout.trim().split("\n")).toEqual(["HTTP/1.1 403 Forbidden", "HTTP/1.1 403 Forbidden", "HTTP/1.1 200 OK"]);
+    expect(r.stdout.trim().split("\n")).toEqual(["HTTP/1.1 403 Forbidden", "HTTP/1.1 403 Forbidden", "HTTP/1.1 200 OK", "0 True True"]); // the token header is not forwarded upstream
   });
 });
 

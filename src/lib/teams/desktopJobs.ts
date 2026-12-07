@@ -150,7 +150,8 @@ export const pollBody = z.object({
     .array(z.object({ jobId: z.string().min(1).max(64), ok: z.boolean(), value: z.unknown().optional(), error: z.string().max(4000).optional() }))
     .max(20)
     .default([]),
-  desktops: z.array(z.object({ id: z.string().min(1).max(64), driving: z.boolean() })).max(20).default([]),
+  // `handedBack`: the user clicked Hand back (true), as opposed to driving that lapsed with no keep-alive ping. Missing means lapsed.
+  desktops: z.array(z.object({ id: z.string().min(1).max(64), driving: z.boolean(), handedBack: z.boolean().optional() })).max(20).default([]),
 });
 export type PollResult = z.infer<typeof pollBody>["results"][number];
 
@@ -241,7 +242,8 @@ export async function latestSnapshot(userId: string, runId: string, role: string
 
 /** The page origin after the newest finished job that reported one (every successful bridge result carries `origin`; "" means none), or null when no job has. */
 export async function latestOrigin(userId: string, runId: string, role: string): Promise<string | null> {
-  const jobs = await prisma.desktopJob.findMany({ where: { userId, runId, role, state: "done" }, orderBy: { createdAt: "desc" }, take: 10, select: { result: true } });
+  // Never load a screenshot (megabytes of base64): it carries `origin` too, but the job before it is as good.
+  const jobs = await prisma.desktopJob.findMany({ where: { userId, runId, role, state: "done", op: { not: "screenshot" } }, orderBy: { createdAt: "desc" }, take: 10, select: { result: true } });
   for (const j of jobs) {
     try {
       const v = JSON.parse(j.result ?? "");

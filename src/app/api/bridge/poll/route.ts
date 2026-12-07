@@ -33,10 +33,11 @@ export async function POST(req: NextRequest) {
 
   // A desktop that was driven and no longer is: the user handed it back.
   for (const id of link.driving.filter((d) => desktops.some((x) => x.id === d && !x.driving))) {
+    const explicit = desktops.some((x) => x.id === id && x.handedBack === true);
     const at = await roleOfDesktop(link.userId, id);
     if (!at) continue;
     // Only a run that was waiting on the ask-user card needs a loop again; a running run's own loop sees the answer.
-    const woke = await handBackDesktop(link.userId, at.runId, at.role).catch((e) => (console.error("[teams] hand back failed:", e), false));
+    const woke = await handBackDesktop(link.userId, at.runId, at.role, explicit).catch((e) => (console.error("[teams] hand back failed:", e), false));
     if (woke) after(() => advanceTeamRun(at.runId));
   }
 

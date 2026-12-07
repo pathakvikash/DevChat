@@ -9,8 +9,10 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 const PAIR_TOKEN = "t".repeat(43);
 const SHOP = "https://shop.example.test";
 const OTHER = "https://other.example.test";
-const SAFE = { url: `${SHOP}/`, origin: SHOP, title: "Shop", elements: [{ ref: "e1", role: "link", name: "Home" }] };
-const RISKY = { url: `${SHOP}/cart`, origin: SHOP, title: "Cart", elements: [{ ref: "e1", role: "link", name: "Home" }, { ref: "e2", role: "button", name: "Buy now", flags: ["risky", "submit"] }] };
+// The bridge names every snapshot; the server sends that id back on a click or type, and the real bridge refuses any other.
+const SNAP = "0123456789abcdef0123456789abcdef";
+const SAFE = { snapshot: SNAP, url: `${SHOP}/`, origin: SHOP, title: "Shop", elements: [{ ref: "e1", role: "link", name: "Home" }] };
+const RISKY = { snapshot: SNAP, url: `${SHOP}/cart`, origin: SHOP, title: "Cart", elements: [{ ref: "e1", role: "link", name: "Home" }, { ref: "e2", role: "button", name: "Buy now", flags: ["risky", "submit"] }] };
 
 type Job = { id: string; runId: string; role: string; op: string; input: Record<string, unknown> };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -52,13 +54,13 @@ async function linkBridge(request: APIRequestContext): Promise<string> {
 /** The bridge's side of the poll: answers every job with `answer`, reports which desktops are driven, and can be asked to poll right now. */
 function playBridge(request: APIRequestContext, token: string, answer: (job: Job) => { ok: boolean; value?: unknown; error?: string }) {
   const seen: Job[] = [];
-  const driving = new Map<string, boolean>();
+  const driving = new Map<string, { driving: boolean; handedBack: boolean }>();
   const results: object[] = [];
   let stop = false;
   const pollOnce = async () => {
     const res = await request.post("/api/bridge/poll", {
       headers: { Authorization: `Bearer ${token}` },
-      data: { results: results.splice(0), desktops: [...driving].map(([id, d]) => ({ id, driving: d })) },
+      data: { results: results.splice(0), desktops: [...driving].map(([id, d]) => ({ id, ...d })) },
       timeout: 40_000,
     });
     if (!res.ok()) return null;
@@ -78,8 +80,9 @@ function playBridge(request: APIRequestContext, token: string, answer: (job: Job
   return {
     seen,
     ops: () => seen.map((j) => j.op),
-    drive: async (id: string, on: boolean) => {
-      driving.set(id, on);
+    /** `handedBack`: the user clicked Hand back (otherwise, driving that ends was a lapse). */
+    drive: async (id: string, on: boolean, handedBack = false) => {
+      driving.set(id, { driving: on, handedBack });
       await pollOnce();
     },
     stop: async () => {
@@ -89,7 +92,13 @@ function playBridge(request: APIRequestContext, token: string, answer: (job: Job
   };
 }
 
-const okAnswer = (snapshot: unknown) => (j: Job) => (j.op === "snapshot" ? { ok: true, value: snapshot } : { ok: true, value: `${j.op} done` });
+// Like the real bridge: a click or type that does not carry the id of the snapshot it handed out is refused.
+const okAnswer = (snapshot: unknown) => (j: Job) =>
+  j.op === "snapshot"
+    ? { ok: true, value: snapshot }
+    : (j.op === "click" || j.op === "type") && j.input.snapshot !== SNAP
+      ? { ok: false, error: "The page changed; take a fresh snapshot" }
+      : { ok: true, value: `${j.op} done` };
 const runState = (page: Page) => page.getByTestId("run-state");
 
 test.beforeEach(async ({ request }) => reset(request));
@@ -112,7 +121,7 @@ test("a desktop team starts only once the bridge is linked, and a run with safe 
   await expect(page.getByTestId("board-task").filter({ hasText: "Mock task one" })).toContainText("Mock desktop result");
   expect(bridge.ops()).toEqual(["snapshot", "click"]);
   expect(bridge.seen[0]).toMatchObject({ runId, role: "Browser", input: {} });
-  expect(bridge.seen[1].input).toEqual({ ref: "e1", name: "Home" }); // no approved flag: nobody was asked
+  expect(bridge.seen[1].input).toEqual({ ref: "e1", name: "Home", snapshot: SNAP }); // no approved flag: nobody was asked
 });
 
 test("a click the snapshot flags as risky waits for the user's Allow, and runs once", async ({ page, request }) => {
@@ -131,13 +140,15 @@ test("a click the snapshot flags as risky waits for the user's Allow, and runs o
   await expect(card).toBeVisible();
   // The card names the element and the page the server read, and has no "Allow for this chat" (it does nothing for desktop tools).
   await expect(card.getByTestId("desktop-card-target")).toContainText(`button "Buy now" on ${SHOP}`);
+  await expect(card.getByTestId("desktop-card-action")).toHaveText("Click “Buy now” on shop.example.test");
+  await expect(card.getByTestId("desktop-card-mismatch")).toHaveCount(0); // the model used the snapshot's name
   await expect(card.getByRole("button", { name: "Allow for this chat" })).toHaveCount(0);
   await card.getByRole("button", { name: "Allow", exact: true }).click();
 
   await expect(runState(page)).toContainText("Done", { timeout: 60_000 });
   await bridge.stop();
   expect(bridge.ops()).toEqual(["snapshot", "click"]);
-  expect(bridge.seen[1].input).toEqual({ ref: "e2", name: "Buy now", approved: true });
+  expect(bridge.seen[1].input).toEqual({ ref: "e2", name: "Buy now", snapshot: SNAP, approved: true });
 });
 
 test("a harmless click on a page outside the role's sites still waits for the user's Allow", async ({ page, request }) => {
@@ -156,7 +167,7 @@ test("a harmless click on a page outside the role's sites still waits for the us
   await card.getByRole("button", { name: "Allow", exact: true }).click();
   await expect(runState(page)).toContainText("Done", { timeout: 60_000 });
   await bridge.stop();
-  expect(bridge.seen[1].input).toEqual({ ref: "e1", name: "Home", approved: true });
+  expect(bridge.seen[1].input).toEqual({ ref: "e1", name: "Home", snapshot: SNAP, approved: true });
 });
 
 test("a click whose name is not the snapshot's name is refused: no job reaches the desktop and nobody is asked", async ({ page, request }) => {
@@ -232,7 +243,7 @@ test("the Desktop tab shows the bridge's view; Take over and Hand back go to the
   await page.getByRole("button", { name: "Hand back" }).click();
   await expect(frame).toHaveAttribute("src", /&view_only=1&autoconnect=1$/);
   expect(calls).toContain("handback");
-  await bridge.drive(id, false);
+  await bridge.drive(id, false, true);
 
   // The agent is told to look again.
   const conv = run.agents.Browser.conversationId as string;

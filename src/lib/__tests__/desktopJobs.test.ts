@@ -12,6 +12,7 @@ const matches = (r: Row, where: Row): boolean =>
       if ("in" in v) return v.in.includes(r[k]);
       if ("gt" in v) return r[k] > v.gt;
       if ("lt" in v) return r[k] < v.lt;
+      if ("not" in v) return r[k] !== v.not;
     }
     return r[k] === v;
   });
@@ -221,6 +222,12 @@ describe("desktopJobs", () => {
     expect(await latestOrigin("u1", "run1", "R")).toBe(""); // no page: not a known site
     queuedJob("d", { state: "failed", result: JSON.stringify({ origin: "https://z.test" }) });
     expect(await latestOrigin("u1", "run1", "R")).toBe("");
+  });
+
+  it("the latest origin never loads a screenshot result (megabytes of base64)", async () => {
+    queuedJob("a", { op: "wait", state: "done", result: JSON.stringify({ origin: "https://a.test" }) });
+    queuedJob("shot", { op: "screenshot", state: "done", result: JSON.stringify({ base64: "x".repeat(1000), origin: "https://shot.test" }) });
+    expect(await latestOrigin("u1", "run1", "R")).toBe("https://a.test");
   });
 
   it("typed text with a line break or control character is refused before a job is made", async () => {

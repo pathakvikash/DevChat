@@ -8,6 +8,7 @@ import { useToolAnswers } from "./ToolAnswers";
 import { useFolders } from "@/app/hooks/useFolders";
 import { isBridgeModel } from "@/lib/bridge/client";
 import { needsTerminalConfirm } from "@/lib/bridge/shellTools";
+import { desktopCardText } from "@/lib/teams/desktopCardText";
 import { approvalDetails, approvalTitle, askedByUntrustedGate, CHAT_ALLOWABLE_TOOLS, hiddenRuns, showHidden } from "@/lib/utils/messageParts";
 
 /** Past this many lines the block says how long it is. */
@@ -56,6 +57,8 @@ export default function ApprovalCard({
   const { block, lines, description, rest } = approvalDetails(toolName, input);
   // What the server read from the agent's desktop: the element (role and name) and the page it is on.
   const desktop = toolName.startsWith("desktop_") ? sendsOut?.desktop : undefined;
+  // The action in plain words, from what the page shows (the model's own wording of the element is only a claim).
+  const { sentence, renamed } = desktop ? desktopCardText(toolName, input, desktop) : { sentence: "", renamed: undefined };
   const answer = (approved: boolean, allowForChat = false) => {
     if (answered) return;
     setAnswered(true);
@@ -82,6 +85,16 @@ export default function ApprovalCard({
         {sendsOut?.sendsOut && (
           <p className="mt-0.5 text-xs text-zinc-400">
             {sendsOut.folder ? `This chat can read ${sendsOut.folder}.` : "This chat has read files from a working folder."} Check what is being sent before you allow it.
+          </p>
+        )}
+        {desktop && sentence && (
+          <p className="mt-0.5 text-sm text-zinc-100 break-words" data-testid="desktop-card-action">
+            <Visible text={sentence} />
+          </p>
+        )}
+        {desktop && renamed !== undefined && (
+          <p className="mt-0.5 text-xs text-amber-300 break-words" data-testid="desktop-card-mismatch">
+            Not the same name: the model called it &quot;<Visible text={renamed} />&quot;, the page shows &quot;<Visible text={desktop?.name ?? ""} />&quot;.
           </p>
         )}
         {desktop && (

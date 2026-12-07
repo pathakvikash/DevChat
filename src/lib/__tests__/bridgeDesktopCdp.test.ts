@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { Browser, Page } from "playwright-core";
 import { createElementApi, type ElementApi } from "@/lib/bridge/desktopCdp";
+import { riskFlags } from "@/lib/bridge/desktopSnapshot";
 
 // Runs the real element code against a real Chromium (skipped when none can start). The page is hostile: it replaces every
 // function the old in-page script relied on, and puts an overlay over a link after the snapshot.
@@ -115,5 +116,54 @@ describe("desktop element api in a hostile page (real Chromium)", () => {
     expect(await api.focus("e3")).toBe(false);
     expect((await api.snapshot()).els[0].name).toBe("Real link two");
     expect(await api.inspect("e1")).toMatchObject({ name: "Real link two" });
+  });
+  it("flags a control by every label it carries, shows the visible text as its name, and gives iframes no ref", async (ctx) => {
+    if (!browser) return ctx.skip();
+    await page.goto(
+      url(`<body>
+        <button aria-label="Search">Buy now</button>
+        <a href="https://example.test/account/delete_me" aria-label="Home">Home</a>
+        <button title="Pay"><img alt="" width="20" height="20"></button>
+        <button><img alt="Checkout" width="20" height="20"></button>
+        <input type="submit" value="Send" aria-label="Go">
+        <button aria-label="Close"><span style="display:none">Subscribe</span>X</button>
+        <a href="https://example.test/about" aria-label="About us">About</a>
+        <iframe src="about:blank" tabindex="0" width="100" height="40" onclick="1"></iframe>
+        <object data="about:blank" onclick="1" width="100" height="40"></object>
+      </body>`),
+    );
+    const snap = await api.snapshot();
+    expect(snap.els.some((e) => ["iframe", "frame", "object", "embed"].includes(e.tag))).toBe(false);
+    const by = (name: string) => snap.els.find((e) => e.name === name)!;
+    expect(by("Buy now")).toBeTruthy(); // the visible text wins over aria-label "Search"
+    expect(riskFlags(by("Buy now"))).toContain("risky-name");
+    expect(riskFlags(by("Home"))).toContain("risky-name"); // from the path word "delete"
+    expect(riskFlags(snap.els.find((e) => e.tag === "button" && e.name === "Pay")!)).toContain("risky-name"); // title
+    expect(riskFlags(snap.els.find((e) => e.name === "Checkout")!)).toContain("risky-name"); // child image alt
+    expect(riskFlags(by("Send"))).toContain("risky-name"); // value
+    expect(riskFlags(by("X"))).toContain("risky-name"); // hidden text in the content
+    expect(riskFlags(by("About"))).toEqual([]);
+    const live = await api.inspect(by("Buy now").ref);
+    expect(live?.name).toBe("Buy now"); // the action-time recheck computes the same name
+  });
+
+  it("hover race: a page that reacts to the mouse arriving cannot get a click it was not shown", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const page2 = (extra: string) => url(`<body style="margin:0"><script>window.hits = [];</script><button id="a" style="margin:20px;width:200px;height:60px" onclick="hits.push('a:' + this.textContent)">Safe</button>${extra}</body>`);
+    // 1. An overlay appears the moment the pointer arrives.
+    await page.goto(page2(`<script>a.onmouseover = () => { const d = document.createElement("div"); d.style = "position:fixed;inset:0"; d.onclick = () => hits.push("overlay"); document.body.append(d); };</script>`));
+    await api.snapshot();
+    expect(await api.click("e1")).toBe(false);
+    expect(await hits()).toEqual([]);
+    // 2. The element changes into something else on mouseover: the recheck refuses it.
+    await page.goto(page2(`<script>a.onmouseover = () => { a.textContent = "Buy now"; };</script>`));
+    await api.snapshot();
+    expect(await api.click("e1", (el) => el.name === "Safe")).toBe(false);
+    expect(await hits()).toEqual([]);
+    // 3. Control: a page that does nothing on mouseover is clicked.
+    await page.goto(page2(""));
+    await api.snapshot();
+    expect(await api.click("e1", (el) => el.name === "Safe")).toBe(true);
+    expect(await hits()).toEqual(["a:Safe"]);
   });
 });

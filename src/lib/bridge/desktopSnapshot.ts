@@ -10,6 +10,8 @@ export type RawElement = {
   type?: string;
   role: string;
   name: string;
+  /** Every other label a human or a screen reader could get: aria-label, all visible and hidden text, value, title, a child image's alt, link path words. Only the risk rules read it. */
+  texts?: string[];
   autocomplete?: string;
   inForm: boolean;
   formHasPassword: boolean;
@@ -17,7 +19,7 @@ export type RawElement = {
 };
 
 export type SnapshotElement = { ref: string; role: string; name: string; flags: string[] };
-export type Snapshot = { url: string; title: string; elements: SnapshotElement[] };
+export type Snapshot = { url: string; title: string; elements: SnapshotElement[]; snapshot?: string };
 
 /** A name that suggests the click spends money, publishes or changes an account. */
 export const RISKY_NAME = /\b(buy|pay|order|checkout|send|post|publish|delete|sign[ -]?in|log[ -]?in|subscribe)\b/i;
@@ -43,7 +45,7 @@ export function riskFlags(el: RawElement): string[] {
   const flags: string[] = [];
   if (isSecretField(el)) flags.push("secret");
   if ((el.type ?? "").toLowerCase() === "submit") flags.push("submit");
-  if (RISKY_NAME.test(el.name)) flags.push("risky-name");
+  if ([el.name, ...(el.texts ?? [])].some((t) => RISKY_NAME.test(t))) flags.push("risky-name");
   if (el.formHasPassword) flags.push("password-form");
   if (el.inForm && !FIELD_TAGS.has(el.tag)) flags.push("in-form");
   return flags.length ? ["risky", ...flags] : flags;
@@ -51,15 +53,32 @@ export function riskFlags(el: RawElement): string[] {
 
 /** Plain JS shared by the snapshot and the per-ref check, so an element's name is computed by one function. */
 const FACTS = `
-  const clean = (t) => (t || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+  const clean = (t, max = 80) => (t || '').replace(/\\s+/g, ' ').trim().slice(0, max);
+  const isField = (el) => el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT';
+  const btnType = (el) => (el.getAttribute('type') || '').toLowerCase();
+  // What a person sees on the control: its text, or the value of a button input. A fixed aria-label does not change that.
+  const visibleOf = (el) => (el.tagName === 'INPUT' ? (['submit', 'button', 'reset'].includes(btnType(el)) ? el.value : '') : isField(el) ? '' : el.innerText || el.textContent);
+  const labelledBy = (el) => (el.getAttribute('aria-labelledby') || '').split(/\\s+/).map((id) => { const e = document.getElementById(id); return e ? e.textContent : ''; }).join(' ');
   const nameOf = (el) => {
+    const shown = clean(visibleOf(el));
+    if (shown) return shown;
     let n = el.getAttribute('aria-label');
-    if (!n && el.getAttribute('aria-labelledby')) n = el.getAttribute('aria-labelledby').split(/\\s+/).map((id) => { const e = document.getElementById(id); return e ? e.textContent : ''; }).join(' ');
+    if (!n) n = labelledBy(el);
     if (!n && el.labels && el.labels.length) n = Array.from(el.labels).map((l) => l.textContent).join(' ');
     const type = (el.getAttribute('type') || '').toLowerCase();
     if (!n && el.tagName === 'INPUT' && (type === 'submit' || type === 'button')) n = el.value;
-    if (!n && el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && el.tagName !== 'SELECT') n = el.innerText || el.textContent;
-    return clean(n || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('name'));
+    const img = el.querySelector && el.querySelector('img[alt]');
+    return clean(n || el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('alt') || (img && img.getAttribute('alt')) || el.getAttribute('name'));
+  };
+  // All the text under the element, hidden or not, one text node at a time with a space between (so "Subscribe" hidden next to "X" is not "SubscribeX").
+  const allText = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const out = []; while (out.length < 200 && w.nextNode()) out.push(w.currentNode.nodeValue); return out.join(' '); };
+  // Every label the risk rules look at, so a button that says "Buy now" but is called "Search" still counts as "Buy now".
+  const textsOf = (el) => {
+    const img = el.querySelector && el.querySelector('img[alt]');
+    let href = '';
+    if (el.tagName === 'A' && el.getAttribute('href')) { try { href = decodeURIComponent(el.pathname).replace(/[\\W_]+/g, ' '); } catch (e) {} }
+    const value = el.tagName === 'BUTTON' || (el.tagName === 'INPUT' && ['submit', 'button', 'reset', 'image'].includes(btnType(el))) ? el.value : '';
+    return [el.getAttribute('aria-label'), labelledBy(el), visibleOf(el), allText(el), value, el.getAttribute('title'), el.getAttribute('alt'), img && img.getAttribute('alt'), href].map((t) => clean(t, 500)).filter(Boolean);
   };
   const roleOf = (el) => {
     const r = el.getAttribute('role');
@@ -77,7 +96,7 @@ const FACTS = `
     const form = el.form || el.closest('form');
     return {
       tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase() || undefined,
-      role: roleOf(el), name: nameOf(el), autocomplete: el.getAttribute('autocomplete') || undefined,
+      role: roleOf(el), name: nameOf(el), texts: textsOf(el), autocomplete: el.getAttribute('autocomplete') || undefined,
       inForm: !!form, formHasPassword: !!(form && form.querySelector('input[type=password]')), disabled: !!el.disabled || undefined,
     };
   };`;
@@ -103,7 +122,8 @@ export const SNAPSHOT_SCRIPT = `(() => {
   const seen = new Set(), nodes = [], els = [];
   for (const el of cands) {
     if (nodes.length >= 120) break;
-    if (seen.has(el) || !visible(el)) continue;
+    // Embedded documents cannot be judged from here (a cross-origin frame hides everything inside): no ref, so no click.
+    if (seen.has(el) || /^(IFRAME|FRAME|OBJECT|EMBED)$/.test(el.tagName) || !visible(el)) continue;
     seen.add(el);
     nodes.push(el);
     els.push(Object.assign({ ref: 'e' + nodes.length }, factsOf(el)));

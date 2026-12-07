@@ -4,8 +4,9 @@ import { FACTS_FN, FOCUSED_FN, SNAPSHOT_SCRIPT, WITHIN_FN, type RawElement, type
 //  - Every script runs in an isolated world made with Page.createIsolatedWorld: it shares the DOM but has its own JS
 //    globals and DOM wrappers, so page code cannot override getAttribute, Map, getComputedStyle and the like for it.
 //  - Nothing is stored in the page: a ref is an index into a Map<ref, backendNodeId> that lives here, in Node.
-//  - A click is aimed with DOM.getContentQuads, hit-tested with DOM.getNodeForLocation (the browser's own answer for
-//    "what is under this point", overlays included; it takes page coordinates, the quads are viewport ones) and sent only if the target, or something inside it, is on top.
+//  - A click is aimed with DOM.getContentQuads, the mouse is moved there, and only then is it hit-tested with DOM.getNodeForLocation
+//    (the browser's own answer for "what is under this point", overlays included; page coordinates, the quads are viewport ones)
+//    and its name and risk re-read; it is pressed only if the target, or something inside it, is still on top. Moving first matters: a page can react to mouseover.
 //  - A ref dies when the main frame's loaderId changes, i.e. on any navigation that makes a new document.
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -16,7 +17,7 @@ type Prop = { name: string; value?: { value?: unknown; objectId?: string } };
 
 const GROUP = "orrery";
 
-export function createElementApi(cdp: Cdp, mouse: { click(x: number, y: number): Promise<void> }) {
+export function createElementApi(cdp: Cdp, mouse: { move(x: number, y: number): Promise<void>; down(): Promise<void>; up(): Promise<void> }) {
   const send = cdp.send;
   let world: World | null = null;
 
@@ -45,6 +46,20 @@ export function createElementApi(cdp: Cdp, mouse: { click(x: number, y: number):
     } catch {
       return null; // the node was removed
     }
+  }
+
+  /** The centre of the element's first real box, when the browser says the element (or something inside it) is on top there. */
+  async function aim(o: { w: World; backendNodeId: number; objectId: string }): Promise<{ x: number; y: number } | null> {
+    const quads = (await send("DOM.getContentQuads", { backendNodeId: o.backendNodeId })).quads as number[][];
+    const q = quads.find((c) => Math.abs(shoelace(c)) > 1);
+    if (!q) return null;
+    const x = (q[0] + q[2] + q[4] + q[6]) / 4;
+    const y = (q[1] + q[3] + q[5] + q[7]) / 4;
+    // The quads are viewport coordinates but getNodeForLocation wants page coordinates: add the scroll offset.
+    const { cssVisualViewport: vv } = await send("Page.getLayoutMetrics");
+    const hit = (await send("DOM.getNodeForLocation", { x: Math.round(x + vv.pageX), y: Math.round(y + vv.pageY) })).backendNodeId as number | undefined;
+    if (!hit || !(await call<boolean>(await resolve(hit, o.w.ctx), WITHIN_FN, [o.objectId]))) return null;
+    return { x, y };
   }
 
   return {
@@ -77,22 +92,25 @@ export function createElementApi(cdp: Cdp, mouse: { click(x: number, y: number):
       }
     },
 
-    /** Scrolls the element in, checks that it is what is on top at its centre, then clicks there. False means do not trust the page. */
-    async click(ref: string): Promise<boolean> {
+    /**
+     * Scrolls the element in, moves the mouse onto its centre, and only then checks (again, because moving the mouse can make a page
+     * react) that it is what is on top there and that `verify` still accepts its live facts; then presses and releases.
+     * False means do not trust the page, and nothing was pressed.
+     */
+    async click(ref: string, verify?: (el: RawElement) => boolean): Promise<boolean> {
       try {
         const o = await open(ref);
         if (!o) return false;
         await send("DOM.scrollIntoViewIfNeeded", { backendNodeId: o.backendNodeId });
-        const quads = (await send("DOM.getContentQuads", { backendNodeId: o.backendNodeId })).quads as number[][];
-        const q = quads.find((c) => Math.abs(shoelace(c)) > 1);
-        if (!q) return false;
-        const x = (q[0] + q[2] + q[4] + q[6]) / 4;
-        const y = (q[1] + q[3] + q[5] + q[7]) / 4;
-        // The quads are viewport coordinates but getNodeForLocation wants page coordinates: add the scroll offset.
-        const { cssVisualViewport: vv } = await send("Page.getLayoutMetrics");
-        const hit = (await send("DOM.getNodeForLocation", { x: Math.round(x + vv.pageX), y: Math.round(y + vv.pageY) })).backendNodeId as number | undefined;
-        if (!hit || !(await call<boolean>(await resolve(hit, o.w.ctx), WITHIN_FN, [o.objectId]))) return false;
-        await mouse.click(x, y);
+        const at = await aim(o);
+        if (!at) return false;
+        await mouse.move(at.x, at.y);
+        const again = await aim(o);
+        if (!again || Math.abs(again.x - at.x) > 1 || Math.abs(again.y - at.y) > 1) return false;
+        const facts = await call<Omit<RawElement, "ref">>(o.objectId, FACTS_FN);
+        if (!facts || (verify && !verify({ ref, ...facts }))) return false;
+        await mouse.down();
+        await mouse.up();
         return true;
       } catch {
         return false;

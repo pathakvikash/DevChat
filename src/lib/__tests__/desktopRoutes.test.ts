@@ -66,6 +66,15 @@ describe("POST /api/bridge/poll", () => {
     expect(rn.advanceTeamRun).toHaveBeenCalledWith("run1");
   });
 
+  it("tells a hand back from driving that lapsed: only an explicit handedBack:true is explicit (fails closed)", async () => {
+    await poll(pollReq({ results: [], desktops: [{ id: "d1", driving: false, handedBack: true }] }));
+    expect(hb.handBackDesktop).toHaveBeenLastCalledWith("u1", "run1", "Browser", true);
+    await poll(pollReq({ results: [], desktops: [{ id: "d1", driving: false }] }));
+    expect(hb.handBackDesktop).toHaveBeenLastCalledWith("u1", "run1", "Browser", false);
+    await poll(pollReq({ results: [], desktops: [{ id: "d1", driving: false, handedBack: false }] }));
+    expect(hb.handBackDesktop).toHaveBeenLastCalledWith("u1", "run1", "Browser", false);
+  });
+
   it("claims only from the active desktops it answers with, prunes old jobs, and an unknown token gets 401", async () => {
     await poll(pollReq({ results: [], desktops: [] }));
     expect(dj.claimJobs).toHaveBeenCalledWith({ id: "la", userId: "u1", driving: ["d1"] }, ["d1"]);

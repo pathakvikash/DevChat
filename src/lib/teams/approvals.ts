@@ -13,6 +13,8 @@ export interface AnswerInput {
   approved: boolean;
   /** Add the tool to this role's auto-allow list for the rest of the run. */
   allowForRun?: boolean;
+  /** Said to the model when `approved` is false, in place of "The user denied this call." */
+  reason?: string;
 }
 export type AnswerResult = { ok: true; runId: string } | { ok: false; status: 400 | 404 | 409; error: string };
 
@@ -58,7 +60,7 @@ export async function answerTeamApproval(userId: string, runId: string, input: A
   if (part.state !== "approval-requested") return { ok: false, status: 409, error: "This approval was already answered." };
 
   const answered = parts.map((p, i) =>
-    i === at ? { ...p, state: "approval-responded", approval: { ...p.approval, approved: input.approved, ...(input.approved ? {} : { reason: "The user denied this call." }) } } : p,
+    i === at ? { ...p, state: "approval-responded", approval: { ...p.approval, approved: input.approved, ...(input.approved ? {} : { reason: input.reason ?? "The user denied this call." }) } } : p,
   );
   // Compare and swap on the exact saved text: a second answer, or a turn that saved over it, matches nothing.
   const swapped = await prisma.message.updateMany({ where: { id: msg.id, conversationId: input.conversationId, parts: msg.parts }, data: { parts: JSON.stringify(answered) } });

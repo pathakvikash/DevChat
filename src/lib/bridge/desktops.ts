@@ -2,7 +2,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { createElementApi, type ElementApi } from "./desktopCdp";
-import { isSecretField, riskFlags, SECRET_REFUSAL, takeSnapshot } from "./desktopSnapshot";
+import { isSecretField, riskFlags, SECRET_REFUSAL, takeSnapshot, type RawElement } from "./desktopSnapshot";
 
 // Agent desktops: one Chromium container per agent per run, driven over CDP. Docker is reached only through `DockerExec`
 // (execFile, no shell), and the browser only through `DesktopPage`, so tests fake both.
@@ -23,8 +23,10 @@ export const desktopId = (runId: string, role: string) => createHash("sha256").u
 
 export const PRESS_KEYS = ["Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown"] as const;
 const ref = z.string().regex(/^e\d{1,4}$/);
-// What the agent saw for the ref, and the user's yes for a flagged one: both are checked again here, at action time.
-const target = { ref, name: z.string().max(200), approved: z.boolean().optional() };
+// What the agent saw for the ref, the snapshot it came from (the bridge's latest one, or the ref is stale), and the user's yes for a
+// flagged one: all three are checked again here, at action time. `snapshot` is optional in the schema so that a missing one is refused with
+// CHANGED_MSG, like a wrong one.
+const target = { ref, name: z.string().max(200), snapshot: z.string().regex(/^[0-9a-f]{32}$/).optional(), approved: z.boolean().optional() };
 const NO_CONTROL = "Text cannot contain line breaks or control characters; use submit";
 const none = z.object({}).strict();
 export const OP_SCHEMAS = {
@@ -67,7 +69,7 @@ export interface DesktopPage extends ElementApi {
   title(): Promise<string>;
   goto(url: string, opts: { timeout: number; waitUntil: "domcontentloaded" }): Promise<unknown>;
   screenshot(opts: { type: "jpeg"; quality: number }): Promise<Buffer>;
-  mouse: { click(x: number, y: number): Promise<void> };
+  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   waitForTimeout(ms: number): Promise<void>;
 }
@@ -128,7 +130,7 @@ const mappedPort = (out: string) => {
 
 // ─── Manager ────────────────────────────────────────────────────────────────
 
-type Desktop = { id: string; password: string; token: string; webPort: number; cdpPort: number; conn: DesktopConn; drivingUntil: number; idle?: NodeJS.Timeout; queue: Promise<unknown> };
+type Desktop = { id: string; password: string; token: string; webPort: number; cdpPort: number; conn: DesktopConn; drivingUntil: number; handedBack?: boolean; snapshot?: string; idle?: NodeJS.Timeout; queue: Promise<unknown> };
 
 export type DesktopsOptions = {
   docker?: DockerExec;
@@ -226,13 +228,16 @@ export function createDesktops(o: DesktopsOptions = {}) {
 
   const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
-  /** The ref's live element must still have the name the agent saw, and a flagged one needs `approved`. */
-  async function checked(page: DesktopPage, input: Record<string, unknown>) {
-    const el = await page.inspect(String(input.ref));
+  /** The ref must come from this desktop's latest snapshot, its live element must still have the name the agent saw, and a flagged one needs `approved`. */
+  async function checked(d: Desktop, input: Record<string, unknown>) {
+    if (!d.snapshot || input.snapshot !== d.snapshot) throw new Error(CHANGED_MSG);
+    const el = await d.conn.page.inspect(String(input.ref));
     if (!el || el.name !== input.name) throw new Error(CHANGED_MSG);
     if (riskFlags(el).length > 0 && input.approved !== true) throw new Error(NEEDS_APPROVAL_MSG);
     return el;
   }
+  /** The same name and approval rules, run again by the click itself after the mouse has moved onto the element. */
+  const stillOk = (input: Record<string, unknown>) => (el: RawElement) => el.name === input.name && (riskFlags(el).length === 0 || input.approved === true);
 
   /** The page's origin after the op, from the browser's own record of the frame URL ("" for opaque origins such as about:blank). */
   const originOf = (page: DesktopPage) => {
@@ -248,8 +253,11 @@ export function createDesktops(o: DesktopsOptions = {}) {
     const page = d.conn.page;
     const settle = () => page.waitForTimeout(400);
     switch (op) {
-      case "snapshot":
-        return takeSnapshot(page);
+      case "snapshot": {
+        const snap = await takeSnapshot(page);
+        d.snapshot = randomBytes(16).toString("hex"); // 128 bits; only the newest snapshot's refs may be used
+        return { ...snap, snapshot: d.snapshot };
+      }
       case "read_text":
         return { url: page.url(), text: clip(String(await page.evaluate("document.body ? document.body.innerText : ''")), 20_000) };
       case "screenshot": {
@@ -272,15 +280,16 @@ export function createDesktops(o: DesktopsOptions = {}) {
         await page.goto(String(input.url), { timeout: 20_000, waitUntil: "domcontentloaded" });
         return { url: page.url(), title: await page.title() };
       case "click": {
-        await checked(page, input);
-        if (!(await page.click(String(input.ref)))) throw new Error(CHANGED_MSG);
+        await checked(d, input);
+        if (!(await page.click(String(input.ref), stillOk(input)))) throw new Error(CHANGED_MSG);
         await settle();
         return { ok: true };
       }
       case "type": {
-        const el = await checked(page, input);
+        const el = await checked(d, input);
         // Checked before anything is focused or typed. `approved` never lifts this one.
         if (isSecretField(el)) throw new Error(SECRET_REFUSAL);
+        if (input.submit === true && input.approved !== true) throw new Error(NEEDS_APPROVAL_MSG); // sending always asks
         if (!(await page.focus(String(input.ref)))) throw new Error(CHANGED_MSG);
         await page.keyboard.type(String(input.text));
         if (input.submit === true) await page.keyboard.press("Enter");
@@ -291,6 +300,7 @@ export function createDesktops(o: DesktopsOptions = {}) {
         await page.keyboard.press(String(input.key));
         return { ok: true };
       case "click_xy":
+        if (input.approved !== true) throw new Error(NEEDS_APPROVAL_MSG); // a click by coordinates always asks
         await page.mouse.click(Number(input.x), Number(input.y));
         await settle();
         return { ok: true };
@@ -330,16 +340,23 @@ export function createDesktops(o: DesktopsOptions = {}) {
     password: (id: string) => live.get(id)?.password,
     /** What the bridge sends (X-Orrery-Token) to get through the desktop's gate. */
     gateToken: (id: string) => live.get(id)?.token,
-    state: () => [...live.values()].map((d) => ({ id: d.id, driving: d.drivingUntil > now() })),
+    /** `handedBack` tells an explicit Hand back from driving that simply lapsed (no ping for 60 s): the server answers the two differently. */
+    state: (): { id: string; driving: boolean; handedBack?: boolean }[] => [...live.values()].map((d) => ({ id: d.id, driving: d.drivingUntil > now(), handedBack: d.handedBack === true })),
     /** Take-over, or the page's keep-alive ping while it is driving: driving lasts 60 s from the last call. */
     takeover(id: string) {
       const d = live.get(id);
-      if (d) d.drivingUntil = now() + DRIVING_TTL_MS;
+      if (d) {
+        d.drivingUntil = now() + DRIVING_TTL_MS;
+        d.handedBack = false;
+      }
       return !!d;
     },
     handback(id: string) {
       const d = live.get(id);
-      if (d) d.drivingUntil = 0;
+      if (d) {
+        d.drivingUntil = 0;
+        d.handedBack = true;
+      }
       return !!d;
     },
     /** Removes every container labelled orrery.desktop (bridge start). */

@@ -40,7 +40,7 @@ const RISK_FLAGS = ["risky", "submit", "risky-name", "password-form", "secret"];
 type Flags = { risky?: unknown; risk?: unknown; flags?: unknown; ref?: unknown; id?: unknown; role?: unknown; name?: unknown };
 
 /** The element of the latest snapshot with this ref (role, name, risk), or null when there is no snapshot, it is damaged, or the ref is not in it. */
-export function snapshotElement(snapshot: string | null, ref: string): { role: string; name: string; risk: "safe" | "risky" } | null {
+export function snapshotElement(snapshot: string | null, ref: string): { role: string; name: string; risk: "safe" | "risky"; snapshot: string } | null {
   if (!snapshot) return null;
   let value: unknown;
   try {
@@ -53,7 +53,9 @@ export function snapshotElement(snapshot: string | null, ref: string): { role: s
   if (!el) return null;
   const f = el.flags;
   const flagged = el.risky === true || el.risk === true || (Array.isArray(f) && f.some((x) => RISK_FLAGS.includes(String(x)))) || (!!f && typeof f === "object" && !Array.isArray(f) && (f as { risky?: unknown }).risky === true);
-  return { role: String(el.role ?? "element"), name: String(el.name ?? "").slice(0, 200), risk: flagged ? "risky" : "safe" };
+  const id = (value as { snapshot?: unknown } | null)?.snapshot;
+  // `snapshot` is the bridge's id for the snapshot this result is ("" when it has none: the bridge then refuses the click).
+  return { role: String(el.role ?? "element"), name: String(el.name ?? "").slice(0, 200), risk: flagged ? "risky" : "safe", snapshot: typeof id === "string" ? id : "" };
 }
 
 /** Whether the latest snapshot flags this ref as risky. "unknown" (no snapshot, damaged, or the ref is not in it) counts as risky: when unsure, ask. */
@@ -108,7 +110,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
   /** The element the agent means: its ref and name must match the latest snapshot, or the page has changed since. */
   const target = async (ref: string, name: string) => {
     const el = snapshotElement(await latestSnapshot(ctx.userId, ctx.runId, ctx.role), ref);
-    return el && norm(el.name) === norm(name) ? el : null;
+    return el && el.snapshot && norm(el.name) === norm(name) ? el : null;
   };
   /** Whether a call asks the user. A ref that is not in the snapshot or whose name differs asks nothing: execute refuses it. */
   const asks = async (tool: "click" | "type" | "press", i: Asked) => {
@@ -168,7 +170,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
       execute: async (i, o) => {
         const el = await target(i.ref, i.name);
         if (!el) return PAGE_CHANGED;
-        return call("click", { ref: i.ref, name: el.name, ...(approvedOf(o?.toolCallId) ? { approved: true } : {}) }, o?.abortSignal);
+        return call("click", { ref: i.ref, name: el.name, snapshot: el.snapshot, ...(approvedOf(o?.toolCallId) ? { approved: true } : {}) }, o?.abortSignal);
       },
     }),
     desktop_type: tool({
@@ -179,7 +181,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
       execute: async (i, o) => {
         const el = await target(i.ref, i.name);
         if (!el) return PAGE_CHANGED;
-        const input = { ref: i.ref, name: el.name, text: i.text, ...(i.submit ? { submit: true } : {}), ...(approvedOf(o?.toolCallId) ? { approved: true } : {}) };
+        const input = { ref: i.ref, name: el.name, snapshot: el.snapshot, text: i.text, ...(i.submit ? { submit: true } : {}), ...(approvedOf(o?.toolCallId) ? { approved: true } : {}) };
         return call("type", input, o?.abortSignal);
       },
     }),

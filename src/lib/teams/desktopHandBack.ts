@@ -9,19 +9,25 @@ import { parseAgents } from "./runner";
 // again, and an open desktop_ask_user card is approved: its Approve means "done, handed back".
 
 export const HANDED_BACK_MESSAGE = "The desktop was handed back; take a fresh snapshot";
+/** Driving ended because the page stopped pinging (the tab closed, say), not because the user clicked Hand back: nothing was confirmed. */
+export const STOPPED_DRIVING_MESSAGE = "The user stopped driving without handing back. Take a fresh snapshot and check before you continue.";
 
-/** Queues the message for the role and approves its open desktop_ask_user call. True only when that moved a waiting run back to running, so a loop must be started; a running run's own loop sees the answer. */
-export async function handBackDesktop(userId: string, runId: string, role: string): Promise<boolean> {
+/**
+ * Queues the message for the role and answers its open desktop_ask_user call: approved after an explicit hand back, denied with
+ * STOPPED_DRIVING_MESSAGE when driving merely lapsed (`explicit` false), so a timeout is never read as the user's "done".
+ * True only when that moved a waiting run back to running, so a loop must be started; a running run's own loop sees the answer. */
+export async function handBackDesktop(userId: string, runId: string, role: string, explicit: boolean): Promise<boolean> {
   const run = await prisma.teamRun.findFirst({ where: { id: runId, userId }, select: { agents: true, state: true } });
   const conversationId = run ? parseAgents(run.agents)[role]?.conversationId : undefined;
   if (!run || !conversationId) return false;
   const seq = (await prisma.queuedMessage.count({ where: { conversationId } })) + 1;
-  await prisma.queuedMessage.create({ data: { id: randomUUID(), conversationId, text: HANDED_BACK_MESSAGE, seq } });
+  await prisma.queuedMessage.create({ data: { id: randomUUID(), conversationId, text: explicit ? HANDED_BACK_MESSAGE : STOPPED_DRIVING_MESSAGE, seq } });
 
   const last = await prisma.message.findFirst({ where: { conversationId, role: "assistant" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { parts: true } });
   const card = parseParts(last?.parts).find((p) => p.state === "approval-requested" && toolIdOf(p) === "desktop_ask_user");
   if (!card?.approval?.id) return false;
-  const answered = (await answerTeamApproval(userId, runId, { conversationId, approvalId: card.approval.id, approved: true })).ok;
+  const answer = { conversationId, approvalId: card.approval.id };
+  const answered = (await answerTeamApproval(userId, runId, explicit ? { ...answer, approved: true } : { ...answer, approved: false, reason: STOPPED_DRIVING_MESSAGE })).ok;
   return answered && run.state === "waiting";
 }
 

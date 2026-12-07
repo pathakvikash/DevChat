@@ -10,7 +10,7 @@ import { connect } from "node:net";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createBridgeServer, type BridgeConfig } from "./bridge";
-import { containerName, createDesktops, desktopId, DESKTOP_IMAGE, networkName, realDocker as docker } from "@/lib/bridge/desktops";
+import { CHANGED_MSG, containerName, createDesktops, desktopId, DESKTOP_IMAGE, NEEDS_APPROVAL_MSG, networkName, realDocker as docker } from "@/lib/bridge/desktops";
 
 const ORIGIN = "https://smoke.example";
 const TOKEN = "s".repeat(43);
@@ -35,7 +35,7 @@ const ipOf = (id: string) => docker(["inspect", "-f", `{{(index .NetworkSettings
 const PROBE = "import socket,sys\ns=socket.socket(); s.settimeout(4)\ntry:\n    s.connect((sys.argv[1], int(sys.argv[2]))); s.sendall(('GET %s HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n' % sys.argv[3]).encode()); d=s.recv(4096)\nexcept Exception:\n    d=b''\nprint(d.split(b'\\r\\n')[0].decode())";
 const PROXY_STATUS = "import http.client,sys; c=http.client.HTTPConnection('127.0.0.1',3128,timeout=10); c.request('GET', sys.argv[1]); print(c.getresponse().status)";
 
-type Snap = { elements: { ref: string; role: string; name: string; flags: string[] }[] };
+type Snap = { snapshot: string; elements: { ref: string; role: string; name: string; flags: string[] }[] };
 type Res = { origin: string; text?: string };
 
 async function main() {
@@ -55,16 +55,18 @@ async function main() {
     });
 
     let link: Snap["elements"][number] | undefined;
+    let linkSnapshot = "";
     await check("snapshot returns elements with refs", async () => {
       await run(A, "scroll", { direction: "down", amount: 10 }); // the link is below the first screen; snapshots list what is on screen
       const s = (await run(A, "snapshot")) as Snap & Res;
       link = s.elements.find((e) => e.role === "link");
-      return (s.elements.length > 0 && s.elements.every((e) => /^e\d+$/.test(e.ref)) && !!link && s.origin === "https://example.com") || `got ${JSON.stringify(s).slice(0, 200)}`;
+      linkSnapshot = s.snapshot;
+      return (s.elements.length > 0 && s.elements.every((e) => /^e\d+$/.test(e.ref)) && !!link && s.origin === "https://example.com" && /^[0-9a-f]{32}$/.test(s.snapshot)) || `got ${JSON.stringify(s).slice(0, 200)}`;
     });
 
     await check("clicking the link by ref and name works (page navigates)", async () => {
       if (!link) return "no link in the snapshot";
-      const c = (await run(A, "click", { ref: link.ref, name: link.name })) as Res;
+      const c = (await run(A, "click", { ref: link.ref, name: link.name, snapshot: linkSnapshot })) as Res;
       await run(A, "wait", { ms: 3000 });
       const after = (await run(A, "wait", { ms: 0 })) as Res;
       return (c.origin !== undefined && after.origin !== "" && after.origin !== "https://example.com") || `still on ${JSON.stringify(after.origin)}`;
@@ -73,13 +75,63 @@ async function main() {
     await check("a wrong name is refused, and so is a ref from before the navigation", async () => {
       const s = (await run(A, "snapshot")) as Snap;
       const e = s.elements[0] ?? { ref: "e1" };
-      const wrong = await rejects(run(A, "click", { ref: e.ref, name: "definitely not this element" }));
+      const wrong = await rejects(run(A, "click", { ref: e.ref, name: "definitely not this element", snapshot: s.snapshot }));
       return /^The page changed; take a fresh snapshot$/.test(wrong) || `got ${JSON.stringify(wrong)}`;
     });
 
     await check("text with a line break is refused", async () => {
       const m = await rejects(run(A, "type", { ref: "e1", name: "x", text: "a\nb" }));
       return /Text cannot contain line breaks or control characters; use submit/.test(m) || `got ${JSON.stringify(m)}`;
+    });
+
+    // The harness plays a hostile page: it edits the DOM of the desktop's tab over a second CDP connection, the way page script could.
+    const plant = async (html: string) => {
+      const host = Number(/:(\d+)\s*$/m.exec(await docker(["port", containerName(A), "9223/tcp"]))![1]);
+      const { chromium } = await import("playwright-core");
+      const browser = await chromium.connectOverCDP(`http://127.0.0.1:${host}`, { timeout: 5000, headers: { "x-orrery-token": desktops.gateToken(A) ?? "" } });
+      try {
+        const page = browser.contexts()[0].pages().find((p) => /^https?:/.test(p.url()))!;
+        await page.evaluate((h) => { document.body.innerHTML = h; }, html);
+      } finally {
+        await browser.close();
+      }
+    };
+    const snap = async () => (await run(A, "snapshot")) as Snap;
+    const HOSTILE = `<div style="padding:40px"><button aria-label="Search">Buy now</button> <a href="#plain">Plain link</a> <input aria-label="Query"></div>`;
+
+    await check("a button whose aria-label says Search but whose text says Buy now is flagged risky, and a click without approved is refused", async () => {
+      await plant(HOSTILE);
+      const s = await snap();
+      const b = s.elements.find((e) => e.name === "Buy now");
+      if (!b) return `the visible text was not the name: ${JSON.stringify(s.elements.map((e) => e.name))}`;
+      if (!b.flags.includes("risky") || !b.flags.includes("risky-name")) return `flags were ${JSON.stringify(b.flags)}`;
+      const m = await rejects(run(A, "click", { ref: b.ref, name: b.name, snapshot: s.snapshot }));
+      return m === NEEDS_APPROVAL_MSG || `got ${JSON.stringify(m)}`;
+    });
+
+    await check("a click carrying an older snapshot id (or none) is refused; the newest id works", async () => {
+      await plant(HOSTILE);
+      const old = await snap();
+      const cur = await snap();
+      const e = cur.elements.find((x) => x.name === "Plain link");
+      if (!e) return "no plain link";
+      const stale = await rejects(run(A, "click", { ref: e.ref, name: e.name, snapshot: old.snapshot }));
+      const none = await rejects(run(A, "click", { ref: e.ref, name: e.name }));
+      if (stale !== CHANGED_MSG || none !== CHANGED_MSG) return `stale gave ${JSON.stringify(stale)}, missing gave ${JSON.stringify(none)}`;
+      const ok = (await run(A, "click", { ref: e.ref, name: e.name, snapshot: cur.snapshot })) as Res;
+      return ok.origin !== undefined || "the current id did not work";
+    });
+
+    await check("type with submit and no approved is refused, as is a click by coordinates; plain typing works", async () => {
+      await plant(HOSTILE);
+      const s = await snap();
+      const q = s.elements.find((x) => x.name === "Query");
+      if (!q) return "no query box";
+      const submit = await rejects(run(A, "type", { ref: q.ref, name: q.name, snapshot: s.snapshot, text: "x", submit: true }));
+      const xy = await rejects(run(A, "click_xy", { x: 10, y: 10 }));
+      if (submit !== NEEDS_APPROVAL_MSG || xy !== NEEDS_APPROVAL_MSG) return `submit gave ${JSON.stringify(submit)}, click_xy gave ${JSON.stringify(xy)}`;
+      await run(A, "type", { ref: q.ref, name: q.name, snapshot: s.snapshot, text: "x" });
+      return true;
     });
 
     for (const url of ["http://169.254.169.254/", "http://127.0.0.1:47321/", "http://host.docker.internal:47321/"]) {

@@ -3,7 +3,7 @@
 
 Docker lets a container on another network route to this one's published ports, and masquerades the source, so the address
 cannot tell the bridge from another container. The bridge sends X-Orrery-Token (a per-desktop secret it chose at `docker
-run`) on every connection; anything without it gets a 403 and nothing is forwarded.
+run`) on every connection; anything without it gets a 403 and nothing is forwarded. The header is removed before forwarding.
 
 Usage: gate.py LISTEN_ADDR LISTEN_PORT TARGET_PORT   (the target is on 127.0.0.1; the token is read from /tmp/gatetoken)
 """
@@ -38,10 +38,15 @@ def make_handler(token, target_port):
             if len(head) > MAX_HEAD:
                 raise PermissionError
             given = b""
-            for line in head.split(b"\r\n")[1:]:
+            lines = head.split(b"\r\n")
+            kept = [lines[0]]
+            for line in lines[1:]:
                 name, _, value = line.partition(b":")
                 if name.strip().lower() == b"x-orrery-token":
-                    given = value.strip()
+                    given = value.strip()  # the secret stops here: Chromium and noVNC never see it
+                else:
+                    kept.append(line)
+            head = b"\r\n".join(kept)
             if not hmac.compare_digest(given, token):
                 raise PermissionError
             up_r, up_w = await asyncio.open_connection("127.0.0.1", target_port)

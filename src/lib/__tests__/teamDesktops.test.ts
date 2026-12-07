@@ -29,10 +29,13 @@ vi.mock("@/lib/teams/approvals", async (orig) => ({
 }));
 
 import { desktopTools, HANDED_BACK, inSites, markDesktopCards, PAGE_CHANGED, refRisk, SAFE_KEYS } from "@/lib/teams/desktopTools";
-import { handBackDesktop, HANDED_BACK_MESSAGE } from "@/lib/teams/desktopHandBack";
+import { handBackDesktop, HANDED_BACK_MESSAGE, STOPPED_DRIVING_MESSAGE } from "@/lib/teams/desktopHandBack";
 import { parseTeamConfig } from "@/lib/teams/config";
+import { desktopCardText } from "@/lib/teams/desktopCardText";
 
+const SNAP = "0123456789abcdef0123456789abcdef";
 const snapshot = JSON.stringify({
+  snapshot: SNAP,
   url: "https://shop.example.com/cart",
   origin: "https://shop.example.com",
   elements: [
@@ -149,35 +152,42 @@ describe("desktop tool approvals", () => {
     expect(dj.desktopCall).not.toHaveBeenCalled();
   });
 
+  it("a snapshot result with no id cannot be acted on: the bridge could not bind the ref, so no job is written", async () => {
+    dj.latestSnapshot.mockResolvedValue(JSON.stringify({ elements: [{ ref: "e1", role: "link", name: "Home" }] }));
+    expect(await tool("desktop_click").execute({ ref: "e1", name: "Home" }, {})).toBe(PAGE_CHANGED);
+    expect(await tool("desktop_type").execute({ ref: "e1", name: "Home", text: "x" }, {})).toBe(PAGE_CHANGED);
+    expect(dj.desktopCall).not.toHaveBeenCalled();
+  });
+
   it("the job carries the snapshot's name, and approved only when the user approved that call", async () => {
     const click = tool("desktop_click");
     // Not asked: runs at once, no approved flag.
     expect(await (click.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e1", name: "Home" }, { toolCallId: "t1" })).toBe(false);
     await click.execute({ ref: "e1", name: " Home " }, { toolCallId: "t1" });
-    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e1", name: "Home" }, expect.anything());
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e1", name: "Home", snapshot: SNAP }, expect.anything());
     // Asked, then approved and run: approved is true.
     const t = tool("desktop_click");
     expect(await (t.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e2", name: "Buy now" }, { toolCallId: "t2" })).toBe(true);
     await t.execute({ ref: "e2", name: "Buy now" }, { toolCallId: "t2" });
-    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now", approved: true }, expect.anything());
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now", snapshot: SNAP, approved: true }, expect.anything());
     // Fails closed: a call that was never asked (unknown id, or a provider that sends no id) carries no approved flag.
     await tool("desktop_click").execute({ ref: "e2", name: "Buy now" }, { toolCallId: "t3" });
-    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now" }, expect.anything());
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now", snapshot: SNAP }, expect.anything());
     const noId = tool("desktop_click");
     await (noId.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e2", name: "Buy now" }, {});
     await noId.execute({ ref: "e2", name: "Buy now" }, {});
-    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now" }, expect.anything());
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now", snapshot: SNAP }, expect.anything());
     // A page that moved off-site between the check and the run does not turn a free call into an approved one.
     const free = tool("desktop_click");
     await (free.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e1", name: "Home" }, { toolCallId: "t4" });
     dj.latestOrigin.mockResolvedValue("https://evil.example.org");
     await free.execute({ ref: "e1", name: "Home" }, { toolCallId: "t4" });
-    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e1", name: "Home" }, expect.anything());
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e1", name: "Home", snapshot: SNAP }, expect.anything());
     // type and press and click_xy
     const ty = tool("desktop_type");
     await (ty.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e3", name: "Search", text: "shoes", submit: true }, { toolCallId: "t5" });
     await ty.execute({ ref: "e3", name: "Search", text: "shoes", submit: true }, { toolCallId: "t5" });
-    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "type", { ref: "e3", name: "Search", text: "shoes", submit: true, approved: true }, expect.anything());
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "type", { ref: "e3", name: "Search", snapshot: SNAP, text: "shoes", submit: true, approved: true }, expect.anything());
     const pr = tool("desktop_press");
     await (pr.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ key: "Tab" }, { toolCallId: "t6" });
     await pr.execute({ key: "Tab" }, { toolCallId: "t6" });
@@ -257,10 +267,10 @@ describe("hand back", () => {
   it("starts a loop only for a waiting run; a running run's own loop sees the answer", async () => {
     db.reply = JSON.stringify([{ type: "tool-desktop_ask_user", state: "approval-requested", approval: { id: "ask1" } }]);
     db.runState = "running";
-    expect(await handBackDesktop("u1", "run1", "Browser")).toBe(false);
+    expect(await handBackDesktop("u1", "run1", "Browser", true)).toBe(false);
     expect(db.answers).toHaveLength(1); // the card is still answered
     db.runState = "waiting";
-    expect(await handBackDesktop("u1", "run1", "Browser")).toBe(true);
+    expect(await handBackDesktop("u1", "run1", "Browser", true)).toBe(true);
   });
 
   beforeEach(() => {
@@ -270,8 +280,17 @@ describe("hand back", () => {
     db.runState = "waiting";
   });
 
+  it("driving that lapsed (no explicit hand back) is not a confirmation: the card is denied with a fixed warning, and the agent is told the same", async () => {
+    db.reply = JSON.stringify([{ type: "tool-desktop_ask_user", state: "approval-requested", approval: { id: "ask1" } }]);
+    db.runState = "waiting";
+    expect(await handBackDesktop("u1", "run1", "Browser", false)).toBe(true); // still wakes a waiting run
+    expect(db.answers).toEqual([["u1", "run1", { conversationId: "c-b", approvalId: "ask1", approved: false, reason: STOPPED_DRIVING_MESSAGE }]]);
+    expect(db.queued[0]).toMatchObject({ conversationId: "c-b", text: STOPPED_DRIVING_MESSAGE });
+    expect(STOPPED_DRIVING_MESSAGE).toBe("The user stopped driving without handing back. Take a fresh snapshot and check before you continue.");
+  });
+
   it("queues the fresh-snapshot message for the role", async () => {
-    expect(await handBackDesktop("u1", "run1", "Browser")).toBe(false);
+    expect(await handBackDesktop("u1", "run1", "Browser", true)).toBe(false);
     expect(db.queued).toHaveLength(1);
     expect(db.queued[0]).toMatchObject({ conversationId: "c-b", text: HANDED_BACK_MESSAGE });
     expect(HANDED_BACK_MESSAGE).toBe("The desktop was handed back; take a fresh snapshot");
@@ -283,11 +302,28 @@ describe("hand back", () => {
       { type: "tool-desktop_click", state: "approval-requested", approval: { id: "other" } },
       { type: "tool-desktop_ask_user", state: "approval-requested", approval: { id: "ask1" } },
     ]);
-    expect(await handBackDesktop("u1", "run1", "Browser")).toBe(true);
+    expect(await handBackDesktop("u1", "run1", "Browser", true)).toBe(true);
     expect(db.answers).toEqual([["u1", "run1", { conversationId: "c-b", approvalId: "ask1", approved: true }]]);
     db.answers = [];
     db.reply = JSON.stringify([{ type: "tool-desktop_click", state: "approval-requested", approval: { id: "other" } }]);
-    expect(await handBackDesktop("u1", "run1", "Browser")).toBe(false);
+    expect(await handBackDesktop("u1", "run1", "Browser", true)).toBe(false);
     expect(db.answers).toHaveLength(0);
+  });
+});
+
+describe("the desktop card's sentence", () => {
+  const page = { origin: "https://shop.example.com", role: "button", name: "Buy now" };
+  it("says the action in plain words with the page's own name and a short address", () => {
+    expect(desktopCardText("desktop_click", { ref: "e2", name: "Buy now" }, page)).toEqual({ sentence: "Click “Buy now” on shop.example.com", renamed: undefined });
+    expect(desktopCardText("desktop_type", { ref: "e3", name: "Search", text: "shoes", submit: true }, { ...page, name: "Search" }).sentence).toBe("Type “shoes” into “Search” on shop.example.com, then send the form");
+    expect(desktopCardText("desktop_press", { key: "Tab" }, page).sentence).toBe("Press Tab on shop.example.com");
+    expect(desktopCardText("desktop_click_xy", { x: 5, y: 6 }, { origin: "http://x.test:8080" }).sentence).toBe("Click at 5, 6 on http://x.test:8080");
+    expect(desktopCardText("desktop_click", { ref: "e2" }, {}).sentence).toBe("Click “element” on a page whose address is not known");
+  });
+  it("when the model's name is not the page's, shows the page's name and returns the model's too", () => {
+    const r = desktopCardText("desktop_click", { ref: "e2", name: "Search" }, page);
+    expect(r.sentence).toBe("Click “Buy now” on shop.example.com");
+    expect(r.renamed).toBe("Search");
+    expect(desktopCardText("desktop_click", { ref: "e2", name: "Buy  now " }, page).renamed).toBeUndefined(); // spacing only
   });
 });
