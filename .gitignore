@@ -63,3 +63,4 @@ next-env.d.ts
 /kit/*/dist/
 /kit/*/*.tgz
 /.sanity-history.jsonl
+__pycache__/

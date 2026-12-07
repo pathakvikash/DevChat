@@ -160,9 +160,13 @@ describe("desktop tool approvals", () => {
     expect(await (t.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e2", name: "Buy now" }, { toolCallId: "t2" })).toBe(true);
     await t.execute({ ref: "e2", name: "Buy now" }, { toolCallId: "t2" });
     expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now", approved: true }, expect.anything());
-    // Resumed in another turn after an approval (no answer kept here): approved.
+    // Fails closed: a call that was never asked (unknown id, or a provider that sends no id) carries no approved flag.
     await tool("desktop_click").execute({ ref: "e2", name: "Buy now" }, { toolCallId: "t3" });
-    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now", approved: true }, expect.anything());
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now" }, expect.anything());
+    const noId = tool("desktop_click");
+    await (noId.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e2", name: "Buy now" }, {});
+    await noId.execute({ ref: "e2", name: "Buy now" }, {});
+    expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e2", name: "Buy now" }, expect.anything());
     // A page that moved off-site between the check and the run does not turn a free call into an approved one.
     const free = tool("desktop_click");
     await (free.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e1", name: "Home" }, { toolCallId: "t4" });
@@ -170,9 +174,13 @@ describe("desktop tool approvals", () => {
     await free.execute({ ref: "e1", name: "Home" }, { toolCallId: "t4" });
     expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click", { ref: "e1", name: "Home" }, expect.anything());
     // type and press and click_xy
-    await tool("desktop_type").execute({ ref: "e3", name: "Search", text: "shoes", submit: true }, { toolCallId: "t5" });
+    const ty = tool("desktop_type");
+    await (ty.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ ref: "e3", name: "Search", text: "shoes", submit: true }, { toolCallId: "t5" });
+    await ty.execute({ ref: "e3", name: "Search", text: "shoes", submit: true }, { toolCallId: "t5" });
     expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "type", { ref: "e3", name: "Search", text: "shoes", submit: true, approved: true }, expect.anything());
-    await tool("desktop_press").execute({ key: "Tab" }, { toolCallId: "t6" });
+    const pr = tool("desktop_press");
+    await (pr.needsApproval as (i: unknown, o: unknown) => Promise<boolean>)({ key: "Tab" }, { toolCallId: "t6" });
+    await pr.execute({ key: "Tab" }, { toolCallId: "t6" });
     expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "press", { key: "Tab", approved: true }, expect.anything());
     await tool("desktop_click_xy").execute({ x: 5, y: 6 }, { toolCallId: "t7" });
     expect(dj.desktopCall).toHaveBeenLastCalledWith("u1", "run1", "Browser", "click_xy", { x: 5, y: 6, approved: true }, expect.anything());

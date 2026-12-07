@@ -117,14 +117,14 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
     if (!el) return false;
     return (tool === "type" && i.submit === true) || el.risk !== "safe" || (await offSite());
   };
-  /** The answer asks() gave when the call was made. A call with no answer here was resumed after the user approved it (another turn or process). */
+  /** The answer asks() gave when the call was made. The SDK asks needsApproval again before it runs a resumed call, so a call with no answer here (or no id) was never approved: fail closed. */
   const decided = new Map<string, boolean>();
   const ask = (tool: "click" | "type" | "press") => async (i: Record<string, unknown>, o?: { toolCallId?: string }) => {
     const v = await asks(tool, i as Asked);
     if (o?.toolCallId) decided.set(o.toolCallId, v);
     return v;
   };
-  const approvedOf = async (tool: "click" | "type" | "press", i: object, id?: string) => decided.get(id ?? "") ?? (id ? true : await asks(tool, i as Asked));
+  const approvedOf = (id?: string) => !!id && decided.get(id) === true;
   const ref = z.string().regex(/^e\d{1,4}$/).describe("A ref from the latest desktop_snapshot.");
   const name = z.string().max(200).describe("The element's name, copied from the snapshot entry for that ref.");
   const shots = new Map<string, { base64: string; mime: string }>();
@@ -168,7 +168,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
       execute: async (i, o) => {
         const el = await target(i.ref, i.name);
         if (!el) return PAGE_CHANGED;
-        return call("click", { ref: i.ref, name: el.name, ...((await approvedOf("click", i, o?.toolCallId)) ? { approved: true } : {}) }, o?.abortSignal);
+        return call("click", { ref: i.ref, name: el.name, ...(approvedOf(o?.toolCallId) ? { approved: true } : {}) }, o?.abortSignal);
       },
     }),
     desktop_type: tool({
@@ -179,7 +179,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
       execute: async (i, o) => {
         const el = await target(i.ref, i.name);
         if (!el) return PAGE_CHANGED;
-        const input = { ref: i.ref, name: el.name, text: i.text, ...(i.submit ? { submit: true } : {}), ...((await approvedOf("type", i, o?.toolCallId)) ? { approved: true } : {}) };
+        const input = { ref: i.ref, name: el.name, text: i.text, ...(i.submit ? { submit: true } : {}), ...(approvedOf(o?.toolCallId) ? { approved: true } : {}) };
         return call("type", input, o?.abortSignal);
       },
     }),
@@ -187,7 +187,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
       description: `Press a navigation key: ${SAFE_KEYS.join(", ")}. Enter is not allowed; use desktop_type with submit. Asks the user first on a page outside your listed sites.`,
       inputSchema: z.object({ key: z.enum(SAFE_KEYS) }),
       needsApproval: ask("press"),
-      execute: async (i, o) => call("press", { ...i, ...((await approvedOf("press", i, o?.toolCallId)) ? { approved: true } : {}) }, o?.abortSignal),
+      execute: async (i, o) => call("press", { ...i, ...(approvedOf(o?.toolCallId) ? { approved: true } : {}) }, o?.abortSignal),
     }),
     desktop_click_xy: tool({
       description: "Click at x, y on the 1280x800 screen. Only for pages with no usable refs (a canvas). Always asks the user first.",
