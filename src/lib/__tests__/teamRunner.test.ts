@@ -46,7 +46,14 @@ vi.mock("@/lib/db", () => {
 });
 vi.mock("@/lib/hostAccess", () => ({ canUseHostTools: vi.fn(async () => true), HOST_TOOLS_REFUSED: "This is only available to the server's owner." }));
 
-import { advanceTeamRun, cancelTeamRun, claimQueuedRun, pickReady, resetTeamShutdownForTests, resumeTeamRun, roleTools, sweepTeamOrphans, type Agents, type TeamRunnerDeps, type TurnInput, type TurnResult } from "@/lib/teams/runner";
+// The desktop checks read their own tables; these tests set what they answer.
+const dj = vi.hoisted(() => ({
+  drivingRoles: vi.fn(async (..._a: unknown[]) => new Set<string>()),
+  bridgeOffline: vi.fn(async (..._a: unknown[]) => false),
+}));
+vi.mock("@/lib/teams/desktopJobs", async (orig) => ({ ...(await orig<object>()), ...dj }));
+
+import { BRIDGE_OFFLINE_ERROR, DRIVING_WAIT_MS, advanceTeamRun, cancelTeamRun, claimQueuedRun, pickReady, resetTeamShutdownForTests, resumeTeamRun, roleTools, sweepTeamOrphans, type Agents, type TeamRunnerDeps, type TurnInput, type TurnResult } from "@/lib/teams/runner";
 import { parseTeamConfig, type TeamConfig } from "@/lib/teams/config";
 import { helperTools } from "@/lib/chat/subAgent";
 import { tool, type Tool } from "ai";
@@ -399,5 +406,65 @@ describe("what a role is given", () => {
     expect(helperTools(got, true, true).app_shop_order.needsApproval).toBe(true);
     expect(helperTools({ mcp_gh_create_issue: tool({ description: "m", inputSchema: z.object({}), needsApproval: async () => true, execute: async () => "" }) as Tool }).mcp_gh_create_issue.needsApproval).toBeUndefined();
     expect(typeof helperTools({ mcp_gh_create_issue: tool({ description: "m", inputSchema: z.object({}), needsApproval: async () => true, execute: async () => "" }) as Tool }, false, true).mcp_gh_create_issue.needsApproval).toBe("function");
+  });
+});
+
+describe("agent desktops in the loop", () => {
+  const desktopConfig = () => {
+    const c = configOf({}, ["A"]);
+    c.workers[0].desktop = true;
+    return c;
+  };
+  beforeEach(() => {
+    dj.drivingRoles.mockReset().mockResolvedValue(new Set());
+    dj.bridgeOffline.mockReset().mockResolvedValue(false);
+  });
+
+  it("two expired jobs in a row pause the run with the bridge message, and Resume runs the worker again", async () => {
+    const id = seedRun(desktopConfig());
+    task("t1", "A");
+    dj.bridgeOffline.mockImplementation(async (...a: unknown[]) => a[2] === "A");
+    await advanceTeamRun(id, scripted());
+    expect(run()).toMatchObject({ state: "paused", error: BRIDGE_OFFLINE_ERROR });
+    // Not a report: the worker is ready for Resume and the lead was not woken for it.
+    expect(agentsOf().A).toMatchObject({ status: "ready", parked: false });
+    expect(agentsOf().lead.status).not.toBe("ready");
+
+    dj.bridgeOffline.mockResolvedValue(false);
+    expect(await resumeTeamRun("u1", id)).toMatchObject({ ok: true });
+    await advanceTeamRun(id, scripted());
+    expect(run().state).toBe("succeeded");
+  });
+
+  it("a role that is not a desktop role never asks about the bridge", async () => {
+    const id = seedRun(configOf({}, ["A"]));
+    task("t1", "A");
+    await advanceTeamRun(id, scripted());
+    expect(dj.bridgeOffline).not.toHaveBeenCalled();
+    expect(dj.drivingRoles).not.toHaveBeenCalled();
+    expect(run().state).toBe("succeeded");
+  });
+
+  it("pickReady skips an agent whose desktop the user is driving", async () => {
+    const agents: Agents = { lead: { conversationId: "c-lead", status: "idle", tokens: 0 }, A: { conversationId: "c-A", status: "idle", tokens: 0 } };
+    task("t1", "A");
+    expect(await pickReady("t1", agents)).toEqual(["A"]);
+    expect(await pickReady("t1", agents, new Set(["A"]))).toEqual([]);
+  });
+
+  it("the loop holds a driven agent's work until the user hands the desktop back", async () => {
+    vi.useFakeTimers();
+    const id = seedRun(desktopConfig());
+    task("t1", "A");
+    dj.drivingRoles.mockResolvedValueOnce(new Set(["A"])).mockResolvedValue(new Set());
+    const turns: string[] = [];
+    const p = advanceTeamRun(id, scripted({ onTurn: async (i) => void turns.push(i.role) }));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(turns).toEqual([]);
+    expect(run().state).toBe("running"); // held, not failed or nudged
+    await vi.advanceTimersByTimeAsync(DRIVING_WAIT_MS + 50);
+    await p;
+    expect(turns[0]).toBe("A");
+    expect(run().state).toBe("succeeded");
   });
 });

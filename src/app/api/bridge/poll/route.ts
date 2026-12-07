@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { advanceTeamRun, claimQueuedRun } from "@/lib/teams/runner";
 import { activeDesktops, claimJobs, linkForToken, pollBody, writeResults } from "@/lib/teams/desktopJobs";
+import { handBackDesktop, roleOfDesktop } from "@/lib/teams/desktopHandBack";
 
 // The local bridge calls this to hand in results and pull desktop jobs (docs/design/agent-teams-phase2.md, section 1).
 // Auth is the link token (Authorization: Bearer), not a session: src/middleware.ts leaves this path out.
@@ -25,6 +26,15 @@ export async function POST(req: NextRequest) {
   const driving = desktops.filter((d) => d.driving).map((d) => d.id);
   await prisma.bridgeLink.updateMany({ where: { id: link.id, revokedAt: null }, data: { lastSeenAt: new Date(), driving: JSON.stringify(driving) } });
   await writeResults(link, results);
+
+  // A desktop that was driven and no longer is: the user handed it back.
+  for (const id of link.driving.filter((d) => desktops.some((x) => x.id === d && !x.driving))) {
+    const at = await roleOfDesktop(link.userId, id);
+    if (!at) continue;
+    await handBackDesktop(link.userId, at.runId, at.role).catch((e) => console.error("[teams] hand back failed:", e));
+    after(() => advanceTeamRun(at.runId)); // a run that was waiting on the ask-user card is running again
+
+  }
 
   // An unwatched run that yielded on Vercel is picked up here, so it keeps going while the bridge is up.
   for (const r of await prisma.teamRun.findMany({ where: { userId: link.userId, state: "queued" }, select: { id: true } })) {

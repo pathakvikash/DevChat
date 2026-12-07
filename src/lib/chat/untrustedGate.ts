@@ -41,7 +41,7 @@ export function userSentUrl(messages: readonly Msg[] | undefined, url: unknown):
 /** Tools whose result carries text from outside: a page, search, MCP, app, helper or another chat. One list for the live
  *  check (below) and the stored-history check (`storedTaint`). */
 export const isExternalTextTool = (n: string): boolean =>
-  ["fetchUrl", "webSearch", "runAgent", "messageAgent", "readChat", "searchChats", "browserReadPage", "browserListTabs"].includes(n) || n.startsWith("mcp_") || isAppToolId(n);
+  ["fetchUrl", "webSearch", "runAgent", "messageAgent", "readChat", "searchChats", "browserReadPage", "browserListTabs"].includes(n) || n.startsWith("mcp_") || n.startsWith("desktop_") || isAppToolId(n);
 
 /** A result with text from outside is in the conversation. */
 export function hasExternalText(messages: readonly Msg[] | undefined): boolean {
@@ -70,7 +70,7 @@ const EXACT = ["fetchUrl", "webSearch", "runAgent", "messageAgent", "readChat", 
 /** Substrings of a stored `parts` JSON that mean an external-text tool part (static `tool-<name>` or `dynamic-tool`). */
 const STORED_MARKERS = [
   ...EXACT.flatMap((n) => [`"type":"tool-${n}"`, `"toolName":"${n}"`]),
-  ...["mcp_", "app_"].flatMap((p) => [`"type":"tool-${p}`, `"toolName":"${p}`]),
+  ...["mcp_", "app_", "desktop_"].flatMap((p) => [`"type":"tool-${p}`, `"toolName":"${p}`]),
 ];
 
 /** True when any STORED assistant message of this chat has an external-text tool part, or a workflow message carries `webText`. Compression drops those results

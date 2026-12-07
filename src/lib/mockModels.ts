@@ -186,8 +186,29 @@ function teamWorkerTurn(o: CallOptions): Turn {
   return { tool: { name: "finish_task", input: { taskId, output: `Mock result for ${title} (deterministic)`, status: "done" } }, toolCallId: toolId, delayMs: 15 };
 }
 
+// Desktop worker (a role with "Needs a desktop"): snapshot, click the first element the snapshot flags as risky (or the first
+// element when none is), then finish. The risky click asks the user; a desktop that does not answer ends the script early.
+function teamDesktopWorkerTurn(o: CallOptions): Turn {
+  const user = lastUserText(o);
+  const results = toolResultsThisTurn(o);
+  const taskId = /"taskId": "([^"]+)"/.exec(user)?.[1] ?? "";
+  const title = /"title": "([^"]*)"/.exec(user)?.[1] ?? "task";
+  const id = `mock-desktop-${o.prompt.length}`;
+  const call = (name: string, input: object): Turn => ({ tool: { name, input }, toolCallId: id, delayMs: 15 });
+  if (results.some((r) => /^Task \S+ is (done|failed)/.test(r))) return { chunks: words("Mock worker: the task is reported."), delayMs: 15 };
+  const snapshot = results[0] ?? "";
+  if (results.length === 0) return call("desktop_snapshot", {});
+  if (snapshot.startsWith("The desktop did not answer") || snapshot.startsWith("Error:")) return call("finish_task", { taskId, output: `Mock desktop failed: ${snapshot.slice(0, 80)}`, status: "failed" });
+  if (results.length === 1) {
+    const risky = /\{[^{}]*"risky":\s*true[^{}]*\}/.exec(snapshot)?.[0] ?? /\{[^{}]*"ref"[^{}]*\}/.exec(snapshot)?.[0] ?? "";
+    return call("desktop_click", { ref: /"ref":\s*"([^"]+)"/.exec(risky)?.[1] ?? "e1" });
+  }
+  return call("finish_task", { taskId, output: `Mock desktop result for ${title} (deterministic)`, status: "done" });
+}
+
 function teamTurn(o: CallOptions): Turn {
   const system = systemOf(o);
+  if (system.startsWith("You are a worker on a team in Orrery") && system.includes("your own browser desktop") && offersTool(o, "desktop_snapshot")) return teamDesktopWorkerTurn(o);
   if (system.startsWith("You are the lead of a team in Orrery")) return /burn tokens/.test(lastUserText(o)) ? { ...teamLeadTurn(o), tokens: 600 } : teamLeadTurn(o);
   if (system.startsWith("You are a worker on a team in Orrery")) return teamWorkerTurn(o);
   return echo(o);

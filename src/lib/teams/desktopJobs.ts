@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { isSanityMode } from "@/lib/sanityMode";
 import { readTeamConfig } from "./config";
 
 // The desktop job queue (docs/design/agent-teams-phase2.md, section 1). A desktop tool writes a DesktopJob and waits; the user's
@@ -14,6 +15,8 @@ export const DESKTOP_CALL_MS = 45_000;
 export const LINK_FRESH_MS = 60_000;
 export const MAX_CLAIM = 4;
 export const DESKTOP_OFFLINE = "The desktop did not answer (bridge offline?)";
+/** 45 s; the sanity suite shortens it (ORRERY_DESKTOP_CALL_MS) to test an offline bridge. */
+const callMs = (): number => (isSanityMode() && Number(process.env.ORRERY_DESKTOP_CALL_MS)) || DESKTOP_CALL_MS;
 const MAX_RESULT_CHARS = 2_000_000;
 const WAIT_STEP_MS = 400;
 /** Run states in which a desktop is kept alive; the first three are the ones that long-poll. */
@@ -47,7 +50,7 @@ export async function desktopCall(
   input: unknown,
   opts: { timeoutMs?: number; stepMs?: number; signal?: AbortSignal } = {},
 ): Promise<string> {
-  const timeoutMs = opts.timeoutMs ?? DESKTOP_CALL_MS;
+  const timeoutMs = opts.timeoutMs ?? callMs();
   const job = await prisma.desktopJob.create({
     data: { userId, runId, role, op, input: JSON.stringify(input ?? {}), state: "queued", expiresAt: new Date(Date.now() + timeoutMs) },
     select: { id: true },

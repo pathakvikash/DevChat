@@ -38,7 +38,10 @@ vi.mock("@/lib/workflows/cards/agent", async (orig) => ({
   }),
 }));
 
-import { startTeamRun } from "@/lib/teams/runner";
+const linkSeen = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => true));
+vi.mock("@/lib/teams/desktopJobs", async (orig) => ({ ...(await orig<object>()), linkSeenRecently: linkSeen }));
+
+import { DESKTOP_NOT_LINKED, startTeamRun } from "@/lib/teams/runner";
 import { templateConfig } from "@/lib/teams/templates";
 
 const saved = (over: Record<string, unknown> = {}) => ({ id: "team1", userId: "u1", name: "Brief team", config: JSON.stringify({ ...templateConfig("research-brief", "mock/team"), ...over }) });
@@ -113,5 +116,20 @@ describe("startTeamRun", () => {
     team = saved({ workers: [{ ...templateConfig("research-brief", "mock/team")!.workers[0], apps: ["unknown"] }] });
     expect(await startTeamRun("u1", "team1")).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/"unknown" is not approved/) });
     expect(created.conversations).toEqual([]);
+  });
+
+  it("refuses a desktop team unless a bridge link was seen in the last minute", async () => {
+    const [first, ...rest] = templateConfig("research-brief", "mock/team")!.workers;
+    team = saved({ workers: [{ ...first, desktop: true, sites: ["https://example.com"] }, ...rest] });
+    linkSeen.mockResolvedValue(false);
+    expect(await startTeamRun("u1", "team1")).toMatchObject({ ok: false, status: 400, error: DESKTOP_NOT_LINKED });
+    expect(created.conversations).toEqual([]);
+    linkSeen.mockResolvedValue(true);
+    expect(await startTeamRun("u1", "team1")).toEqual({ ok: true, runId: "run1" });
+    // A team with no desktop role never asks.
+    linkSeen.mockClear();
+    team = saved();
+    await startTeamRun("u1", "team1");
+    expect(linkSeen).not.toHaveBeenCalled();
   });
 });
