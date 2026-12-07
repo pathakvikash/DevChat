@@ -38,7 +38,7 @@ describe("ChatMessages rendering", () => {
     expect(t).toContain("running…");
     expect(t).toContain("Thinking");
     expect(t).toContain("The answer.");
-  });
+  }, 30_000); // the first test pays for importing the whole message tree
 
   it("shows a live indicator, not dots, while an assistant bubble is still empty", async () => {
     const html = await render(
