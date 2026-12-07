@@ -35,9 +35,10 @@ export default auth((req) => {
 
 export const config = {
   // pair/redeem and pair/script are called from a terminal with no session; the one-time
-  // pairing code is their auth (see src/lib/providerPair.ts).
+  // pairing code is their auth (see src/lib/providerPair.ts). bridge/poll is the local bridge's
+  // desktop-job poll: its link token is checked in the route (src/lib/teams/desktopJobs.ts).
   matcher: [
     // Anchored: a folder is excluded with what is under it, a file only by its exact name.
-    "/((?!(?:api/auth|api/providers/pair/redeem|api/providers/pair/script|login|marketing|_next/static|_next/image)(?:/|$)|(?:\\.well-known/jwks\\.json|robots\\.txt|sitemap\\.xml|opengraph-image(?:-[a-z0-9]+)?|twitter-image(?:-[a-z0-9]+)?|icon\\.svg|apple-icon\\.png|favicon\\.ico)$).*)",
+    "/((?!(?:api/auth|api/providers/pair/redeem|api/providers/pair/script|api/bridge/poll|login|marketing|_next/static|_next/image)(?:/|$)|(?:\\.well-known/jwks\\.json|robots\\.txt|sitemap\\.xml|opengraph-image(?:-[a-z0-9]+)?|twitter-image(?:-[a-z0-9]+)?|icon\\.svg|apple-icon\\.png|favicon\\.ico)$).*)",
   ],
 };

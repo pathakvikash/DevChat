@@ -47,7 +47,7 @@ describe("DELETE /api/account", () => {
   it("cascades every Prisma relation to User", () => {
     const schema = readFileSync(path.resolve(__dirname, "../../../prisma/schema.prisma"), "utf8");
     const userRelations = [...schema.matchAll(/^\s+\w+\s+User\??\s+@relation\(([^)\n]*)\)/gm)];
-    expect(userRelations).toHaveLength(14); // Team and TeamRun are the two new ones
+    expect(userRelations).toHaveLength(16); // BridgeLink and DesktopJob are the two newest
     expect(userRelations.every(([, options]) => /onDelete:\s*Cascade/.test(options))).toBe(true);
   });
 

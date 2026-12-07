@@ -12,6 +12,7 @@ import { fetchModels } from "@/app/hooks/useModelsApi";
 import { DEFAULT_BUDGET_MINUTES, DEFAULT_BUDGET_TOKENS, DEFAULT_PARALLEL, teamModelProblem, type TeamConfig } from "@/lib/teams/config";
 import { templateConfig, type TeamTemplate } from "@/lib/teams/templates";
 import TeamEditor, { blankRole } from "./TeamEditor";
+import { STATE_WORD } from "./useTeamRun";
 
 interface RunRow {
   id: string;
@@ -25,7 +26,6 @@ interface TeamRow {
   runs: RunRow[];
 }
 
-const STATE_WORD: Record<string, string> = { running: "Running", queued: "Running", waiting: "Needs your OK", paused: "Paused", interrupted: "Interrupted", failed: "Failed", succeeded: "Done", cancelled: "Cancelled" };
 const CARD: Record<string, { icon: ReactNode; accent: Accent }> = {
   "research-brief": { icon: <FileSearch size={20} />, accent: "blue" },
   "fill-contacts": { icon: <Table2 size={20} />, accent: "emerald" },

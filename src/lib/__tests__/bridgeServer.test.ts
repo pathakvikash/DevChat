@@ -396,7 +396,7 @@ describe("bridge server", () => {
   });
 
   it("serves /health with and without the token", async () => {
-    expect(JSON.parse((await call("GET", "/health")).text)).toEqual({ protocol: 1, version: expect.any(String), claude: true });
+    expect(JSON.parse((await call("GET", "/health")).text)).toEqual({ protocol: 1, version: expect.any(String), claude: true, desktops: "off" });
     const bare = await call("GET", "/health", { auth: false });
     expect(bare.status).toBe(200);
     expect(JSON.parse(bare.text)).toEqual({ protocol: 1 });

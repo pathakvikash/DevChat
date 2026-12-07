@@ -186,8 +186,39 @@ function teamWorkerTurn(o: CallOptions): Turn {
   return { tool: { name: "finish_task", input: { taskId, output: `Mock result for ${title} (deterministic)`, status: "done" } }, toolCallId: toolId, delayMs: 15 };
 }
 
+// Desktop worker (a role with "Needs a desktop"): snapshot, click the first element the snapshot flags as risky (or the first
+// element when none is) by ref and name, then finish. The risky click asks the user; a desktop that does not answer ends the script early.
+function teamDesktopWorkerTurn(o: CallOptions): Turn {
+  const user = lastUserText(o);
+  const results = toolResultsThisTurn(o);
+  const taskId = /"taskId": "([^"]+)"/.exec(user)?.[1] ?? "";
+  const title = /"title": "([^"]*)"/.exec(user)?.[1] ?? "task";
+  const id = `mock-desktop-${o.prompt.length}`;
+  const call = (name: string, input: object): Turn => ({ tool: { name, input }, toolCallId: id, delayMs: 15 });
+  if (results.some((r) => /^Task \S+ is (done|failed)/.test(r))) return { chunks: words("Mock worker: the task is reported."), delayMs: 15 };
+  // A turn started by a note (the hand-back message) has no task in it: nothing to do.
+  if (!taskId) return { chunks: words("Mock worker: nothing new to do."), delayMs: 15 };
+  const failed = (r: string | undefined) => !!r && (r.startsWith("The desktop did not answer") || r.startsWith("Error:"));
+  if (results.length === 0) return call("desktop_snapshot", {});
+  // A desktop that does not answer gets one more try, then the worker gives up without finishing its task (the run pauses).
+  if (failed(results[0])) {
+    if (results.length === 1) return call("desktop_snapshot", {});
+    if (failed(results[1])) return { chunks: words("Mock worker: the desktop is not answering."), delayMs: 15 };
+  }
+  const at = failed(results[0]) ? 1 : 0;
+  if (results.length === at + 1) {
+    const snapshot = results[at];
+    const risky = /\{[^{}]*"risky"[^{}]*\}/.exec(snapshot)?.[0] ?? /\{[^{}]*"ref"[^{}]*\}/.exec(snapshot)?.[0] ?? "";
+    // The click names the element as the snapshot does; `approve: mismatch` in the brief names it wrongly, which the server refuses.
+    const name = /approve:\s*mismatch/.test(user) ? "Not the real name" : (/"name":\s*"([^"]*)"/.exec(risky)?.[1] ?? "");
+    return call("desktop_click", { ref: /"ref":\s*"([^"]+)"/.exec(risky)?.[1] ?? "e1", name });
+  }
+  return call("finish_task", { taskId, output: `Mock desktop result for ${title} (deterministic)`, status: "done" });
+}
+
 function teamTurn(o: CallOptions): Turn {
   const system = systemOf(o);
+  if (system.startsWith("You are a worker on a team in Orrery") && system.includes("your own browser desktop") && offersTool(o, "desktop_snapshot")) return teamDesktopWorkerTurn(o);
   if (system.startsWith("You are the lead of a team in Orrery")) return /burn tokens/.test(lastUserText(o)) ? { ...teamLeadTurn(o), tokens: 600 } : teamLeadTurn(o);
   if (system.startsWith("You are a worker on a team in Orrery")) return teamWorkerTurn(o);
   return echo(o);

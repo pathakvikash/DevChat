@@ -1,7 +1,8 @@
 "use client";
 
-import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ShieldQuestion, Square, RotateCcw, Users } from "lucide-react";
 import type { UIMessage } from "ai";
 import AppShell, { SidebarToggleButton } from "@/app/components/AppShell";
@@ -12,6 +13,7 @@ import RowDrawer, { cellText, type TableRow } from "@/app/tables/components/RowD
 import type { Column } from "@/lib/workflows/tables";
 import { buildMessagesFromConversation } from "@/lib/utils/conversation";
 import { formatTokens } from "@/app/workflows/components/RunStatus";
+import DesktopPane, { useTakeoverPing } from "./DesktopPane";
 import { LIVE_STATES, useTeamRun, type TeamRunState, type TeamRunView } from "../../useTeamRun";
 
 const inputClass = "focus-ring glass-input w-full rounded-[var(--glass-radius-md)] px-3 py-2 text-sm disabled:opacity-60";
@@ -201,12 +203,28 @@ function RaiseBudget({ run, onDone }: { run: TeamRunView; onDone: () => void }) 
 }
 
 export default function TeamRunPage({ params }: { params: Promise<{ id: string }> }) {
+  // useSearchParams (?tab=desktop) needs a Suspense boundary above it.
+  return (
+    <Suspense fallback={null}>
+      <TeamRunView params={params} />
+    </Suspense>
+  );
+}
+
+function TeamRunView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  // ?tab=desktop opens the first desktop role's Desktop tab (the Computer use page links here).
+  const wantDesktop = useSearchParams().get("tab") === "desktop";
+
   const { toast } = useToast();
   const { run, loaded, restart } = useTeamRun(id);
-  const [pick, setPick] = useState<string>("lead");
+  const [pick, setPick] = useState<string | null>(null);
   const [rows, setRows] = useState<TableRow[] | null>(null);
   const [open, setOpen] = useState<TableRow | null>(null);
+  const [tab, setTab] = useState<"transcript" | "desktop">(wantDesktop ? "desktop" : "transcript");
+  // Desktops the user is driving, kept here so the take-over ping goes on when their pane is not showing.
+  const [driven, setDriven] = useState<Record<string, boolean>>({});
+  useTakeoverPing(driven, !!run && [...LIVE_STATES, "paused"].includes(run.state));
 
   // Anything that can change the board or a chat changes this key, so both are fetched again then.
   const version = run ? `${run.state}|${run.inputTokens + run.outputTokens}|${Object.values(run.agents).map((a) => a.status).join(",")}` : "";
@@ -224,9 +242,11 @@ export default function TeamRunPage({ params }: { params: Promise<{ id: string }
   }, [tableId, version]);
 
   const agents = useMemo(() => Object.entries(run?.agents ?? {}), [run?.agents]);
-  const selected = run?.agents[pick] ? pick : "lead";
+  const selected = pick && run?.agents[pick] ? pick : (wantDesktop && Object.keys(run?.desktops ?? {})[0]) || "lead";
   const conversationId = run?.agents[selected]?.conversationId;
   const needsOk = agents.filter(([, a]) => a.status === "waiting");
+  const desktopId = run?.desktops?.[selected];
+  const showDesktop = !!desktopId && tab === "desktop";
 
   const answer = useCallback(
     async (a: ApprovalAnswer) => {
@@ -317,7 +337,7 @@ export default function TeamRunPage({ params }: { params: Promise<{ id: string }
               <ShieldQuestion size={18} className="text-amber-400" aria-hidden="true" />
               <span className="text-sm font-medium">Needs your OK</span>
               {needsOk.map(([role]) => (
-                <button key={role} type="button" onClick={() => setPick(role)} className={btn}>
+                <button key={role} type="button" onClick={() => { setPick(role); setTab("transcript"); }} className={btn}>
                   {roleLabel(role)}
                 </button>
               ))}
@@ -363,10 +383,20 @@ export default function TeamRunPage({ params }: { params: Promise<{ id: string }
               <h2 id="chat-h" className="border-b border-[var(--glass-border)] px-4 py-2 text-sm font-semibold text-zinc-300">
                 {roleLabel(selected)}
               </h2>
-              <div className="flex min-h-0 flex-1 flex-col">
+              {desktopId && (
+                <div role="tablist" aria-label={`${roleLabel(selected)} views`} className="flex gap-1 border-b border-[var(--glass-border)] px-3 py-1">
+                  {(["transcript", "desktop"] as const).map((t) => (
+                    <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`focus-ring rounded-[var(--glass-radius-md)] px-3 py-1 text-sm ${tab === t ? "glass-button" : "text-zinc-400"}`}>
+                      {t === "transcript" ? "Transcript" : "Desktop"}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {showDesktop && <DesktopPane key={desktopId} desktopId={desktopId} role={roleLabel(selected)} live={[...LIVE_STATES, "paused"].includes(run.state)} drive={!!driven[desktopId]} onDrive={(d) => setDriven((m) => ({ ...m, [desktopId]: d }))} />}
+              <div className={`min-h-0 flex-1 flex-col ${showDesktop ? "hidden" : "flex"}`}>
                 {conversationId && <Transcript conversationId={conversationId} version={version} running={run.agents[selected]?.status === "running"} answer={(a) => void answer(a)} />}
               </div>
-              {conversationId && <Steer conversationId={conversationId} role={selected} disabled={["succeeded", "cancelled", "failed"].includes(run.state)} />}
+              {conversationId && !showDesktop && <Steer conversationId={conversationId} role={selected} disabled={["succeeded", "cancelled", "failed"].includes(run.state)} />}
             </section>
           </div>
         </div>

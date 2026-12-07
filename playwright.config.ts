@@ -100,6 +100,8 @@ export default defineConfig({
       TAVILY_API_KEY: "",
       OLLAMA_BASE_URL: live ? process.env.OLLAMA_BASE_URL || "http://localhost:11434" : "http://127.0.0.1:9",
       NEXT_TELEMETRY_DISABLED: "1",
+      // An agent desktop that gets no answer from the bridge gives up after this long (the app waits 45 s).
+      ORRERY_DESKTOP_CALL_MS: "4000",
     },
   },
 });

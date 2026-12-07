@@ -27,7 +27,7 @@ test("launcher: search, keyboard, pin and unpin update the sidebar and survive a
   await page.getByRole("button", { name: "Open app launcher" }).click();
   const box = launcher(page);
   await expect(box).toBeVisible();
-  for (const space of ["Chat", "Workflows", "Tables", "Knowledge", "Memory", "Artifacts"]) await expect(box.getByRole("link", { name: space, exact: true })).toBeVisible();
+  for (const space of ["Chat", "Workflows", "Computer use", "Tables", "Knowledge", "Memory", "Artifacts"]) await expect(box.getByRole("link", { name: space, exact: true })).toBeVisible();
   for (const name of ["Alpha Notes", "Beta Maps", "Docs Site"]) await expect(box.getByRole("link", { name: new RegExp(name) })).toBeVisible();
   await expect(box.getByRole("img", { name: "Offline" })).toHaveCount(1);
   await expect(box.getByRole("img", { name: "Online" })).toHaveCount(1); // the link app has no dot
@@ -48,7 +48,7 @@ test("launcher: search, keyboard, pin and unpin update the sidebar and survive a
   await page.keyboard.press("ArrowRight");
   await expect(box.getByRole("link", { name: "Workflows", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(box.getByRole("link", { name: "Artifacts", exact: true })).toBeFocused();
+  await expect(box.getByRole("link", { name: "Tables", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("ArrowLeft");
   await page.keyboard.press("ArrowUp");

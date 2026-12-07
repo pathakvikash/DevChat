@@ -42,7 +42,7 @@ describe("config", () => {
   });
 
   it("any tool needs AUTH_SECRET, not only fetchUrl, MCP and apps", () => {
-    const role = (tools: string[]) => ({ name: "A", model: "m", instructions: "", tools, mcpTools: [], apps: [], autoAllow: [] });
+    const role = (tools: string[]) => ({ name: "A", model: "m", instructions: "", tools, mcpTools: [], apps: [], autoAllow: [], desktop: false, sites: [] });
     expect(roleNeedsApprovals(role(["readChat"]))).toBe(true);
     expect(roleNeedsApprovals(role([]))).toBe(false);
   });

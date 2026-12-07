@@ -8,6 +8,7 @@ import { useToolAnswers } from "./ToolAnswers";
 import { useFolders } from "@/app/hooks/useFolders";
 import { isBridgeModel } from "@/lib/bridge/client";
 import { needsTerminalConfirm } from "@/lib/bridge/shellTools";
+import { desktopCardText } from "@/lib/teams/desktopCardText";
 import { approvalDetails, approvalTitle, askedByUntrustedGate, CHAT_ALLOWABLE_TOOLS, hiddenRuns, showHidden } from "@/lib/utils/messageParts";
 
 /** Past this many lines the block says how long it is. */
@@ -43,7 +44,7 @@ export default function ApprovalCard({
   toolCallId?: string;
   input: unknown;
   /** Set on a call that can send data out of a folder chat: it asks every time. */
-  sendsOut?: { sendsOut?: boolean; folder?: string };
+  sendsOut?: { sendsOut?: boolean; folder?: string; desktop?: { origin?: string; role?: string; name?: string } };
 }) {
   const answers = useToolAnswers();
   // Reads the shared folder answer; the chat's own picker already fetched it.
@@ -54,6 +55,10 @@ export default function ApprovalCard({
   const [answered, setAnswered] = useState(false);
   const title = approvalTitle(toolName, input, !!sendsOut?.sendsOut);
   const { block, lines, description, rest } = approvalDetails(toolName, input);
+  // What the server read from the agent's desktop: the element (role and name) and the page it is on.
+  const desktop = toolName.startsWith("desktop_") ? sendsOut?.desktop : undefined;
+  // The action in plain words, from what the page shows (the model's own wording of the element is only a claim).
+  const { sentence, renamed } = desktop ? desktopCardText(toolName, input, desktop) : { sentence: "", renamed: undefined };
   const answer = (approved: boolean, allowForChat = false) => {
     if (answered) return;
     setAnswered(true);
@@ -80,6 +85,26 @@ export default function ApprovalCard({
         {sendsOut?.sendsOut && (
           <p className="mt-0.5 text-xs text-zinc-400">
             {sendsOut.folder ? `This chat can read ${sendsOut.folder}.` : "This chat has read files from a working folder."} Check what is being sent before you allow it.
+          </p>
+        )}
+        {desktop && sentence && (
+          <p className="mt-0.5 text-sm text-zinc-100 break-words" data-testid="desktop-card-action">
+            <Visible text={sentence} />
+          </p>
+        )}
+        {desktop && renamed !== undefined && (
+          <p className="mt-0.5 text-xs text-amber-300 break-words" data-testid="desktop-card-mismatch">
+            Not the same name: the model called it &quot;<Visible text={renamed} />&quot;, the page shows &quot;<Visible text={desktop?.name ?? ""} />&quot;.
+          </p>
+        )}
+        {desktop && (
+          <p className="mt-0.5 text-xs text-zinc-300 break-words" data-testid="desktop-card-target">
+            {desktop.name !== undefined && (
+              <>
+                {desktop.role ?? "element"} &quot;<Visible text={desktop.name} />&quot;{" "}
+              </>
+            )}
+            on {desktop.origin ? <Visible text={desktop.origin} /> : "a page whose address is not known"}
           </p>
         )}
         {bridgeShell && <p className="mt-0.5 text-xs text-amber-300">Confirm this in the bridge&apos;s terminal.</p>}
@@ -131,8 +156,8 @@ export default function ApprovalCard({
         <button type="button" disabled={answered} onClick={() => answer(false)} className={`h-8 px-3 text-xs rounded-[var(--glass-radius-sm)] glass-button ${focus}`}>
           Deny
         </button>
-        {/* App tools (app_<id>_<tool>) that need OK ask on every call (appToolNeedsApproval ignores the chat's allow list). */}
-        {!sendsOut?.sendsOut && !toolName.startsWith("app_") && !askedByUntrustedGate(toolName, input) && (!approvalId.startsWith("cli-") || CHAT_ALLOWABLE_TOOLS.has(toolName)) && (
+        {/* App tools (app_<id>_<tool>) and desktop tools ask on every call: the chat's allow list does nothing for them. */}
+        {!sendsOut?.sendsOut && !toolName.startsWith("app_") && !toolName.startsWith("desktop_") && !askedByUntrustedGate(toolName, input) && (!approvalId.startsWith("cli-") || CHAT_ALLOWABLE_TOOLS.has(toolName)) && (
           <button
             type="button"
             disabled={answered}
