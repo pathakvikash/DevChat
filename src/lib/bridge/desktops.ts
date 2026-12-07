@@ -1,0 +1,314 @@
+import { execFile, execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { isSecretField, lookupScript, SECRET_REFUSAL, takeSnapshot, type Evaluator } from "./desktopSnapshot";
+
+// Agent desktops: one Chromium container per agent per run, driven over CDP. Docker is reached only through `DockerExec`
+// (execFile, no shell), and the browser only through `DesktopPage`, so tests fake both.
+
+export const DESKTOP_IMAGE = "orrery-desktop:1";
+export const DESKTOP_LABEL = "orrery.desktop";
+export const DRIVING_MSG = "The user is driving; end your turn";
+export const IDLE_MS = 10 * 60_000;
+export const DRIVING_TTL_MS = 60_000;
+const DOWNLOADS = "/home/agent/Downloads";
+
+/** Desktop id: sha256(runId:role)[:16] as hex. */
+export const desktopId = (runId: string, role: string) => createHash("sha256").update(`${runId}:${role}`).digest("hex").slice(0, 16);
+
+// ─── Jobs: a closed list, checked with zod before anything runs ────────────
+
+export const PRESS_KEYS = ["Tab", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown"] as const;
+const ref = z.string().regex(/^e\d{1,4}$/);
+const none = z.object({}).strict();
+export const OP_SCHEMAS = {
+  snapshot: none,
+  read_text: none,
+  screenshot: none,
+  list_downloads: none,
+  scroll: z.object({ direction: z.enum(["up", "down"]), amount: z.number().min(0.1).max(10).optional() }).strict(),
+  wait: z.object({ ms: z.number().int().min(0).max(10_000) }).strict(),
+  navigate: z.object({ url: z.string().max(2000).refine((u) => /^https?:\/\/[^/\s]/i.test(u), "http(s) URLs only") }).strict(),
+  click: z.object({ ref }).strict(),
+  type: z.object({ ref, text: z.string().max(5000), submit: z.boolean().optional() }).strict(),
+  press: z.object({ key: z.enum(PRESS_KEYS) }).strict(),
+  click_xy: z.object({ x: z.number().int().min(0).max(1280), y: z.number().int().min(0).max(800) }).strict(),
+} as const;
+export type DesktopOpName = keyof typeof OP_SCHEMAS;
+
+export function parseOp(op: unknown, input: unknown): { op: DesktopOpName; input: Record<string, unknown> } {
+  if (typeof op !== "string" || !Object.hasOwn(OP_SCHEMAS, op)) throw new Error(`Unknown desktop operation: ${String(op).slice(0, 40)}`);
+  const parsed = OP_SCHEMAS[op as DesktopOpName].safeParse(input ?? {});
+  if (!parsed.success) throw new Error(`Bad input for ${op}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+  return { op: op as DesktopOpName, input: parsed.data as Record<string, unknown> };
+}
+
+// ─── Seams ──────────────────────────────────────────────────────────────────
+
+export type DockerExec = (args: string[], opts?: { env?: Record<string, string>; timeoutMs?: number }) => Promise<string>;
+
+export const realDocker: DockerExec = (args, opts) =>
+  new Promise((resolve, reject) =>
+    execFile("docker", args, { env: { ...process.env, ...opts?.env }, timeout: opts?.timeoutMs ?? 60_000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) =>
+      err ? reject(new Error(String(stderr || err.message).trim())) : resolve(stdout),
+    ),
+  );
+
+/** The slice of Playwright's Page the ops use. */
+export interface DesktopPage extends Evaluator {
+  url(): string;
+  title(): Promise<string>;
+  goto(url: string, opts: { timeout: number; waitUntil: "domcontentloaded" }): Promise<unknown>;
+  screenshot(opts: { type: "jpeg"; quality: number }): Promise<Buffer>;
+  mouse: { click(x: number, y: number): Promise<void> };
+  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
+  waitForTimeout(ms: number): Promise<void>;
+}
+export type DesktopConn = { page: DesktopPage; close(): Promise<void> };
+export type ConnectCdp = (endpoint: string) => Promise<DesktopConn>;
+
+export const realConnect: ConnectCdp = async (endpoint) => {
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.connectOverCDP(endpoint, { timeout: 3000 });
+  const ctx = browser.contexts()[0] ?? (await browser.newContext());
+  const page = ctx.pages()[0] ?? (await ctx.newPage());
+  return { page: page as unknown as DesktopPage, close: () => browser.close() };
+};
+
+// ─── docker run ─────────────────────────────────────────────────────────────
+
+export const containerName = (id: string) => `orrery-desktop-${id}`;
+
+/** The exact `docker run` for one desktop. The VNC password is passed by name, so it is not in the argument list. */
+export function runArgs(id: string): string[] {
+  return [
+    "run", "-d", "--rm", "--name", containerName(id), "--label", `${DESKTOP_LABEL}=1`, "--label", `${DESKTOP_LABEL}.id=${id}`,
+    "--cpus", "1", "--memory", "2g", "--pids-limit", "512", "--shm-size", "1g", "--read-only",
+    "--tmpfs", "/tmp:size=256m", "--tmpfs", "/home/agent:size=1g",
+    "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1000",
+    "-e", "VNC_PASSWORD",
+    "-p", "127.0.0.1::6080", "-p", "127.0.0.1::9223",
+    DESKTOP_IMAGE,
+  ];
+}
+
+const mappedPort = (out: string) => {
+  const m = /:(\d+)\s*$/m.exec(out);
+  if (!m) throw new Error("Docker did not report the desktop's port");
+  return Number(m[1]);
+};
+
+// ─── Manager ────────────────────────────────────────────────────────────────
+
+type Desktop = { id: string; password: string; webPort: number; cdpPort: number; conn: DesktopConn; drivingUntil: number; idle?: NodeJS.Timeout; queue: Promise<unknown> };
+
+export type DesktopsOptions = {
+  docker?: DockerExec;
+  connect?: ConnectCdp;
+  log?: (line: string) => void;
+  maxDesktops?: () => number;
+  idleMs?: number;
+  readyTimeoutMs?: number;
+  now?: () => number;
+};
+
+export function createDesktops(o: DesktopsOptions = {}) {
+  const docker = o.docker ?? realDocker;
+  const connect = o.connect ?? realConnect;
+  const log = o.log ?? (() => {});
+  const max = o.maxDesktops ?? (() => 2);
+  const idleMs = o.idleMs ?? IDLE_MS;
+  const now = o.now ?? Date.now;
+  const live = new Map<string, Desktop>();
+  const starting = new Map<string, Promise<Desktop>>();
+  const stopped = new Set<string>(); // idle-stopped: the next use says the page state is gone
+  let dockerOk: { at: number; value: boolean } | null = null;
+
+  const touch = (d: Desktop) => {
+    clearTimeout(d.idle);
+    d.idle = setTimeout(() => void destroy(d.id, true), idleMs);
+    d.idle.unref?.();
+  };
+
+  async function destroy(id: string, idle = false) {
+    const d = live.get(id);
+    live.delete(id);
+    starting.delete(id);
+    if (idle) stopped.add(id);
+    else stopped.delete(id);
+    if (d) {
+      clearTimeout(d.idle);
+      await d.conn.close().catch(() => {});
+    }
+    await docker(["rm", "-f", containerName(id)], { timeoutMs: 20_000 }).catch(() => {});
+    if (d) log(`desktop ${id} ${idle ? "stopped (idle)" : "destroyed"}`);
+  }
+
+  async function start(id: string): Promise<Desktop> {
+    if (live.size + starting.size >= max()) throw new Error(`Too many desktops are running (the bridge allows ${max()}).`);
+    await docker(["image", "inspect", DESKTOP_IMAGE], { timeoutMs: 15_000 }).catch(() => {
+      throw new Error("The desktop image is not built. In a terminal run: npm run bridge -- --desktops on");
+    });
+    const password = randomBytes(6).toString("base64url"); // 8 characters: VNC passwords are cut to 8
+    try {
+      await docker(runArgs(id), { env: { VNC_PASSWORD: password } });
+      const webPort = mappedPort(await docker(["port", containerName(id), "6080/tcp"]));
+      const cdpPort = mappedPort(await docker(["port", containerName(id), "9223/tcp"]));
+      const deadline = now() + (o.readyTimeoutMs ?? 30_000);
+      for (;;) {
+        try {
+          const conn = await connect(`http://127.0.0.1:${cdpPort}`);
+          const d: Desktop = { id, password, webPort, cdpPort, conn, drivingUntil: 0, queue: Promise.resolve() };
+          live.set(id, d);
+          touch(d);
+          log(`desktop ${id} started`);
+          return d;
+        } catch (e) {
+          if (now() > deadline) throw new Error(`The desktop did not start: ${e instanceof Error ? e.message : "no answer"}`);
+          await new Promise((r) => setTimeout(r, 400));
+        }
+      }
+    } catch (e) {
+      await docker(["rm", "-f", containerName(id)], { timeoutMs: 20_000 }).catch(() => {});
+      throw e;
+    }
+  }
+
+  async function ensure(id: string): Promise<Desktop> {
+    const d = live.get(id);
+    if (d) return d;
+    let p = starting.get(id);
+    if (!p) {
+      p = start(id);
+      starting.set(id, p);
+      void p.then(() => undefined, () => undefined).then(() => starting.delete(id));
+    }
+    return p;
+  }
+
+  const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
+
+  async function exec(d: Desktop, op: DesktopOpName, input: Record<string, unknown>): Promise<unknown> {
+    const page = d.conn.page;
+    const settle = () => page.waitForTimeout(400);
+    switch (op) {
+      case "snapshot":
+        return takeSnapshot(page);
+      case "read_text":
+        return { url: page.url(), text: clip(String(await page.evaluate("document.body ? document.body.innerText : ''")), 20_000) };
+      case "screenshot": {
+        const buf = await page.screenshot({ type: "jpeg", quality: 70 });
+        return { mime: "image/jpeg", width: 1280, height: 800, base64: buf.toString("base64") };
+      }
+      case "scroll": {
+        const sign = input.direction === "up" ? -1 : 1;
+        await page.evaluate(`window.scrollBy(0, ${sign * (Number(input.amount ?? 1) || 1)} * innerHeight * 0.8)`);
+        return { ok: true };
+      }
+      case "wait":
+        await page.waitForTimeout(Number(input.ms));
+        return { ok: true };
+      case "list_downloads": {
+        const out = await docker(["exec", containerName(d.id), "ls", "-1p", DOWNLOADS], { timeoutMs: 10_000 }).catch(() => "");
+        return { files: out.split("\n").filter((f) => f && !f.endsWith("/")) };
+      }
+      case "navigate":
+        await page.goto(String(input.url), { timeout: 20_000, waitUntil: "domcontentloaded" });
+        return { url: page.url(), title: await page.title() };
+      case "click": {
+        const hit = (await page.evaluate(lookupScript(String(input.ref), false))) as { x: number; y: number } | null;
+        if (!hit) throw new Error("That ref is not on the page any more; take a fresh snapshot.");
+        await page.mouse.click(hit.x, hit.y);
+        await settle();
+        return { ok: true };
+      }
+      case "type": {
+        const hit = (await page.evaluate(lookupScript(String(input.ref), false))) as { tag: string; type?: string; autocomplete?: string } | null;
+        if (!hit) throw new Error("That ref is not on the page any more; take a fresh snapshot.");
+        // Checked before anything is focused or typed.
+        if (isSecretField(hit)) throw new Error(SECRET_REFUSAL);
+        await page.evaluate(lookupScript(String(input.ref), true));
+        await page.keyboard.type(String(input.text));
+        if (input.submit === true) await page.keyboard.press("Enter");
+        await settle();
+        return { ok: true };
+      }
+      case "press":
+        await page.keyboard.press(String(input.key));
+        return { ok: true };
+      case "click_xy":
+        await page.mouse.click(Number(input.x), Number(input.y));
+        await settle();
+        return { ok: true };
+    }
+  }
+
+  return {
+    /** Runs one job on a desktop (made on first use). Throws Error with a message the agent can read. */
+    async run(id: string, rawOp: unknown, rawInput: unknown): Promise<unknown> {
+      const { op, input } = parseOp(rawOp, rawInput);
+      if (live.get(id) && live.get(id)!.drivingUntil > now()) throw new Error(DRIVING_MSG);
+      const d = await ensure(id);
+      const note = stopped.delete(id) ? "The desktop was restarted; the page state was lost." : undefined;
+      const job = d.queue.then(async () => {
+        if (d.drivingUntil > now()) throw new Error(DRIVING_MSG);
+        touch(d);
+        try {
+          return await Promise.race([exec(d, op, input), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("The desktop took too long to answer.")), 40_000).unref?.())]);
+        } finally {
+          touch(d);
+        }
+      });
+      d.queue = job.catch(() => {});
+      const value = await job;
+      return note && value && typeof value === "object" && !Array.isArray(value) ? { ...value, note } : value;
+    },
+    destroy: (id: string) => destroy(id),
+    /** Destroys every desktop the server did not list as active. */
+    async destroyExcept(active: readonly string[]) {
+      const keep = new Set(active);
+      for (const id of [...live.keys(), ...starting.keys()]) if (!keep.has(id)) await destroy(id);
+      for (const id of stopped) if (!keep.has(id)) stopped.delete(id);
+    },
+    has: (id: string) => live.has(id),
+    webPort: (id: string) => live.get(id)?.webPort,
+    password: (id: string) => live.get(id)?.password,
+    state: () => [...live.values()].map((d) => ({ id: d.id, driving: d.drivingUntil > now() })),
+    /** Take-over, or the page's keep-alive ping while it is driving: driving lasts 60 s from the last call. */
+    takeover(id: string) {
+      const d = live.get(id);
+      if (d) d.drivingUntil = now() + DRIVING_TTL_MS;
+      return !!d;
+    },
+    handback(id: string) {
+      const d = live.get(id);
+      if (d) d.drivingUntil = 0;
+      return !!d;
+    },
+    /** Removes every container labelled orrery.desktop (bridge start). */
+    async cleanup() {
+      for (const id of [...live.keys()]) await destroy(id);
+      const ids = (await docker(["ps", "-aq", "--filter", `label=${DESKTOP_LABEL}`], { timeoutMs: 15_000 }).catch(() => "")).split(/\s+/).filter(Boolean);
+      if (ids.length) await docker(["rm", "-f", ...ids], { timeoutMs: 30_000 }).catch(() => {});
+    },
+    /** For the process `exit` event, where nothing async can run. */
+    cleanupSync() {
+      for (const id of new Set([...live.keys(), ...starting.keys()])) {
+        try {
+          execFileSync("docker", ["rm", "-f", containerName(id)], { stdio: "ignore", timeout: 15_000 });
+        } catch {
+          // already gone
+        }
+      }
+    },
+    /** "ready" when the Docker daemon answers; checked at most every 10 s. */
+    async dockerStatus(): Promise<"ready" | "no-docker"> {
+      if (!dockerOk || now() - dockerOk.at > 10_000) {
+        const value = await docker(["version", "--format", "{{.Server.Version}}"], { timeoutMs: 4000 }).then(() => true, () => false);
+        dockerOk = { at: now(), value };
+      }
+      return dockerOk.value ? "ready" : "no-docker";
+    },
+  };
+}
+export type Desktops = ReturnType<typeof createDesktops>;
