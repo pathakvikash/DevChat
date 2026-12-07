@@ -46,6 +46,34 @@ test("Regenerate can be cancelled without changing anything", async ({ page, req
   expect(after.id).toBe(before.id);
 });
 
+test("Copy on a message shows a green check and says Copied, then resets", async ({ page, context, request }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = await createChat(request);
+  await openChat(page, id);
+  await sendAndReload(page, "copy me");
+
+  const copy = page.getByRole("button", { name: "Copy message" }).first();
+  await copy.click();
+  await expect(copy).toHaveAttribute("title", "Copied");
+  await expect(copy).toContainText("Copied"); // a visible label, not only the tooltip
+  await expect(page.locator("#copy-announcer")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("copy me");
+  await expect(copy).toHaveAttribute("title", "Copy", { timeout: 4000 });
+});
+
+test("Copy shows an error toast when the clipboard refuses", async ({ page, request }) => {
+  const id = await createChat(request);
+  await openChat(page, id);
+  await sendAndReload(page, "cannot copy");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true });
+  });
+  const copy = page.getByRole("button", { name: "Copy message" }).first();
+  await copy.click();
+  await expect(page.getByText("Couldn't copy")).toBeVisible();
+  await expect(copy).toHaveAttribute("title", "Copy");
+});
+
 test("Edit rewrites a message and the change survives a reload", async ({ page, request }) => {
   const id = await createChat(request, { title: "Edit test" });
   await openChat(page, id);
@@ -79,6 +107,86 @@ test("Edit can be cancelled with Escape", async ({ page, request }) => {
   expect((await storedMessages(request, id))[0].content).toBe("stay the same");
 });
 
+test("Editing happens in place: same bubble and text style, Enter saves, Shift+Enter adds a line, Esc cancels", async ({ page, request }) => {
+  const id = await createChat(request);
+  await openChat(page, id);
+  await sendAndReload(page, "in place");
+
+  const bubble = messages(page).first().locator(".glass-button-primary");
+  const textStyle = () => page.getByText("in place", { exact: true }).evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return `${cs.fontFamily}|${cs.fontSize}|${cs.lineHeight}`;
+  });
+  const before = await bubble.boundingBox();
+  const styleBefore = await textStyle();
+  const rowBefore = await page.getByRole("button", { name: "Edit message" }).boundingBox();
+
+  await page.getByRole("button", { name: "Edit message" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit message" });
+  await expect(editor).toBeFocused();
+  await expect(page.getByText("Enter to save")).toHaveCount(0);
+  const after = await bubble.boundingBox();
+  expect(Math.abs(after!.width - before!.width)).toBeLessThan(2);
+  expect(Math.abs(after!.height - before!.height)).toBeLessThan(2);
+  expect(Math.abs(after!.y - before!.y)).toBeLessThan(2);
+  expect(await editor.evaluate((el) => { const cs = getComputedStyle(el); return `${cs.fontFamily}|${cs.fontSize}|${cs.lineHeight}`; })).toBe(styleBefore);
+  expect(await editor.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+  const save = page.getByRole("button", { name: "Save" });
+  await expect(save).toHaveAttribute("title", /Enter/);
+  const saveBox = await save.boundingBox();
+  expect(saveBox!.y).toBeGreaterThan(after!.y + after!.height - 1); // under the bubble
+
+  // Shift+Enter is a newline, not a save; Esc cancels and keeps the old text; no jump back.
+  await editor.press("Shift+Enter");
+  await editor.pressSequentially("more");
+  await expect(editor).toHaveValue("in place\nmore");
+  await page.keyboard.press("Escape");
+  await expect(editor).toBeHidden();
+  await expect(page.getByText("in place", { exact: true })).toBeVisible();
+  const back = await bubble.boundingBox();
+  expect(Math.abs(back!.height - before!.height)).toBeLessThan(2);
+  const rowBack = await page.getByRole("button", { name: "Edit message" }).boundingBox();
+  expect(Math.abs(rowBack!.y - rowBefore!.y)).toBeLessThan(2);
+
+  // Enter saves.
+  await page.getByRole("button", { name: "Edit message" }).click();
+  await page.getByRole("textbox", { name: "Edit message" }).fill("saved with enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Edit message" })).toBeHidden();
+  await expect(page.getByText("saved with enter", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await storedMessages(request, id))[0].content).toBe("saved with enter");
+});
+
+test("A failed save keeps the editor open with the draft; Save is off for empty text; focus returns to Edit", async ({ page, request }) => {
+  const id = await createChat(request);
+  await openChat(page, id);
+  await sendAndReload(page, "keep my draft");
+
+  await page.getByRole("button", { name: "Edit message" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit message" });
+  const save = page.getByRole("button", { name: "Save" });
+
+  await editor.fill("   ");
+  await expect(save).toBeDisabled();
+  await editor.press("Enter"); // no-op, never sent
+  await expect(editor).toBeVisible();
+
+  await page.route("**/api/conversations/*/messages/*", (route) =>
+    route.request().method() === "PATCH" ? route.fulfill({ status: 500, json: { error: "nope" } }) : route.fallback(),
+  );
+  await editor.fill("draft that fails");
+  await save.click();
+  await expect(page.getByText("Failed to edit message")).toBeVisible();
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue("draft that fails");
+  expect((await storedMessages(request, id))[0].content).toBe("keep my draft");
+
+  await page.unroute("**/api/conversations/*/messages/*");
+  await editor.press("Escape");
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole("button", { name: "Edit message" })).toBeFocused();
+});
+
 test("Edit of a message sent in this session is saved", async ({ page, request }) => {
   const id = await createChat(request);
   await openChat(page, id);
@@ -88,6 +196,7 @@ test("Edit of a message sent in this session is saved", async ({ page, request }
   await page.getByRole("button", { name: "Edit message" }).click();
   await page.getByPlaceholder("Edit your message...").fill("fresh edit");
   await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("textbox", { name: "Edit message" })).toBeHidden();
   await expect(page.getByText("fresh edit", { exact: true })).toBeVisible();
   await expect.poll(async () => (await storedMessages(request, id))[0].content, { timeout: 3000 }).toBe("fresh edit");
 });

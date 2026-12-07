@@ -15,6 +15,7 @@ import { bridgeDisabledReason } from "@/lib/bridge/client";
 import { isBridgeLocalModel, isChromeAiModel } from "@/lib/bridge/constants";
 import { prepareChromeAiModel, useChromeAiModels } from "@/app/hooks/useChromeAi";
 import { BrandIcon } from "../BrandIcon";
+import { useCopied } from "@/app/hooks/useCopied";
 import { providerBrand } from "@/lib/brandIcons";
 
 interface ModelSelectorProps {
@@ -88,7 +89,7 @@ export default function ModelSelector({
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [recentIds, setRecentIds] = useState<string[]>([]);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   const [sheet, setSheet] = useState(false); // < 640px: a bottom sheet instead of a dropdown
   const containerRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLButtonElement | null>(null);
@@ -239,15 +240,7 @@ export default function ModelSelector({
       .sort((a, b) => sourceRank(a.provider) - sourceRank(b.provider));
   }, [models, recent, searching, q]);
 
-  const copyCommand = async () => {
-    try {
-      await navigator.clipboard.writeText(BRIDGE_COMMAND);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // clipboard blocked: the command stays visible in the Settings page
-    }
-  };
+  const copyCommand = () => void copy(BRIDGE_COMMAND);
 
   const pick = (id: string) => {
     rememberRecent(id);
@@ -429,7 +422,7 @@ export default function ModelSelector({
                         <div data-testid="bridge-picker-notice" title={s.reason} className="flex items-center justify-between gap-2 px-3 pb-1.5 pl-6 text-[11px] text-zinc-400">
                           <span>Start the bridge to use these</span>
                           <button onClick={copyCommand} aria-label="Copy bridge command" className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200">
-                            {copied ? <Check size={11} /> : <Copy size={11} />}
+                            {copied ? <Check size={11} className="text-[var(--ok-text)]" /> : <Copy size={11} />}
                             {copied ? "Copied" : "Copy"}
                           </button>
                         </div>

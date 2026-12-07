@@ -1,101 +1,75 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Check, X } from "lucide-react";
+import { editKeyAction } from "@/lib/editKeys";
 
-interface MessageEditorProps {
-  initialContent: string;
-  onSave: (newContent: string) => Promise<void> | void;
-  onCancel: () => void;
-  className?: string;
-}
+// Same wrapping as the message text it replaces, so the bubble keeps its size.
+const TEXT = "whitespace-pre-wrap wrap-break-word break-all";
 
+/** The message text, editable in place. A hidden copy of the text sizes the box (it grows with the text and
+ *  matches the normal message exactly); the textarea sits on top of it. */
 export default function MessageEditor({
-  initialContent,
+  value,
+  onChange,
   onSave,
   onCancel,
-  className = "",
-}: MessageEditorProps) {
-  const [value, setValue] = useState(initialContent);
-  const [saving, setSaving] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
+  saving,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  saving?: boolean;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    const ta = textareaRef.current;
+    const ta = ref.current;
     if (!ta) return;
     ta.focus();
-    const len = ta.value.length;
-    ta.setSelectionRange(len, len);
-    ta.style.height = "auto";
-    ta.style.height = Math.min(ta.scrollHeight, 240) + "px";
+    ta.setSelectionRange(ta.value.length, ta.value.length);
   }, []);
-
-  const handleSave = async () => {
-    if (saving) return;
-    setSaving(true);
-    try {
-      await onSave(value);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      void handleSave();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      onCancel();
-    }
-  };
-
-  const handleInput = (e: React.FormEvent<HTMLTextAreaElement>) => {
-    const ta = e.currentTarget;
-    ta.style.height = "auto";
-    ta.style.height = Math.min(ta.scrollHeight, 240) + "px";
-  };
-
   return (
-    <div className={className}>
-      <textarea
-        ref={textareaRef}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={handleKeyDown}
-        onInput={handleInput}
-        disabled={saving}
-        rows={3}
-        className="
-          w-full min-h-[60px] resize-none rounded-[var(--glass-radius-md)] px-3 py-2 font-mono text-sm
-          focus:outline-none focus:ring-1
-          bg-white/10 border border-white/20 text-white placeholder-white/50 focus:ring-white/40 caret-white
-        "
-        placeholder="Edit your message..."
-      />
-      <div className="mt-2 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => void handleSave()}
-          disabled={saving}
-          className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium rounded-[var(--glass-radius-sm)] disabled:opacity-50 transition bg-white text-blue-700 hover:bg-white/90"
-        >
-          <Check size={12} />
-          {saving ? "Saving…" : "Save"}
-        </button>
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={saving}
-          className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium rounded-[var(--glass-radius-sm)] disabled:opacity-50 transition bg-white/10 border border-white/20 text-white hover:bg-white/15"
-        >
-          <X size={12} />
-          Cancel
-        </button>
+    <div className="relative min-w-[4ch]">
+      <div aria-hidden="true" className={`invisible ${TEXT}`}>
+        {value}
+        {"​"}
       </div>
-      <p className="mt-1.5 text-[11px] text-white/50">
-        Enter to save · Shift+Enter for newline · Esc to cancel
-      </p>
+      <textarea
+        ref={ref}
+        value={value}
+        aria-label="Edit message"
+        placeholder="Edit your message..."
+        readOnly={saving}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          const action = editKeyAction({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.nativeEvent.keyCode });
+          if (!action) return;
+          e.preventDefault();
+          if (action === "save") onSave();
+          else onCancel();
+        }}
+        className={`absolute inset-0 m-0 block h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-inherit caret-current outline-none placeholder:text-current/50 ${TEXT}`}
+        style={{ font: "inherit", lineHeight: "inherit" }}
+      />
+    </div>
+  );
+}
+
+const BTN = "inline-flex items-center gap-1 px-2 py-1 text-xs glass-button rounded-[var(--glass-radius-sm)] transition disabled:opacity-50";
+
+/** Save and Cancel, where the action row is. The keys are in the titles, not in a hint line. */
+export function EditActions({ onSave, onCancel, saving, canSave }: { onSave: () => void; onCancel: () => void; saving: boolean; canSave: boolean }) {
+  return (
+    <div className="mt-1.5 flex items-center justify-end gap-1">
+      <button type="button" onClick={onSave} disabled={saving || !canSave} title={canSave ? "Save (Enter)" : "Write something to save"} className={`${BTN} text-[var(--foreground)]`}>
+        <Check size={12} />
+        {saving ? "Saving…" : "Save"}
+      </button>
+      <button type="button" onClick={onCancel} disabled={saving} title="Cancel (Esc)" className={`${BTN} text-zinc-400 hover:text-[var(--foreground)]`}>
+        <X size={12} />
+        Cancel
+      </button>
     </div>
   );
 }

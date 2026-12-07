@@ -892,7 +892,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
 
   const {
     regenModal, setRegenModal,
-    handleClarificationAnswer, handleUiSubmit, handleEditMessage, handleDeleteMessage, handleCopyMessage, handleForkMessage,
+    handleClarificationAnswer, handleUiSubmit, handleEditMessage, handleDeleteMessage, handleForkMessage,
     handleRegenExecute,
   } = msgActions;
 
@@ -1207,7 +1207,7 @@ export function useChatPane(conversationId: string, { focused, kind, searchProvi
     isLoading, currentModelName,
     fetchConversation, refreshConversation, refreshConversationAndMessages,
     fetchContextUsage, handleModelSettingsSave, handleModelChange, handleWorkingFolderChange, handleKbToggle,
-    handleClarificationAnswer, handleUiSubmit, handleEditMessage, handleDeleteMessage, handleCopyMessage, handleForkMessage,
+    handleClarificationAnswer, handleUiSubmit, handleEditMessage, handleDeleteMessage, handleForkMessage,
     handleRegenerateMessage, handleRegenExecute, regenModal, setRegenModal,
     queued, queueMessage, editQueued, removeQueued, retryQueued,
     handleSubmit, isSubagent, sendToPane, bridgeSaveFailed, bridgeSaveDropped, retryBridgeSave,

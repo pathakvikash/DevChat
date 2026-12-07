@@ -9,8 +9,9 @@ describe("ChatMessages rendering", () => {
 
   async function render(messages: unknown[], isLoading: boolean) {
     const { default: ChatMessages } = await import("@/app/components/ChatMessages");
+    const { ToastProvider } = await import("@/app/components/Toast");
     return renderToStaticMarkup(
-      React.createElement(ChatMessages as any, { messages, isLoading, scrollRef: { current: null }, statusLabel: "Waiting for Claude Code (Haiku)…" }),
+      React.createElement(ToastProvider, null, React.createElement(ChatMessages as any, { messages, isLoading, scrollRef: { current: null }, statusLabel: "Waiting for Claude Code (Haiku)…" })),
     );
   }
 
@@ -37,7 +38,7 @@ describe("ChatMessages rendering", () => {
     expect(t).toContain("running…");
     expect(t).toContain("Thinking");
     expect(t).toContain("The answer.");
-  });
+  }, 30_000); // the first test pays for importing the whole message tree
 
   it("shows a live indicator, not dots, while an assistant bubble is still empty", async () => {
     const html = await render(

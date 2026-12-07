@@ -207,6 +207,7 @@ export default function Sidebar() {
           c.id === conv.id ? { ...c, pinned: newPinned } : c
         )
       );
+      toast(newPinned ? "Chat pinned" : "Chat unpinned", "success");
     } catch (error) {
       console.error("Failed to toggle pin:", error);
       toast("Failed to update conversation", "error");
@@ -222,6 +223,7 @@ export default function Sidebar() {
           c.id === conv.id ? { ...c, archived: newArchived } : c
         )
       );
+      toast(newArchived ? "Chat archived" : "Chat unarchived", "success");
     } catch (error) {
       console.error("Failed to toggle archive:", error);
       toast("Failed to update conversation", "error");

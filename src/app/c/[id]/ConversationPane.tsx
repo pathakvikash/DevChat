@@ -472,7 +472,6 @@ export default function ConversationPane({ conversationId, focused, initialPromp
               isLoading={p.isLoading}
               onEditMessage={isSub || isSide ? undefined : p.handleEditMessage}
               onDeleteMessage={isSub || isSide ? undefined : p.handleDeleteMessage}
-              onCopyMessage={p.handleCopyMessage}
               onForkMessage={isSub || isSide ? undefined : p.handleForkMessage}
               onRegenerateMessage={isSub || isSide ? undefined : p.handleRegenerateMessage}
               onOpenArtifact={(id: string) => {

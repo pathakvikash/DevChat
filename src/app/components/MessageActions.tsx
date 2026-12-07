@@ -1,9 +1,11 @@
 "use client";
 
-import { Copy, Edit, GitFork, Loader2, RotateCcw, Send, ThumbsUp, ThumbsDown, Trash2 } from "lucide-react";
+import { Check, Copy, Edit, GitFork, Loader2, RotateCcw, Send, ThumbsUp, ThumbsDown, Trash2 } from "lucide-react";
 import { createContext, useState, useCallback, useContext, useEffect, useRef } from "react";
 import SendToMainButton from "@/app/components/sidechat/SendToMainButton";
 import { formatAgo } from "@/lib/chat/sideChatLabels";
+import { useCopied } from "@/app/hooks/useCopied";
+import { useToast } from "@/app/components/Toast";
 
 export interface AgentSendValue {
   /** The other open chats. Empty hides the "Send to…" menu. */
@@ -22,9 +24,8 @@ interface MessageActionsProps {
   createdAt?: Date | string;
   initialFeedback?: number | null;
   initialComment?: string | null;
-  onEdit?: (messageId: string, content: string) => Promise<void>;
+  onEdit?: (messageId: string, content: string) => Promise<boolean>;
   onDelete?: (messageId: string) => Promise<void>;
-  onCopy?: (content: string) => void;
   onFork?: (messageId: string) => Promise<void>;
   onStartEditing: () => void;
   onRegenerateMessage?: (messageId: string) => void;
@@ -45,7 +46,6 @@ export default function MessageActions({
   initialComment,
   onEdit,
   onDelete,
-  onCopy,
   onFork,
   onStartEditing,
   onRegenerateMessage,
@@ -58,6 +58,9 @@ export default function MessageActions({
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [feedbackError, setFeedbackError] = useState(false);
   const [forking, setForking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { copied, copy } = useCopied();
+  const { toast } = useToast();
   const [feedbackMenuOpen, setFeedbackMenuOpen] = useState(false);
   const feedbackMenuRef = useRef<HTMLDivElement>(null);
   const [sendMenuOpen, setSendMenuOpen] = useState(false);
@@ -100,17 +103,15 @@ export default function MessageActions({
     } finally {
       setFeedbackLoading(false);
     }
-    if (!ok) setFeedbackError(true);
+    if (!ok) {
+      setFeedbackError(true);
+      toast("Could not save your feedback", "error");
+    }
     return ok;
-  }, [messageId, feedbackLoading]);
+  }, [messageId, feedbackLoading, toast]);
 
   const handleCopy = () => {
-    const textToCopy = isUser ? content : stripThinkTags(content);
-    if (onCopy) {
-      onCopy(textToCopy);
-    } else {
-      navigator.clipboard.writeText(textToCopy);
-    }
+    void copy(isUser ? content : stripThinkTags(content));
   };
 
   const handleFork = async () => {
@@ -124,8 +125,13 @@ export default function MessageActions({
   };
 
   const handleDelete = async () => {
-    if (!messageId || !onDelete) return;
-    await onDelete(messageId);
+    if (!messageId || !onDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await onDelete(messageId);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   if (!messageId || (isStreaming && !isUser)) return null;
@@ -144,11 +150,12 @@ export default function MessageActions({
         <button
           type="button"
           onClick={handleCopy}
-          title="Copy"
+          title={copied ? "Copied" : "Copy"}
           aria-label="Copy message"
-          className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[var(--glass-radius-sm)] text-zinc-500 transition hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200"
+          className="focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 px-1 rounded-[var(--glass-radius-sm)] text-zinc-500 transition hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200"
         >
-          <Copy size={16} />
+          {copied ? <Check size={16} className="text-[var(--ok-text)]" /> : <Copy size={16} />}
+          {copied && <span className="text-xs text-[var(--ok-text)]">Copied</span>}
         </button>
         {!isUser && sendToMain && (
           <SendToMainButton text={sendToMain.text} parentTitle={sendToMain.parentTitle} onSendToMain={sendToMain.onSendToMain} />
@@ -185,8 +192,12 @@ export default function MessageActions({
             aria-expanded={feedbackMenuOpen}
             className="inline-flex items-center gap-1 px-2 py-1 text-xs glass-button rounded-[var(--glass-radius-sm)] transition text-zinc-400 hover:text-zinc-100"
           >
-            <ThumbsUp size={12} className={feedback === 1 ? "text-emerald-400" : ""} />
-            <ThumbsDown size={12} className={feedback === -1 ? "text-red-400" : ""} />
+            {feedbackLoading ? <Loader2 size={12} className="animate-spin" /> : (
+              <>
+                <ThumbsUp size={12} className={feedback === 1 ? "text-emerald-400" : ""} />
+                <ThumbsDown size={12} className={feedback === -1 ? "text-red-400" : ""} />
+              </>
+            )}
           </button>
 
           {feedbackMenuOpen && (
@@ -245,11 +256,12 @@ export default function MessageActions({
       <button
         type="button"
         onClick={handleCopy}
-        title="Copy"
+        title={copied ? "Copied" : "Copy"}
         aria-label="Copy message"
         className="inline-flex items-center gap-1 px-2 py-1 text-xs text-zinc-400 hover:text-zinc-100 glass-button rounded-[var(--glass-radius-sm)] transition"
       >
-        <Copy size={12} />
+        {copied ? <Check size={12} className="text-[var(--ok-text)]" /> : <Copy size={12} />}
+        {copied && <span className="text-[10px] text-[var(--ok-text)]">Copied</span>}
       </button>
 
       {!isUser && messageId && agentSend && agentSend.targets.length > 0 && (
@@ -329,11 +341,12 @@ export default function MessageActions({
         <button
           type="button"
           onClick={handleDelete}
+          disabled={deleting}
           title="Delete"
           aria-label="Delete message"
           className="inline-flex items-center gap-1 px-2 py-1 text-xs text-zinc-400 hover:text-red-400 glass-button rounded-[var(--glass-radius-sm)] transition"
         >
-          <Trash2 size={12} />
+          {deleting ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}
         </button>
       )}
     </div>
