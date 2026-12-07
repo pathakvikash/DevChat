@@ -111,7 +111,6 @@ export interface ChatPaneState extends DataActions {
   toolsAvailable: boolean;
   handleEditMessage: (messageId: string, content: string) => Promise<void>;
   handleDeleteMessage: (messageId: string) => Promise<void>;
-  handleCopyMessage: (content: string) => void;
   handleForkMessage: (messageId: string) => Promise<void>;
   handleRegenerateMessage: (messageId: string) => void;
   handleRegenExecute: (mode: "retry" | "think" | "search", additionalInput: string) => Promise<void>;

@@ -46,6 +46,33 @@ test("Regenerate can be cancelled without changing anything", async ({ page, req
   expect(after.id).toBe(before.id);
 });
 
+test("Copy on a message shows a green check and says Copied, then resets", async ({ page, context, request }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const id = await createChat(request);
+  await openChat(page, id);
+  await sendAndReload(page, "copy me");
+
+  const copy = page.getByRole("button", { name: "Copy message" }).first();
+  await copy.click();
+  await expect(copy).toHaveAttribute("title", "Copied");
+  await expect(copy.getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("copy me");
+  await expect(copy).toHaveAttribute("title", "Copy", { timeout: 4000 });
+});
+
+test("Copy shows an error toast when the clipboard refuses", async ({ page, request }) => {
+  const id = await createChat(request);
+  await openChat(page, id);
+  await sendAndReload(page, "cannot copy");
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true });
+  });
+  const copy = page.getByRole("button", { name: "Copy message" }).first();
+  await copy.click();
+  await expect(page.getByText("Couldn't copy")).toBeVisible();
+  await expect(copy).toHaveAttribute("title", "Copy");
+});
+
 test("Edit rewrites a message and the change survives a reload", async ({ page, request }) => {
   const id = await createChat(request, { title: "Edit test" });
   await openChat(page, id);

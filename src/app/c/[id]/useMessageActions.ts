@@ -147,10 +147,6 @@ export function useMessageActions({
     }
   }
 
-  function handleCopyMessage(content: string) {
-    navigator.clipboard.writeText(content);
-  }
-
   async function handleForkMessage(messageId: string) {
     try {
       const res = await fetch(`/api/conversations/${conversationId}/fork`, {
@@ -299,7 +295,6 @@ export function useMessageActions({
     handleUiSubmit,
     handleEditMessage,
     handleDeleteMessage,
-    handleCopyMessage,
     handleForkMessage,
     handleRegenerateMessage,
     handleRegenExecute,

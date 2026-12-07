@@ -33,7 +33,6 @@ interface MessageBubbleProps {
   createdAt?: Date | string;
   onEdit?: (messageId: string, content: string) => Promise<void>;
   onDelete?: (messageId: string) => Promise<void>;
-  onCopy?: (content: string) => void;
   onFork?: (messageId: string) => Promise<void>;
   onRegenerateMessage?: (messageId: string) => void;
   onOpenArtifact?: (id: string) => void;
@@ -64,7 +63,6 @@ function MessageBubble({
   createdAt,
   onEdit,
   onDelete,
-  onCopy,
   onFork,
   onRegenerateMessage,
   onOpenArtifact,
@@ -268,7 +266,6 @@ function MessageBubble({
           initialComment={feedback?.comment ?? null}
           onEdit={onEdit}
           onDelete={onDelete}
-          onCopy={onCopy}
           onFork={onFork}
           onStartEditing={startEditing}
           onRegenerateMessage={onRegenerateMessage}
@@ -310,7 +307,6 @@ const MessageBubbleMemo = memo(MessageBubble, (prev, next) => {
   return (
     prev.onEdit === next.onEdit &&
     prev.onDelete === next.onDelete &&
-    prev.onCopy === next.onCopy &&
     prev.onFork === next.onFork &&
     prev.onRegenerateMessage === next.onRegenerateMessage &&
     prev.onOpenArtifact === next.onOpenArtifact &&

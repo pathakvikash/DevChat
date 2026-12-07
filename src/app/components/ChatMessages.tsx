@@ -14,7 +14,6 @@ interface ChatMessagesProps {
   isLoading: boolean;
   onEditMessage?: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage?: (messageId: string) => Promise<void>;
-  onCopyMessage?: (content: string) => void;
   onForkMessage?: (messageId: string) => Promise<void>;
   onRegenerateMessage?: (messageId: string) => void;
   onOpenArtifact?: (id: string) => void;
@@ -53,7 +52,6 @@ function ChatMessages({
   isLoading,
   onEditMessage,
   onDeleteMessage,
-  onCopyMessage,
   onForkMessage,
   onRegenerateMessage,
   onOpenArtifact,
@@ -126,7 +124,6 @@ function ChatMessages({
                     isStreaming={segment.role === "assistant" && isLoading && s === segments.length - 1}
                     onEdit={onEditMessage}
                     onDelete={onDeleteMessage}
-                    onCopy={onCopyMessage}
                     compact={compact}
                     pinActions={compact && last && message.role === "assistant" && s === actionsAt}
                     sendToMain={
