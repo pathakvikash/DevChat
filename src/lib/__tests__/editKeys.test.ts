@@ -12,5 +12,6 @@ describe("editKeyAction", () => {
   it("ignores other keys and IME composition", () => {
     expect(editKeyAction({ key: "a", shiftKey: false })).toBeNull();
     expect(editKeyAction({ key: "Enter", shiftKey: false, isComposing: true })).toBeNull();
+    expect(editKeyAction({ key: "Enter", shiftKey: false, keyCode: 229 })).toBeNull(); // Safari IME confirm
   });
 });

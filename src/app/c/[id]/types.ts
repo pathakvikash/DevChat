@@ -109,7 +109,7 @@ export interface ChatPaneState extends DataActions {
   isSubagent: boolean;
   /** False for a model without tools (or chat-only): queued messages go next, and Ask and Plan get their text fallbacks. */
   toolsAvailable: boolean;
-  handleEditMessage: (messageId: string, content: string) => Promise<void>;
+  handleEditMessage: (messageId: string, content: string) => Promise<boolean>;
   handleDeleteMessage: (messageId: string) => Promise<void>;
   handleForkMessage: (messageId: string) => Promise<void>;
   handleRegenerateMessage: (messageId: string) => void;

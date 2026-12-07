@@ -24,7 +24,7 @@ interface MessageActionsProps {
   createdAt?: Date | string;
   initialFeedback?: number | null;
   initialComment?: string | null;
-  onEdit?: (messageId: string, content: string) => Promise<void>;
+  onEdit?: (messageId: string, content: string) => Promise<boolean>;
   onDelete?: (messageId: string) => Promise<void>;
   onFork?: (messageId: string) => Promise<void>;
   onStartEditing: () => void;

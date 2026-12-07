@@ -12,7 +12,7 @@ import { settleStaleParts } from "@/lib/utils/messageParts";
 interface ChatMessagesProps {
   messages: UIMessage[];
   isLoading: boolean;
-  onEditMessage?: (messageId: string, content: string) => Promise<void>;
+  onEditMessage?: (messageId: string, content: string) => Promise<boolean>;
   onDeleteMessage?: (messageId: string) => Promise<void>;
   onForkMessage?: (messageId: string) => Promise<void>;
   onRegenerateMessage?: (messageId: string) => void;

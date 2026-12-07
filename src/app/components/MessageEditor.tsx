@@ -14,13 +14,13 @@ export default function MessageEditor({
   onChange,
   onSave,
   onCancel,
-  disabled,
+  saving,
 }: {
   value: string;
   onChange: (v: string) => void;
   onSave: () => void;
   onCancel: () => void;
-  disabled?: boolean;
+  saving?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -30,7 +30,7 @@ export default function MessageEditor({
     ta.setSelectionRange(ta.value.length, ta.value.length);
   }, []);
   return (
-    <div className="relative">
+    <div className="relative min-w-[4ch]">
       <div aria-hidden="true" className={`invisible ${TEXT}`}>
         {value}
         {"​"}
@@ -40,16 +40,16 @@ export default function MessageEditor({
         value={value}
         aria-label="Edit message"
         placeholder="Edit your message..."
-        disabled={disabled}
+        readOnly={saving}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          const action = editKeyAction({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing });
+          const action = editKeyAction({ key: e.key, shiftKey: e.shiftKey, isComposing: e.nativeEvent.isComposing, keyCode: e.nativeEvent.keyCode });
           if (!action) return;
           e.preventDefault();
           if (action === "save") onSave();
           else onCancel();
         }}
-        className={`absolute inset-0 m-0 block h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-inherit caret-white outline-none placeholder:text-white/50 ${TEXT}`}
+        className={`absolute inset-0 m-0 block h-full w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-inherit caret-current outline-none placeholder:text-current/50 ${TEXT}`}
         style={{ font: "inherit", lineHeight: "inherit" }}
       />
     </div>
@@ -59,14 +59,14 @@ export default function MessageEditor({
 const BTN = "inline-flex items-center gap-1 px-2 py-1 text-xs glass-button rounded-[var(--glass-radius-sm)] transition disabled:opacity-50";
 
 /** Save and Cancel, where the action row is. The keys are in the titles, not in a hint line. */
-export function EditActions({ onSave, onCancel, saving }: { onSave: () => void; onCancel: () => void; saving: boolean }) {
+export function EditActions({ onSave, onCancel, saving, canSave }: { onSave: () => void; onCancel: () => void; saving: boolean; canSave: boolean }) {
   return (
     <div className="mt-1.5 flex items-center justify-end gap-1">
-      <button type="button" onClick={onSave} disabled={saving} title="Save (Enter)" className={`${BTN} text-zinc-100 hover:text-white`}>
+      <button type="button" onClick={onSave} disabled={saving || !canSave} title={canSave ? "Save (Enter)" : "Write something to save"} className={`${BTN} text-[var(--foreground)]`}>
         <Check size={12} />
         {saving ? "Saving…" : "Save"}
       </button>
-      <button type="button" onClick={onCancel} disabled={saving} title="Cancel (Esc)" className={`${BTN} text-zinc-400 hover:text-zinc-100`}>
+      <button type="button" onClick={onCancel} disabled={saving} title="Cancel (Esc)" className={`${BTN} text-zinc-400 hover:text-[var(--foreground)]`}>
         <X size={12} />
         Cancel
       </button>

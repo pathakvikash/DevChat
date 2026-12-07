@@ -156,6 +156,36 @@ test("Editing happens in place: same bubble and text style, Enter saves, Shift+E
   await expect.poll(async () => (await storedMessages(request, id))[0].content).toBe("saved with enter");
 });
 
+test("A failed save keeps the editor open with the draft; Save is off for empty text; focus returns to Edit", async ({ page, request }) => {
+  const id = await createChat(request);
+  await openChat(page, id);
+  await sendAndReload(page, "keep my draft");
+
+  await page.getByRole("button", { name: "Edit message" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit message" });
+  const save = page.getByRole("button", { name: "Save" });
+
+  await editor.fill("   ");
+  await expect(save).toBeDisabled();
+  await editor.press("Enter"); // no-op, never sent
+  await expect(editor).toBeVisible();
+
+  await page.route("**/api/conversations/*/messages/*", (route) =>
+    route.request().method() === "PATCH" ? route.fulfill({ status: 500, json: { error: "nope" } }) : route.fallback(),
+  );
+  await editor.fill("draft that fails");
+  await save.click();
+  await expect(page.getByText("Failed to edit message")).toBeVisible();
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveValue("draft that fails");
+  expect((await storedMessages(request, id))[0].content).toBe("keep my draft");
+
+  await page.unroute("**/api/conversations/*/messages/*");
+  await editor.press("Escape");
+  await expect(editor).toBeHidden();
+  await expect(page.getByRole("button", { name: "Edit message" })).toBeFocused();
+});
+
 test("Edit of a message sent in this session is saved", async ({ page, request }) => {
   const id = await createChat(request);
   await openChat(page, id);

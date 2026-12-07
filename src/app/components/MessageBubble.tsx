@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, useCallback } from "react";
+import { memo, useState, useCallback, useEffect, useRef } from "react";
 import FileAttachments from "./FileAttachments";
 import ThinkingBlock from "./ThinkingBlock";
 import TypingIndicator from "./TypingIndicator";
@@ -31,7 +31,7 @@ interface MessageBubbleProps {
   reasoning?: string;
   isStreaming?: boolean;
   createdAt?: Date | string;
-  onEdit?: (messageId: string, content: string) => Promise<void>;
+  onEdit?: (messageId: string, content: string) => Promise<boolean>;
   onDelete?: (messageId: string) => Promise<void>;
   onFork?: (messageId: string) => Promise<void>;
   onRegenerateMessage?: (messageId: string) => void;
@@ -93,24 +93,38 @@ function MessageBubble({
     setIsEditing(true);
   }, [content]);
 
-  const cancelEditing = useCallback(() => {
-    if (!saving) setIsEditing(false);
-  }, [saving]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const closeEditor = useCallback(() => {
+    refocus.current = true;
+    setIsEditing(false);
+  }, []);
+  // After Save or Cancel, focus goes back to this message's Edit button (the editor's buttons are gone).
+  useEffect(() => {
+    if (isEditing || !refocus.current) return;
+    refocus.current = false;
+    rootRef.current?.querySelector<HTMLElement>('[aria-label="Edit message"]')?.focus();
+  }, [isEditing]);
 
+  const cancelEditing = useCallback(() => {
+    if (!saving) closeEditor();
+  }, [saving, closeEditor]);
+
+  const canSave = draft.trim() !== "";
   const saveEditing = useCallback(async () => {
-    if (!messageId || !onEdit || saving) return;
+    if (!messageId || !onEdit || saving || !canSave) return;
     if (draft === content) {
-      setIsEditing(false);
+      closeEditor();
       return;
     }
     setSaving(true);
     try {
-      await onEdit(messageId, draft);
-      setIsEditing(false);
+      // A failed save keeps the editor open with the draft (the handler has already shown the error).
+      if (await onEdit(messageId, draft)) closeEditor();
     } finally {
       setSaving(false);
     }
-  }, [messageId, onEdit, saving, draft, content]);
+  }, [messageId, onEdit, saving, canSave, draft, content, closeEditor]);
 
   if (role === "compression") {
     const compressionPart = findCompressionEvent(allParts || []);
@@ -132,7 +146,7 @@ function MessageBubble({
   const showEditor = isEditing && isUser;
 
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <div ref={rootRef} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div
         className={`
           relative group flex flex-col min-w-0
@@ -178,7 +192,7 @@ function MessageBubble({
               onChange={setDraft}
               onSave={() => void saveEditing()}
               onCancel={cancelEditing}
-              disabled={saving}
+              saving={saving}
             />
           ) : allParts && allParts.length > 0 ? (
             <MessageContent
@@ -261,7 +275,7 @@ function MessageBubble({
             )}
         </div>
 
-        {showEditor && <EditActions onSave={() => void saveEditing()} onCancel={cancelEditing} saving={saving} />}
+        {showEditor && <EditActions onSave={() => void saveEditing()} onCancel={cancelEditing} saving={saving} canSave={canSave} />}
         {!showEditor && <MessageActions
           messageId={messageId}
           isUser={isUser}
