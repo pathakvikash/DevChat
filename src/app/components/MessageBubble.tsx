@@ -6,7 +6,7 @@ import ThinkingBlock from "./ThinkingBlock";
 import TypingIndicator from "./TypingIndicator";
 import MessageContent from "./MessageContent";
 import MessageActions from "./MessageActions";
-import MessageEditor from "./MessageEditor";
+import MessageEditor, { EditActions } from "./MessageEditor";
 import MarkdownMessage from "./MarkdownMessage";
 import ToolInvocation from "./ToolInvocation";
 import { SideFold } from "./sidechat/SideFold";
@@ -85,30 +85,32 @@ function MessageBubble({
   const agentSender = isUser ? (allParts ?? []).map((p) => parseAgentMessagePart(p)).find((d) => d !== null) ?? null : null;
 
   const [isEditing, setIsEditing] = useState(false);
-  const [editBuffer, setEditBuffer] = useState(content);
+  const [draft, setDraft] = useState(content);
+  const [saving, setSaving] = useState(false);
 
   const startEditing = useCallback(() => {
-    setEditBuffer(content);
+    setDraft(content);
     setIsEditing(true);
   }, [content]);
 
   const cancelEditing = useCallback(() => {
-    setIsEditing(false);
-    setEditBuffer(content);
-  }, [content]);
+    if (!saving) setIsEditing(false);
+  }, [saving]);
 
-  const handleEdit = useCallback(
-    async (newContent: string) => {
-      if (!messageId || !onEdit) return;
-      if (newContent === content) {
-        setIsEditing(false);
-        return;
-      }
-      await onEdit(messageId, newContent);
+  const saveEditing = useCallback(async () => {
+    if (!messageId || !onEdit || saving) return;
+    if (draft === content) {
       setIsEditing(false);
-    },
-    [messageId, onEdit, content],
-  );
+      return;
+    }
+    setSaving(true);
+    try {
+      await onEdit(messageId, draft);
+      setIsEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  }, [messageId, onEdit, saving, draft, content]);
 
   if (role === "compression") {
     const compressionPart = findCompressionEvent(allParts || []);
@@ -146,6 +148,7 @@ function MessageBubble({
                 : "relative w-full min-w-0 text-[15px] leading-7 text-[var(--foreground)]"
               : `
             w-fit max-w-full rounded-[var(--glass-radius-xl)] px-4 py-3 relative
+            ${showEditor ? "focus-within:ring-1 focus-within:ring-white/40" : ""}
             ${isUser && !agentSender
               ? "glass-button-primary text-white"
               : "glass-card text-[var(--foreground)]"
@@ -171,9 +174,11 @@ function MessageBubble({
 
           {showEditor ? (
             <MessageEditor
-              initialContent={editBuffer}
-              onSave={handleEdit}
+              value={draft}
+              onChange={setDraft}
+              onSave={() => void saveEditing()}
               onCancel={cancelEditing}
+              disabled={saving}
             />
           ) : allParts && allParts.length > 0 ? (
             <MessageContent
@@ -256,7 +261,8 @@ function MessageBubble({
             )}
         </div>
 
-        <MessageActions
+        {showEditor && <EditActions onSave={() => void saveEditing()} onCancel={cancelEditing} saving={saving} />}
+        {!showEditor && <MessageActions
           messageId={messageId}
           isUser={isUser}
           isStreaming={isStreaming}
@@ -272,7 +278,7 @@ function MessageBubble({
           compact={compact}
           pinned={pinActions}
           sendToMain={sendToMain && { text: sendToMain.text, parentTitle: sendToMain.title, onSendToMain: sendToMain.onSend }}
-        />
+        />}
       </div>
     </div>
   );
