@@ -38,7 +38,7 @@ describe("team config", () => {
 });
 
 describe("approvals", () => {
-  const role = (over: Partial<RoleConfig>): RoleConfig => ({ name: "r", model: "m", instructions: "", tools: [], mcpTools: [], apps: [], autoAllow: [], ...over });
+  const role = (over: Partial<RoleConfig>): RoleConfig => ({ name: "r", model: "m", instructions: "", tools: [], mcpTools: [], apps: [], autoAllow: [], desktop: false, sites: [], ...over });
   it("a role with MCP tools, apps or fetchUrl may stop for an answer, so it needs the signing secret", () => {
     expect(roleNeedsApprovals(role({}))).toBe(false);
     expect(roleNeedsApprovals(role({ tools: ["calculator"] }))).toBe(true); // any tool: the untrusted-text gate can ask

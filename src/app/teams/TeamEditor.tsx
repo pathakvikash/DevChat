@@ -16,7 +16,7 @@ const btn = "focus-ring glass-button inline-flex h-8 items-center gap-1.5 rounde
 // A model the team can't use (it runs in the browser, or is blocked) is not offered; the server refuses it too.
 const unusable = (m: { id: string }) => teamModelProblem(m.id) !== null;
 
-export const blankRole = (model: string, n: number): RoleConfig => ({ name: `Worker ${n}`, model, instructions: "", tools: [], mcpTools: [], apps: [], autoAllow: [] });
+export const blankRole = (model: string, n: number): RoleConfig => ({ name: `Worker ${n}`, model, instructions: "", tools: [], mcpTools: [], apps: [], autoAllow: [], desktop: false, sites: [] });
 
 function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (

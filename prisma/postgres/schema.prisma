@@ -29,6 +29,8 @@ model User {
   workflowRuns   WorkflowRun[]
   teams          Team[]
   teamRuns       TeamRun[]
+  bridgeLinks    BridgeLink[]
+  desktopJobs    DesktopJob[]
   dataTables     DataTable[]
 }
 
@@ -491,4 +493,38 @@ model TeamRun {
 
   @@index([userId, state])
   @@index([teamId, startedAt])
+}
+
+// ─── Agent desktops (docs/design/agent-teams-phase2.md): the local bridge pulls desktop jobs from the server. ───
+
+model BridgeLink {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique // sha256 of the 256-bit link token; the token itself is shown once
+  name       String
+  driving    String    @default("[]") // JSON: ids of desktops the user is driving, from the bridge's last poll
+  lastSeenAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model DesktopJob {
+  id        String   @id @default(cuid())
+  userId    String
+  runId     String // plain id, no FK
+  role      String
+  op        String // closed list, see src/lib/teams/desktopJobs.ts
+  input     String // JSON
+  state     String // queued | claimed | done | failed | expired
+  linkId    String?
+  result    String? // JSON value when done, error text when failed
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, state, createdAt])
+  @@index([runId, role, createdAt])
 }

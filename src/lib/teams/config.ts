@@ -24,7 +24,13 @@ export interface RoleConfig {
   apps: string[];
   /** Tool ids that skip the approval card (only matters for mutating built-ins). */
   autoAllow: string[];
+  /** The role works in its own browser desktop on the user's machine (docs/design/agent-teams-phase2.md). */
+  desktop: boolean;
+  /** Origins the desktop may open without asking (up to 10, like https://example.com). */
+  sites: string[];
 }
+
+export const MAX_SITES = 10;
 
 export interface TeamConfig {
   goal: string;
@@ -44,7 +50,7 @@ export function teamModelProblem(modelId: string): string | null {
 }
 
 /** Whether a role's tools can stop for an approval (so the run needs AUTH_SECRET to sign and check the answers). Any tool can: the untrusted-text gate asks for readChat, searchChats, executeCode and more. */
-export const roleNeedsApprovals = (r: RoleConfig): boolean => r.tools.length > 0 || r.mcpTools.length > 0 || r.apps.length > 0;
+export const roleNeedsApprovals = (r: RoleConfig): boolean => r.tools.length > 0 || r.mcpTools.length > 0 || r.apps.length > 0 || r.desktop;
 
 const NAME_RE = /^[A-Za-z0-9][\w -]{0,39}$/;
 const ID_RE = /^[\w-]{1,200}$/;
@@ -55,6 +61,16 @@ const list = (v: unknown, max: number, ok: (s: string) => boolean): string[] | n
 
 const intIn = (v: unknown, lo: number, hi: number, fallback: number): number | null =>
   v === undefined || v === null ? fallback : typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null;
+
+/** A web address reduced to its origin (https://example.com); null when it is not an http(s) address. */
+export function siteOrigin(s: string): string | null {
+  try {
+    const u = new URL(s.trim());
+    return (u.protocol === "https:" || u.protocol === "http:") && u.hostname ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
 
 function parseRole(raw: unknown, i: number): { role: RoleConfig } | { error: string } {
   const at = `Worker ${i + 1}`;
@@ -76,7 +92,11 @@ function parseRole(raw: unknown, i: number): { role: RoleConfig } | { error: str
   // Every MCP and app tool asks (spec section 4): they can never be on the auto-allow list.
   const autoAllow = list(raw.autoAllow, 20, (s) => ID_RE.test(s) && !s.startsWith("mcp_") && !s.startsWith("app_"));
   if (!autoAllow) return { error: `${name}: the auto-allow list must be built-in tool ids (MCP and app tools always ask)` };
-  return { role: { name, model, instructions, tools, mcpTools, apps, autoAllow } };
+  if (raw.desktop !== undefined && typeof raw.desktop !== "boolean") return { error: `${name}: "desktop" must be true or false` };
+  const sitesRaw = list(raw.sites, MAX_SITES, (s) => siteOrigin(s) !== null);
+  if (!sitesRaw) return { error: `${name}: sites are up to ${MAX_SITES} web addresses like https://example.com` };
+  const sites = [...new Set(sitesRaw.map((s) => siteOrigin(s)!))];
+  return { role: { name, model, instructions, tools, mcpTools, apps, autoAllow, desktop: raw.desktop === true, sites } };
 }
 
 /** Checks a saved or posted config and fills the defaults. The first problem comes back in plain words. */

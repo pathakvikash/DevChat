@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { bridgeProblemText } from "@/lib/bridge/client";
+import BridgeDesktopLink from "@/app/components/BridgeDesktopLink";
 import { forgetBridgeToken, saveBridgeToken, useBridge, useBridgeProbe } from "@/app/hooks/useBridge";
 
 const btn = "focus-ring glass-button h-9 rounded-[var(--glass-radius-md)] px-4 text-sm font-medium disabled:opacity-50";
@@ -74,6 +75,7 @@ export default function BridgeSettings() {
           Check now
         </button>
       </div>
+      <BridgeDesktopLink />
     </div>
   );
 }
