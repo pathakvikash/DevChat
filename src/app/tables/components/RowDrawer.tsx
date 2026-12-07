@@ -2,7 +2,7 @@
 
 import { Check, Copy } from "lucide-react";
 import MarkdownMessage from "@/app/components/MarkdownMessage";
-import { CopiedStatus, useCopied } from "@/app/hooks/useCopied";
+import { useCopied } from "@/app/hooks/useCopied";
 import SidePanel from "@/app/components/ui/SidePanel";
 import type { Column } from "@/lib/workflows/tables";
 
@@ -35,7 +35,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
     >
       {done ? <Check size={12} aria-hidden="true" className="text-emerald-400" /> : <Copy size={12} aria-hidden="true" />}
       {done ? "Copied" : "Copy"}
-      <CopiedStatus copied={done} />
     </button>
   );
 }

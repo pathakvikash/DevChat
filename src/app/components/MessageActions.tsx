@@ -4,7 +4,7 @@ import { Check, Copy, Edit, GitFork, Loader2, RotateCcw, Send, ThumbsUp, ThumbsD
 import { createContext, useState, useCallback, useContext, useEffect, useRef } from "react";
 import SendToMainButton from "@/app/components/sidechat/SendToMainButton";
 import { formatAgo } from "@/lib/chat/sideChatLabels";
-import { CopiedStatus, useCopied } from "@/app/hooks/useCopied";
+import { useCopied } from "@/app/hooks/useCopied";
 import { useToast } from "@/app/components/Toast";
 
 export interface AgentSendValue {
@@ -155,7 +155,6 @@ export default function MessageActions({
           className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[var(--glass-radius-sm)] text-zinc-500 transition hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200"
         >
           {copied ? <Check size={16} className="text-emerald-400" /> : <Copy size={16} />}
-          <CopiedStatus copied={copied} />
         </button>
         {!isUser && sendToMain && (
           <SendToMainButton text={sendToMain.text} parentTitle={sendToMain.parentTitle} onSendToMain={sendToMain.onSendToMain} />
@@ -261,7 +260,6 @@ export default function MessageActions({
         className="inline-flex items-center gap-1 px-2 py-1 text-xs text-zinc-400 hover:text-zinc-100 glass-button rounded-[var(--glass-radius-sm)] transition"
       >
         {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-        <CopiedStatus copied={copied} />
       </button>
 
       {!isUser && messageId && agentSend && agentSend.targets.length > 0 && (

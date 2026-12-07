@@ -15,7 +15,7 @@ import { bridgeDisabledReason } from "@/lib/bridge/client";
 import { isBridgeLocalModel, isChromeAiModel } from "@/lib/bridge/constants";
 import { prepareChromeAiModel, useChromeAiModels } from "@/app/hooks/useChromeAi";
 import { BrandIcon } from "../BrandIcon";
-import { CopiedStatus, useCopied } from "@/app/hooks/useCopied";
+import { useCopied } from "@/app/hooks/useCopied";
 import { providerBrand } from "@/lib/brandIcons";
 
 interface ModelSelectorProps {
@@ -424,7 +424,6 @@ export default function ModelSelector({
                           <button onClick={copyCommand} aria-label="Copy bridge command" className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200">
                             {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
                             {copied ? "Copied" : "Copy"}
-                            <CopiedStatus copied={copied} />
                           </button>
                         </div>
                       )}

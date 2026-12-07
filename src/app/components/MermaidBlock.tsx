@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import CodeBlock from "./CodeBlock";
 import { useTheme } from "./ThemeProvider";
-import { CopiedStatus, useCopied } from "@/app/hooks/useCopied";
+import { useCopied } from "@/app/hooks/useCopied";
 import { cachedSvg, diagramLabel, errorSummary, renderMermaid } from "@/lib/mermaidRender";
 
 type State = { svg: string } | { error: string } | null;
@@ -61,7 +61,6 @@ export default function MermaidBlock({ code }: { code: string }) {
           >
             {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
             {copied ? "Copied!" : "Copy"}
-            <CopiedStatus copied={copied} />
           </button>
         </div>
       </div>

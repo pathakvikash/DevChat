@@ -13,7 +13,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { runCode, isExecutableLanguage } from "@/lib/sandbox";
-import { CopiedStatus, useCopied } from "@/app/hooks/useCopied";
+import { useCopied } from "@/app/hooks/useCopied";
 import { resolveLanguage, highlightCode } from "@/lib/utils/highlight";
 
 interface ArtifactCardProps {
@@ -145,7 +145,6 @@ export default function ArtifactCard({
           >
           {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
           {copied ? "Copied!" : "Copy"}
-          <CopiedStatus copied={copied} />
         </button>
       </div>
     </div>

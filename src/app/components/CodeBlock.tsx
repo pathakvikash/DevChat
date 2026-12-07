@@ -2,7 +2,7 @@
 
 import { Copy, Check } from "lucide-react";
 import CodeRunner from "./CodeRunner";
-import { CopiedStatus, useCopied } from "@/app/hooks/useCopied";
+import { useCopied } from "@/app/hooks/useCopied";
 
 interface CodeBlockProps {
   language: string;
@@ -24,7 +24,6 @@ export default function CodeBlock({ language, code }: CodeBlockProps) {
           >
             {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
             {copied ? "Copied!" : "Copy"}
-            <CopiedStatus copied={copied} />
           </button>
         </div>
       </div>

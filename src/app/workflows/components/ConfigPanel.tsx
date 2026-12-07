@@ -7,7 +7,7 @@ import { isCliModelId } from "@/lib/providers";
 import { AlertTriangle, Bot, Briefcase, Copy, Check, ListChecks, MessageSquare, Funnel, Globe, Plug, Play, Search, Table2, Sheet, Trash2, X, ChevronDown, ChevronRight } from "lucide-react";
 import { CATALOG, MCP_WEB_WARNING, reachesOpenWeb, type FieldSpec } from "@/lib/workflows/catalog";
 import { useToast } from "@/app/components/Toast";
-import { CopiedStatus, useCopied } from "@/app/hooks/useCopied";
+import { useCopied } from "@/app/hooks/useCopied";
 import { ancestorsOf, connectionError, TRIGGER_ID, type CardRun, type FlowNode, type GraphIssue, type RunState, type WorkflowGraph } from "@/lib/workflows/graph";
 import ConfigField, { type FieldEnv } from "./ConfigField";
 import { cardStatus, formatDuration, formatTokens, StatusBadge } from "./RunStatus";
@@ -100,7 +100,6 @@ function LastRun({ nodeId, card, runId, runState }: { nodeId: string; card: Card
                 >
                   {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
                   {copied ? "Copied!" : "Copy"}
-                  <CopiedStatus copied={copied} />
                 </button>
               </div>
               <pre className="max-h-72 overflow-auto p-3 text-[11px] text-zinc-300">{output ?? "Loading…"}</pre>

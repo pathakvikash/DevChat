@@ -9,8 +9,9 @@ describe("ChatMessages rendering", () => {
 
   async function render(messages: unknown[], isLoading: boolean) {
     const { default: ChatMessages } = await import("@/app/components/ChatMessages");
+    const { ToastProvider } = await import("@/app/components/Toast");
     return renderToStaticMarkup(
-      React.createElement(ChatMessages as any, { messages, isLoading, scrollRef: { current: null }, statusLabel: "Waiting for Claude Code (Haiku)…" }),
+      React.createElement(ToastProvider, null, React.createElement(ChatMessages as any, { messages, isLoading, scrollRef: { current: null }, statusLabel: "Waiting for Claude Code (Haiku)…" })),
     );
   }
 
