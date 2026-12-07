@@ -196,11 +196,19 @@ function teamDesktopWorkerTurn(o: CallOptions): Turn {
   const id = `mock-desktop-${o.prompt.length}`;
   const call = (name: string, input: object): Turn => ({ tool: { name, input }, toolCallId: id, delayMs: 15 });
   if (results.some((r) => /^Task \S+ is (done|failed)/.test(r))) return { chunks: words("Mock worker: the task is reported."), delayMs: 15 };
-  const snapshot = results[0] ?? "";
+  // A turn started by a note (the hand-back message) has no task in it: nothing to do.
+  if (!taskId) return { chunks: words("Mock worker: nothing new to do."), delayMs: 15 };
+  const failed = (r: string | undefined) => !!r && (r.startsWith("The desktop did not answer") || r.startsWith("Error:"));
   if (results.length === 0) return call("desktop_snapshot", {});
-  if (snapshot.startsWith("The desktop did not answer") || snapshot.startsWith("Error:")) return call("finish_task", { taskId, output: `Mock desktop failed: ${snapshot.slice(0, 80)}`, status: "failed" });
-  if (results.length === 1) {
-    const risky = /\{[^{}]*"risky":\s*true[^{}]*\}/.exec(snapshot)?.[0] ?? /\{[^{}]*"ref"[^{}]*\}/.exec(snapshot)?.[0] ?? "";
+  // A desktop that does not answer gets one more try, then the worker gives up without finishing its task (the run pauses).
+  if (failed(results[0])) {
+    if (results.length === 1) return call("desktop_snapshot", {});
+    if (failed(results[1])) return { chunks: words("Mock worker: the desktop is not answering."), delayMs: 15 };
+  }
+  const at = failed(results[0]) ? 1 : 0;
+  if (results.length === at + 1) {
+    const snapshot = results[at];
+    const risky = /\{[^{}]*"risky"[^{}]*\}/.exec(snapshot)?.[0] ?? /\{[^{}]*"ref"[^{}]*\}/.exec(snapshot)?.[0] ?? "";
     return call("desktop_click", { ref: /"ref":\s*"([^"]+)"/.exec(risky)?.[1] ?? "e1" });
   }
   return call("finish_task", { taskId, output: `Mock desktop result for ${title} (deterministic)`, status: "done" });

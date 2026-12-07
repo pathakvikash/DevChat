@@ -46,6 +46,9 @@ describe("refRisk (the server's reading of the bridge's flags)", () => {
     expect(refRisk(snapshot, "e2")).toBe("risky");
     expect(refRisk(snapshot, "e4")).toBe("risky");
     expect(refRisk(JSON.stringify([{ ref: 7, risky: true }]), "7")).toBe("risky");
+    // The bridge's own flag names.
+    for (const f of ["submit", "risky-name", "password-form", "secret"]) expect(refRisk(JSON.stringify({ elements: [{ ref: "e1", flags: [f] }] }), "e1"), f).toBe("risky");
+    expect(refRisk(JSON.stringify({ elements: [{ ref: "e1", flags: ["in-form"] }] }), "e1")).toBe("safe");
   });
   it("is unknown when there is no snapshot, it is damaged, or the ref is not in it", () => {
     expect(refRisk(null, "e1")).toBe("unknown");

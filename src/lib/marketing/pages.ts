@@ -186,6 +186,15 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
           "Cancel stops every agent at once.",
         ],
       },
+      {
+        h2: "Give a worker its own browser",
+        p: "Tick Needs a desktop on a role and it works in a browser on your computer, run by the local bridge. You can watch it live and take over.",
+        bullets: [
+          "Needs Docker and the bridge started with npm run bridge -- --desktops on. Link it once in Settings.",
+          "Open the Desktop tab on the run page to watch. Take over to log in or fix something, then hand back.",
+          "Sites you list open freely. Any other site, a risky click or a send asks you first, and passwords are never typed by the agent.",
+        ],
+      },
     ],
     faq: [
       {

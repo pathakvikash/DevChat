@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import ModelSelector from "@/app/components/conversation/ModelSelector";
+import { bridgeFetch, readBridgeToken } from "@/app/hooks/useBridge";
 import { AGENT_TOOL_CHOICES } from "@/lib/workflows/catalog";
-import { MAX_BUDGET_MINUTES, MAX_BUDGET_TOKENS, MAX_PARALLEL, MAX_WORKERS, teamModelProblem, type RoleConfig, type TeamConfig } from "@/lib/teams/config";
+import { MAX_BUDGET_MINUTES, MAX_BUDGET_TOKENS, MAX_PARALLEL, MAX_SITES, MAX_WORKERS, teamModelProblem, type RoleConfig, type TeamConfig } from "@/lib/teams/config";
 
 export interface AppChoice {
   id: string;
@@ -29,8 +30,42 @@ function Check({ label, checked, onChange, disabled }: { label: string; checked:
 
 const toggle = (list: string[], id: string, on: boolean) => (on ? [...new Set([...list, id])] : list.filter((x) => x !== id));
 
+const SEEN_MS = 90_000;
+
+/** One line that says what stands between this team and a working desktop: the bridge, Docker, the link, or nothing. */
+function DesktopCheck() {
+  const [line, setLine] = useState("Checking the bridge…");
+  useEffect(() => {
+    let stop = false;
+    (async () => {
+      const health = readBridgeToken() ? await bridgeFetch("/health", { signal: AbortSignal.timeout(4000) }).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null;
+      let next: string;
+      if (!health?.version) next = "The local bridge isn't running or isn't paired. Start it with: npm run bridge, and pair it in Settings > Local bridge.";
+      else if (health.desktops === "no-docker") next = "Install Docker, then run: npm run bridge -- --desktops on";
+      else if (health.desktops !== "ready") next = "Run: npm run bridge -- --desktops on";
+      else {
+        const links = await fetch("/api/bridge/links").then((r) => (r.ok ? r.json() : { links: [] })).catch(() => ({ links: [] }));
+        const seen = (links.links as { lastSeenAt: string | null }[]).some((l) => l.lastSeenAt && Date.now() - new Date(l.lastSeenAt).getTime() < SEEN_MS);
+        next = seen ? "Desktops are ready." : "Link in Settings > Local bridge (Link for agent desktops), then check again.";
+      }
+      if (!stop) setLine(next);
+    })();
+    return () => {
+      stop = true;
+    };
+  }, []);
+  return (
+    <p role="status" className="glass-card rounded-[var(--glass-radius-md)] p-3 text-sm text-zinc-300" data-testid="desktop-check">
+      {line}
+    </p>
+  );
+}
+
+const parseSites = (text: string): string[] => text.split(/[\s,]+/).filter(Boolean);
+
 function Role({ role, apps, canRemove, onChange, onRemove, index }: { role: RoleConfig; apps: AppChoice[]; canRemove: boolean; onChange: (r: RoleConfig) => void; onRemove: () => void; index: number }) {
   const at = `Worker ${index + 1}`;
+  const [sitesText, setSitesText] = useState(role.sites.join(", "));
   return (
     <fieldset className="glass-card space-y-3 rounded-[var(--glass-radius-lg)] p-4" data-testid="role-editor">
       <legend className="px-1 text-sm font-semibold text-zinc-300">{at}</legend>
@@ -79,6 +114,25 @@ function Role({ role, apps, canRemove, onChange, onRemove, index }: { role: Role
           </div>
         </div>
       )}
+      <div role="group" aria-label={`${at} desktop`} className="space-y-2">
+        <Check label="Needs a desktop" checked={role.desktop} onChange={(on) => onChange({ ...role, desktop: on })} />
+        {role.desktop && (
+          <label className="block text-xs text-zinc-400">
+            Sites it may open without asking (up to {MAX_SITES}, like https://example.com)
+            <input
+              value={sitesText}
+              onChange={(e) => {
+                setSitesText(e.target.value);
+                onChange({ ...role, sites: parseSites(e.target.value) });
+              }}
+              placeholder="https://example.com, https://docs.example.com"
+              spellCheck={false}
+              className={`${inputClass} mt-1`}
+            />
+            <span className="mt-1 block text-[11px] text-zinc-500">The role works in its own browser on your computer. Any other site, risky clicks and every send ask you first.</span>
+          </label>
+        )}
+      </div>
       {canRemove && (
         <button type="button" onClick={onRemove} className={btn}>
           <Trash2 size={14} aria-hidden="true" /> Remove {role.name || at}
@@ -146,6 +200,7 @@ export default function TeamEditor({
       {config.workers.map((w, i) => (
         <Role key={i} index={i} role={w} apps={apps} canRemove={config.workers.length > 1} onChange={(r) => setRole(i, r)} onRemove={() => onConfig({ ...config, workers: config.workers.filter((_, j) => j !== i) })} />
       ))}
+      {config.workers.some((w) => w.desktop) && <DesktopCheck />}
       {config.workers.length < MAX_WORKERS && (
         <button type="button" onClick={() => onConfig({ ...config, workers: [...config.workers, blankRole(config.lead.model || defaultModel, config.workers.length + 1)] })} className={btn}>
           <Plus size={14} aria-hidden="true" /> Add worker role

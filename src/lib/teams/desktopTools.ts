@@ -28,6 +28,9 @@ export const HANDED_BACK = "The user handed the desktop back. Take a fresh snaps
 const MAX_TEXT_CHARS = 30_000;
 const STOPPED = "Error: the run was stopped.";
 
+/** Flags the bridge sets on an element it wants approval for. */
+const RISK_FLAGS = ["risky", "submit", "risky-name", "password-form", "secret"];
+
 type Flags = { risky?: unknown; risk?: unknown; flags?: unknown; ref?: unknown; id?: unknown };
 
 /** Whether the latest snapshot flags this ref as risky. "unknown" (no snapshot, damaged, or the ref is not in it) counts as risky: when unsure, ask. */
@@ -44,7 +47,7 @@ export function refRisk(snapshot: string | null, ref: string): "safe" | "risky" 
   const el = list.find((e): e is Flags => !!e && typeof e === "object" && String((e as Flags).ref ?? (e as Flags).id ?? "") === ref);
   if (!el) return "unknown";
   const f = el.flags;
-  const flagged = el.risky === true || el.risk === true || (Array.isArray(f) && f.includes("risky")) || (!!f && typeof f === "object" && !Array.isArray(f) && (f as { risky?: unknown }).risky === true);
+  const flagged = el.risky === true || el.risk === true || (Array.isArray(f) && f.some((x) => RISK_FLAGS.includes(String(x)))) || (!!f && typeof f === "object" && !Array.isArray(f) && (f as { risky?: unknown }).risky === true);
   return flagged ? "risky" : "safe";
 }
 
@@ -82,7 +85,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
     return desktopCall(ctx.userId, ctx.runId, ctx.role, op, input, { signal });
   };
   const riskyRef = async (ref: string) => (await refRisk(await latestSnapshot(ctx.userId, ctx.runId, ctx.role), ref)) !== "safe";
-  const ref = z.string().min(1).max(64).describe("A ref from the latest desktop_snapshot.");
+  const ref = z.string().regex(/^e\d{1,4}$/).describe("A ref from the latest desktop_snapshot.");
 
   const tools: Record<string, Tool> = {
     desktop_snapshot: tool({
@@ -97,12 +100,12 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
     }),
     desktop_scroll: tool({
       description: "Scroll the page up or down by about one screen.",
-      inputSchema: z.object({ direction: z.enum(["up", "down"]) }),
+      inputSchema: z.object({ direction: z.enum(["up", "down"]), amount: z.number().min(0.1).max(10).optional().describe("Screens to scroll (default 1).") }),
       execute: async (i, o) => call("scroll", i, o?.abortSignal),
     }),
     desktop_wait: tool({
       description: "Wait for the page to settle, at most 10 seconds.",
-      inputSchema: z.object({ seconds: z.number().min(0).max(10) }),
+      inputSchema: z.object({ ms: z.number().int().min(0).max(10_000) }),
       execute: async (i, o) => call("wait", i, o?.abortSignal),
     }),
     desktop_list_downloads: tool({
@@ -124,7 +127,7 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
     }),
     desktop_type: tool({
       description: "Type text into an element by its ref. With submit true it then sends the form, which asks the user first. Password and card fields are refused: use desktop_ask_user.",
-      inputSchema: z.object({ ref, text: z.string().max(4000), submit: z.boolean().optional() }),
+      inputSchema: z.object({ ref, text: z.string().max(5000), submit: z.boolean().optional() }),
       needsApproval: async (i: { ref: string; submit?: boolean }) => i.submit === true || (await riskyRef(i.ref)),
       execute: async (i, o) => call("type", i, o?.abortSignal),
     }),
@@ -153,7 +156,14 @@ export function desktopTools(ctx: DesktopToolCtx): Record<string, Tool> {
       execute: async (_i, o) => call("screenshot", {}, o?.abortSignal),
       toModelOutput: ({ output }) => {
         const s = String(output);
-        return isError(s) || s.length < 200 ? { type: "text", value: s } : { type: "content", value: [{ type: "image-data", data: s.replace(/^data:image\/\w+;base64,/, ""), mediaType: "image/jpeg" }] };
+        // The bridge answers {mime, width, height, base64}.
+        let shot: { mime?: unknown; base64?: unknown } | null = null;
+        try {
+          shot = isError(s) ? null : JSON.parse(s);
+        } catch {
+          // not an image answer
+        }
+        return typeof shot?.base64 === "string" ? { type: "content", value: [{ type: "image-data", data: shot.base64, mediaType: typeof shot.mime === "string" ? shot.mime : "image/jpeg" }] } : { type: "text", value: s };
       },
     });
   }

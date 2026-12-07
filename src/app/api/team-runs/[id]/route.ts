@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { withUser } from "@/lib/workflows/http";
 import { advanceTeamRun, claimQueuedRun, deleteTeamRuns, parseAgents, sweepTeamOrphans } from "@/lib/teams/runner";
 import { readTeamConfig } from "@/lib/teams/config";
+import { desktopId } from "@/lib/teams/desktopJobs";
 
 // A run picked up here keeps going in after(), so this is its time limit on a serverless host.
 export const maxDuration = 300;
@@ -41,6 +42,8 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
       tableId: run.tableId,
       leadConversationId: run.leadConversationId,
       agents: parseAgents(run.agents),
+      // Desktop roles and their desktop ids, for the Desktop tab.
+      desktops: Object.fromEntries((config?.workers ?? []).filter((w) => w.desktop).map((w) => [w.name, desktopId(run.id, w.name)])),
     });
   });
 }

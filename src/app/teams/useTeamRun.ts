@@ -22,6 +22,8 @@ export interface TeamRunView {
   tableId: string;
   leadConversationId: string;
   agents: Agents;
+  /** Desktop roles by name, with the id of each one's desktop on the bridge. */
+  desktops?: Record<string, string>;
 }
 
 /** States where the loop is, or is about to be, doing something. A paused, interrupted or ended run waits for a click. */
