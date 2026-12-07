@@ -21,6 +21,7 @@ vi.mock("@/lib/db", () => {
       deleteMany: vi.fn(async ({ where }: any) => (created.deleted.push(["conversation", where.id.in ?? where.id]), { count: 1 })),
     },
     message: { create: vi.fn(async ({ data }: any) => (created.messages.push(data), data)) },
+    desktopJob: { deleteMany: vi.fn(async ({ where }: { where: { runId: { in: string[] } } }) => (created.deleted.push(["desktopJobs", where.runId.in]), { count: 1 })) },
     dataTable: {
       create: vi.fn(async ({ data }: any) => (created.tables.push(data), { id: "table1" })),
       deleteMany: vi.fn(async ({ where }: any) => (created.deleted.push(["table", where.id.in ?? where.id]), { count: 1 })),
@@ -89,6 +90,7 @@ describe("startTeamRun", () => {
     expect(created.deleted).toContainEqual(["conversation", ["oldc"]]);
     expect(created.deleted).toContainEqual(["table", ["oldt"]]);
     expect(created.deleted).toContainEqual(["run", ["old1"]]);
+    expect(created.deleted).toContainEqual(["desktopJobs", ["old1"]]); // a deleted run takes its desktop jobs with it
   });
 
   it("refuses before creating anything: unknown team, a second running team, a model without tools, a browser model, approvals without AUTH_SECRET, an unapproved app", async () => {

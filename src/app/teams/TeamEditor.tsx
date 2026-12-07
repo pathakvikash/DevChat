@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import ModelSelector from "@/app/components/conversation/ModelSelector";
 import { bridgeFetch, readBridgeToken } from "@/app/hooks/useBridge";
 import { AGENT_TOOL_CHOICES } from "@/lib/workflows/catalog";
-import { MAX_BUDGET_MINUTES, MAX_BUDGET_TOKENS, MAX_PARALLEL, MAX_SITES, MAX_WORKERS, teamModelProblem, type RoleConfig, type TeamConfig } from "@/lib/teams/config";
+import { LINK_FRESH_MS, MAX_BUDGET_MINUTES, MAX_BUDGET_TOKENS, MAX_PARALLEL, MAX_SITES, MAX_WORKERS, teamModelProblem, type RoleConfig, type TeamConfig } from "@/lib/teams/config";
 
 export interface AppChoice {
   id: string;
@@ -30,7 +30,6 @@ function Check({ label, checked, onChange, disabled }: { label: string; checked:
 
 const toggle = (list: string[], id: string, on: boolean) => (on ? [...new Set([...list, id])] : list.filter((x) => x !== id));
 
-const SEEN_MS = 90_000;
 
 /** One line that says what stands between this team and a working desktop: the bridge, Docker, the link, or nothing. */
 function DesktopCheck() {
@@ -45,7 +44,7 @@ function DesktopCheck() {
       else if (health.desktops !== "ready") next = "Run: npm run bridge -- --desktops on";
       else {
         const links = await fetch("/api/bridge/links").then((r) => (r.ok ? r.json() : { links: [] })).catch(() => ({ links: [] }));
-        const seen = (links.links as { lastSeenAt: string | null }[]).some((l) => l.lastSeenAt && Date.now() - new Date(l.lastSeenAt).getTime() < SEEN_MS);
+        const seen = (links.links as { lastSeenAt: string | null }[]).some((l) => l.lastSeenAt && Date.now() - new Date(l.lastSeenAt).getTime() < LINK_FRESH_MS);
         next = seen ? "Desktops are ready." : "Link in Settings > Local bridge (Link for agent desktops), then check again.";
       }
       if (!stop) setLine(next);

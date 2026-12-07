@@ -52,6 +52,9 @@ export function teamModelProblem(modelId: string): string | null {
 /** Whether a role's tools can stop for an approval (so the run needs AUTH_SECRET to sign and check the answers). Any tool can: the untrusted-text gate asks for readChat, searchChats, executeCode and more. */
 export const roleNeedsApprovals = (r: RoleConfig): boolean => r.tools.length > 0 || r.mcpTools.length > 0 || r.apps.length > 0 || r.desktop;
 
+/** A link counts as seen for this long after its last poll (the bridge polls at least every 20 s when idle). Shared by the server and the team editor. */
+export const LINK_FRESH_MS = 90_000;
+
 const NAME_RE = /^[A-Za-z0-9][\w -]{0,39}$/;
 const ID_RE = /^[\w-]{1,200}$/;
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

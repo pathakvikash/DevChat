@@ -21,10 +21,34 @@ async function bridgePost(path: string): Promise<Response> {
   return bridgeFetch(path, { method: "POST", signal: AbortSignal.timeout(8000) });
 }
 
-/** Shows the desktop of `role`. `live` is false once the run is over, when its desktop is gone. */
-export default function DesktopPane({ desktopId, role, live }: { desktopId: string; role: string; live: boolean }) {
-  // `n` makes a fresh view (and a fresh ticket: each is good for one connection) after Take over and Hand back.
-  const [view, setView] = useState({ drive: false, n: 0 });
+/** Asks the bridge for a view ticket (each is good for one connection). */
+async function fetchView(desktopId: string): Promise<{ path: string; websocketPath: string; password: string }> {
+  const res = await bridgePost(`/desktops/${desktopId}/view`);
+  const body = await res.json().catch(() => null);
+  if (!res.ok || typeof body?.path !== "string" || typeof body?.websocketPath !== "string") throw new Error(typeof body?.error === "string" ? body.error : "The bridge has no desktop for this agent yet. It starts when the agent first needs it.");
+  return { path: body.path, websocketPath: body.websocketPath, password: typeof body.password === "string" ? body.password : "" };
+}
+
+const friendly = (e: unknown) => (e instanceof Error && e.name !== "TypeError" && e.name !== "TimeoutError" ? e.message : NOT_REACHED);
+
+/**
+ * While the user drives a desktop, a ping every 20 s keeps the take-over; 60 s without one and the bridge hands the desktop back.
+ * It lives at page level, so it keeps going when the Desktop tab or another agent is open instead.
+ */
+export function useTakeoverPing(driven: Record<string, boolean>, live: boolean) {
+  const key = Object.keys(driven).filter((id) => driven[id]).sort().join(",");
+  useEffect(() => {
+    if (!live || !key) return;
+    const ids = key.split(",");
+    const t = setInterval(() => ids.forEach((id) => void bridgePost(`/desktops/${id}/takeover`).catch(() => {})), PING_MS);
+    return () => clearInterval(t);
+  }, [key, live]);
+}
+
+/** Shows the desktop of `role`. `live` is false once the run is over, when its desktop is gone. `drive` (kept by the page) says the user is driving it. */
+export default function DesktopPane({ desktopId, role, live, drive, onDrive }: { desktopId: string; role: string; live: boolean; drive: boolean; onDrive: (drive: boolean) => void }) {
+  // `n` makes a fresh view (and a fresh ticket) after Take over and Hand back.
+  const [n, setN] = useState(0);
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,47 +56,47 @@ export default function DesktopPane({ desktopId, role, live }: { desktopId: stri
   useEffect(() => {
     if (!live) return;
     let stop = false;
-    bridgePost(`/desktops/${desktopId}/view`)
-      .then(async (res) => {
-        const body = await res.json().catch(() => null);
-        if (!res.ok || typeof body?.path !== "string" || typeof body?.websocketPath !== "string") throw new Error(typeof body?.error === "string" ? body.error : "The bridge has no desktop for this agent yet. It starts when the agent first needs it.");
-        return body as { path: string; websocketPath: string; password: string };
-      })
+    fetchView(desktopId)
       .then((b) => {
         if (stop) return;
         setError("");
-        setSrc(viewUrl({ ...b, password: b.password ?? "" }, view.drive));
+        setSrc(viewUrl(b, drive));
       })
       .catch((e) => {
         if (stop) return;
         setSrc(null);
-        setError(e instanceof Error && e.name !== "TypeError" && e.name !== "TimeoutError" ? e.message : NOT_REACHED);
+        setError(friendly(e));
       });
     return () => {
       stop = true;
     };
-  }, [desktopId, live, view]);
+  }, [desktopId, live, drive, n]);
 
-  // While the user drives, a ping every 20 s keeps the take-over; 60 s without one and the bridge hands the desktop back.
-  useEffect(() => {
-    if (!view.drive || !live) return;
-    const t = setInterval(() => void bridgePost(`/desktops/${desktopId}/takeover`).catch(() => {}), PING_MS);
-    return () => clearInterval(t);
-  }, [view.drive, desktopId, live]);
+  // The iframe's ticket is used up by its own connection, so a new tab gets its own.
+  async function openInTab() {
+    try {
+      window.open(viewUrl(await fetchView(desktopId), drive), "_blank", "noopener,noreferrer");
+    } catch (e) {
+      setError(friendly(e));
+    }
+  }
 
   async function change(path: "takeover" | "handback", drive: boolean) {
     setBusy(true);
     const res = await bridgePost(`/desktops/${desktopId}/${path}`).catch(() => null);
     setBusy(false);
-    if (res?.ok) setView((v) => ({ drive, n: v.n + 1 }));
+    if (res?.ok) {
+      onDrive(drive);
+      setN((v) => v + 1);
+    }
     else setError(res ? ((await res.json().catch(() => null))?.error ?? "The bridge refused that.") : NOT_REACHED);
   }
 
   if (!live) return <p className="p-4 text-sm text-zinc-400">The run is over, so {role}&apos;s desktop is closed.</p>;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="desktop-pane" data-driving={view.drive}>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 p-3" data-testid="desktop-pane" data-driving={drive}>
       <div className="flex flex-wrap items-center gap-2">
-        {view.drive ? (
+        {drive ? (
           <button type="button" onClick={() => void change("handback", false)} disabled={busy} className={btn}>
             <Hand size={14} aria-hidden="true" /> Hand back
           </button>
@@ -82,12 +106,12 @@ export default function DesktopPane({ desktopId, role, live }: { desktopId: stri
           </button>
         )}
         {src && (
-          <a href={src} target="_blank" rel="noopener noreferrer" className={btn}>
+          <button type="button" onClick={() => void openInTab()} className={btn}>
             <ExternalLink size={14} aria-hidden="true" /> Open in new tab
-          </a>
+          </button>
         )}
         <span className="text-xs text-zinc-400" role="status" data-testid="desktop-mode">
-          {view.drive ? `You are driving. ${role} waits until you hand the desktop back.` : "Watching only."}
+          {drive ? `You are driving. ${role} waits until you hand the desktop back.` : "Watching only."}
         </span>
       </div>
       {error && (

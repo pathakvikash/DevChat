@@ -8,8 +8,9 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 const PAIR_TOKEN = "t".repeat(43);
 const SHOP = "https://shop.example.test";
-const SAFE = { url: `${SHOP}/`, title: "Shop", elements: [{ ref: "e1", role: "link", name: "Home" }] };
-const RISKY = { url: `${SHOP}/cart`, title: "Cart", elements: [{ ref: "e1", role: "link", name: "Home" }, { ref: "e2", role: "button", name: "Buy now", flags: ["risky", "submit"] }] };
+const OTHER = "https://other.example.test";
+const SAFE = { url: `${SHOP}/`, origin: SHOP, title: "Shop", elements: [{ ref: "e1", role: "link", name: "Home" }] };
+const RISKY = { url: `${SHOP}/cart`, origin: SHOP, title: "Cart", elements: [{ ref: "e1", role: "link", name: "Home" }, { ref: "e2", role: "button", name: "Buy now", flags: ["risky", "submit"] }] };
 
 type Job = { id: string; runId: string; role: string; op: string; input: Record<string, unknown> };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -25,8 +26,8 @@ async function reset(request: APIRequestContext) {
   for (const l of links) await request.delete(`/api/bridge/links?id=${l.id}`);
 }
 
-async function newTeam(request: APIRequestContext, name: string): Promise<string> {
-  const config = { goal: "Buy the mug from the shop.", lead: { model: "mock/team", instructions: "" }, workers: [worker("Browser", true), worker("Helper")] };
+async function newTeam(request: APIRequestContext, name: string, goal = "Buy the mug from the shop."): Promise<string> {
+  const config = { goal, lead: { model: "mock/team", instructions: "" }, workers: [worker("Browser", true), worker("Helper")] };
   const res = await request.post("/api/teams", { data: { name, config } });
   expect(res.status()).toBe(201);
   return (await res.json()).id;
@@ -111,7 +112,7 @@ test("a desktop team starts only once the bridge is linked, and a run with safe 
   await expect(page.getByTestId("board-task").filter({ hasText: "Mock task one" })).toContainText("Mock desktop result");
   expect(bridge.ops()).toEqual(["snapshot", "click"]);
   expect(bridge.seen[0]).toMatchObject({ runId, role: "Browser", input: {} });
-  expect(bridge.seen[1].input).toEqual({ ref: "e1" });
+  expect(bridge.seen[1].input).toEqual({ ref: "e1", name: "Home" }); // no approved flag: nobody was asked
 });
 
 test("a click the snapshot flags as risky waits for the user's Allow, and runs once", async ({ page, request }) => {
@@ -128,12 +129,44 @@ test("a click the snapshot flags as risky waits for the user's Allow, and runs o
   await strip.getByRole("button", { name: "Browser" }).click();
   const card = page.getByRole("group", { name: /^Needs your OK:/ });
   await expect(card).toBeVisible();
+  // The card names the element and the page the server read, and has no "Allow for this chat" (it does nothing for desktop tools).
+  await expect(card.getByTestId("desktop-card-target")).toContainText(`button "Buy now" on ${SHOP}`);
+  await expect(card.getByRole("button", { name: "Allow for this chat" })).toHaveCount(0);
   await card.getByRole("button", { name: "Allow", exact: true }).click();
 
   await expect(runState(page)).toContainText("Done", { timeout: 60_000 });
   await bridge.stop();
   expect(bridge.ops()).toEqual(["snapshot", "click"]);
-  expect(bridge.seen[1].input).toEqual({ ref: "e2" });
+  expect(bridge.seen[1].input).toEqual({ ref: "e2", name: "Buy now", approved: true });
+});
+
+test("a harmless click on a page outside the role's sites still waits for the user's Allow", async ({ page, request }) => {
+  const teamId = await newTeam(request, "Off-site team");
+  const bridge = playBridge(request, await linkBridge(request), okAnswer({ ...SAFE, url: `${OTHER}/`, origin: OTHER }));
+  const runId = await startRun(request, teamId);
+  await page.goto(`/teams/runs/${runId}`);
+
+  const strip = page.getByTestId("needs-ok");
+  await expect(strip).toBeVisible({ timeout: 60_000 });
+  await sleep(1500);
+  expect(bridge.ops()).toEqual(["snapshot"]);
+  await strip.getByRole("button", { name: "Browser" }).click();
+  const card = page.getByRole("group", { name: /^Needs your OK:/ });
+  await expect(card.getByTestId("desktop-card-target")).toContainText(`link "Home" on ${OTHER}`);
+  await card.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(runState(page)).toContainText("Done", { timeout: 60_000 });
+  await bridge.stop();
+  expect(bridge.seen[1].input).toEqual({ ref: "e1", name: "Home", approved: true });
+});
+
+test("a click whose name is not the snapshot's name is refused: no job reaches the desktop and nobody is asked", async ({ page, request }) => {
+  const teamId = await newTeam(request, "Mismatch team", "Buy the mug. approve: mismatch");
+  const bridge = playBridge(request, await linkBridge(request), okAnswer(SAFE));
+  const runId = await startRun(request, teamId);
+  await page.goto(`/teams/runs/${runId}`);
+  await expect(runState(page)).toContainText("Done", { timeout: 60_000 });
+  await bridge.stop();
+  expect(bridge.ops()).toEqual(["snapshot"]); // the click was refused on the server
 });
 
 test("the Desktop tab shows the bridge's view; Take over and Hand back go to the bridge, and a hand back reaches the agent", async ({ page, request }) => {
@@ -172,7 +205,14 @@ test("the Desktop tab shows the bridge's view; Take over and Hand back go to the
   const frame = page.locator("iframe[title=\"Browser's desktop\"]");
   await expect(frame).toHaveAttribute("src", new RegExp(`^http://127\\.0\\.0\\.1:47321/desktops/${id}/v/tk\\d+/vnc\\.html#password=pw&path=desktops%2F${id}%2Fv%2Ftk\\d+%2Fwebsockify&view_only=1&autoconnect=1$`));
   await expect(frame).toHaveAttribute("allow", "local-network-access");
-  await expect(page.getByRole("link", { name: "Open in new tab" })).toHaveAttribute("href", /vnc\.html#password=pw&path=.*&view_only=1/);
+  // "Open in new tab" asks the bridge for a fresh ticket: the iframe's own is used up.
+  const viewsBefore = calls.filter((c) => c === "view").length;
+  const popupPromise = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Open in new tab" }).click();
+  const popup = await popupPromise;
+  expect(calls.filter((c) => c === "view").length).toBe(viewsBefore + 1);
+  // (the new tab is not stubbed, so its address is not checked here; the fresh ticket request is the point)
+  await popup.close();
   await expect(page.getByTestId("desktop-mode")).toHaveText("Watching only.");
 
   await page.getByRole("button", { name: "Take over" }).click();
@@ -181,6 +221,13 @@ test("the Desktop tab shows the bridge's view; Take over and Hand back go to the
   await expect(page.getByTestId("desktop-pane")).toHaveAttribute("data-driving", "true");
   expect(calls).toContain("takeover");
   await bridge.drive(id, true); // the bridge reports it in its next poll
+
+  // The take-over ping belongs to the page: it goes on (every 20 s) while the Desktop tab is not showing.
+  await page.getByRole("tab", { name: "Transcript" }).click();
+  await expect(page.getByTestId("desktop-pane")).toHaveCount(0);
+  await expect.poll(() => calls.filter((c) => c === "takeover").length, { timeout: 40_000 }).toBeGreaterThanOrEqual(2);
+  await page.getByRole("tab", { name: "Desktop" }).click();
+  await expect(page.getByTestId("desktop-pane")).toHaveAttribute("data-driving", "true");
 
   await page.getByRole("button", { name: "Hand back" }).click();
   await expect(frame).toHaveAttribute("src", /&view_only=1&autoconnect=1$/);

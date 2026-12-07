@@ -187,7 +187,7 @@ function teamWorkerTurn(o: CallOptions): Turn {
 }
 
 // Desktop worker (a role with "Needs a desktop"): snapshot, click the first element the snapshot flags as risky (or the first
-// element when none is), then finish. The risky click asks the user; a desktop that does not answer ends the script early.
+// element when none is) by ref and name, then finish. The risky click asks the user; a desktop that does not answer ends the script early.
 function teamDesktopWorkerTurn(o: CallOptions): Turn {
   const user = lastUserText(o);
   const results = toolResultsThisTurn(o);
@@ -209,7 +209,9 @@ function teamDesktopWorkerTurn(o: CallOptions): Turn {
   if (results.length === at + 1) {
     const snapshot = results[at];
     const risky = /\{[^{}]*"risky"[^{}]*\}/.exec(snapshot)?.[0] ?? /\{[^{}]*"ref"[^{}]*\}/.exec(snapshot)?.[0] ?? "";
-    return call("desktop_click", { ref: /"ref":\s*"([^"]+)"/.exec(risky)?.[1] ?? "e1" });
+    // The click names the element as the snapshot does; `approve: mismatch` in the brief names it wrongly, which the server refuses.
+    const name = /approve:\s*mismatch/.test(user) ? "Not the real name" : (/"name":\s*"([^"]*)"/.exec(risky)?.[1] ?? "");
+    return call("desktop_click", { ref: /"ref":\s*"([^"]+)"/.exec(risky)?.[1] ?? "e1", name });
   }
   return call("finish_task", { taskId, output: `Mock desktop result for ${title} (deterministic)`, status: "done" });
 }

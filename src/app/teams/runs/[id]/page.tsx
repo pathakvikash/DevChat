@@ -12,7 +12,7 @@ import RowDrawer, { cellText, type TableRow } from "@/app/tables/components/RowD
 import type { Column } from "@/lib/workflows/tables";
 import { buildMessagesFromConversation } from "@/lib/utils/conversation";
 import { formatTokens } from "@/app/workflows/components/RunStatus";
-import DesktopPane from "./DesktopPane";
+import DesktopPane, { useTakeoverPing } from "./DesktopPane";
 import { LIVE_STATES, useTeamRun, type TeamRunState, type TeamRunView } from "../../useTeamRun";
 
 const inputClass = "focus-ring glass-input w-full rounded-[var(--glass-radius-md)] px-3 py-2 text-sm disabled:opacity-60";
@@ -209,6 +209,9 @@ export default function TeamRunPage({ params }: { params: Promise<{ id: string }
   const [rows, setRows] = useState<TableRow[] | null>(null);
   const [open, setOpen] = useState<TableRow | null>(null);
   const [tab, setTab] = useState<"transcript" | "desktop">("transcript");
+  // Desktops the user is driving, kept here so the take-over ping goes on when their pane is not showing.
+  const [driven, setDriven] = useState<Record<string, boolean>>({});
+  useTakeoverPing(driven, !!run && [...LIVE_STATES, "paused"].includes(run.state));
 
   // Anything that can change the board or a chat changes this key, so both are fetched again then.
   const version = run ? `${run.state}|${run.inputTokens + run.outputTokens}|${Object.values(run.agents).map((a) => a.status).join(",")}` : "";
@@ -376,7 +379,7 @@ export default function TeamRunPage({ params }: { params: Promise<{ id: string }
                   ))}
                 </div>
               )}
-              {showDesktop && <DesktopPane key={desktopId} desktopId={desktopId} role={roleLabel(selected)} live={[...LIVE_STATES, "paused"].includes(run.state)} />}
+              {showDesktop && <DesktopPane key={desktopId} desktopId={desktopId} role={roleLabel(selected)} live={[...LIVE_STATES, "paused"].includes(run.state)} drive={!!driven[desktopId]} onDrive={(d) => setDriven((m) => ({ ...m, [desktopId]: d }))} />}
               <div className={`min-h-0 flex-1 flex-col ${showDesktop ? "hidden" : "flex"}`}>
                 {conversationId && <Transcript conversationId={conversationId} version={version} running={run.agents[selected]?.status === "running"} answer={(a) => void answer(a)} />}
               </div>

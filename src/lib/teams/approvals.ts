@@ -68,7 +68,8 @@ export async function answerTeamApproval(userId: string, runId: string, input: A
     const config = readTeamConfig(run.config);
     const w = config?.workers.find((x) => x.name === role);
     const id = toolIdOf(part);
-    if (config && w && id && !id.startsWith("mcp_") && !id.startsWith("app_") && !w.autoAllow.includes(id) && w.autoAllow.length < 20) {
+    // Desktop tools decide from the page each time, so they are never auto-allowed.
+    if (config && w && id && !id.startsWith("mcp_") && !id.startsWith("app_") && !id.startsWith("desktop_") && !w.autoAllow.includes(id) && w.autoAllow.length < 20) {
       w.autoAllow.push(id);
       await prisma.teamRun.updateMany({ where: { id: runId, userId }, data: { config: JSON.stringify(config) } });
     }

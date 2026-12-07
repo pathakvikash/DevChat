@@ -20,6 +20,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const name = typeof body?.name === "string" && body.name.trim() ? body.name.trim().slice(0, 60) : "Local bridge";
   return withUser(async (userId) => {
+    // Linking again under the same name replaces the older link, so it never counts against the limit.
+    await prisma.bridgeLink.updateMany({ where: { userId, name, revokedAt: null }, data: { revokedAt: new Date() } });
     if ((await prisma.bridgeLink.count({ where: { userId, revokedAt: null } })) >= MAX_LINKS) return NextResponse.json({ error: `You have ${MAX_LINKS} links. Revoke one first.` }, { status: 409 });
     const token = `orl_${randomBytes(32).toString("base64url")}`;
     const link = await prisma.bridgeLink.create({ data: { userId, name, tokenHash: sha256(token) }, select: { id: true, name: true, createdAt: true } });
