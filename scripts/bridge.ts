@@ -12,6 +12,10 @@
  *   npm run bridge -- --desktops on|off   agent desktops (Chromium in Docker, built on the first `on`); off by default
  *   npm run bridge -- --print-token    show the token again
  *
+ * A page can also link this bridge to your Orrery account (POST /link, from Settings > Local bridge). The link token is
+ * saved in config.json (mode 0600) and the bridge then polls that server for agent desktop jobs; it does nothing with it
+ * unless desktops are on.
+ *
  * Folders are only ever added here, never over HTTP. The client sends no argv, env, binary path or permission strings:
  * it picks a model, a mode (capped by `maxMode`), a folder from the list and the chat messages.
  */
@@ -36,6 +40,7 @@ import { isEditTool } from "@/lib/bridge/shellTools";
 import { DEFAULT_LMSTUDIO_URL, DEFAULT_OLLAMA_URL, createLocalModels, isLoopbackUrl, loopbackUrlOrThrow, type LocalModelInfo } from "@/lib/bridge/localModels";
 import type { LanguageModel } from "ai";
 import { createDesktops, DESKTOP_IMAGE, type ConnectCdp, type Desktops, type DockerExec } from "@/lib/bridge/desktops";
+import { createPoller, type Poller } from "@/lib/bridge/linkPoller";
 import { parseViewUrl, serveView, TicketStore, TICKET_TTL_MS, upgradeView } from "@/lib/bridge/desktopView";
 
 export const DEFAULT_ORIGIN = "https://dev-chat-beta.vercel.app";
@@ -61,11 +66,20 @@ const ConfigSchema = z.object({
   /** Agent desktops (Docker). Turned on only with `--desktops on` in a terminal. */
   desktops: z.boolean().optional(),
   maxDesktops: z.number().int().min(1).max(8).optional(),
+  /** Set by POST /link: the Orrery server this bridge pulls desktop jobs from, and its bearer token. */
+  link: z.object({ server: z.string(), token: z.string().min(32) }).optional(),
 });
 export type BridgeConfig = z.infer<typeof ConfigSchema>;
 
 export const defaultConfigDir = () => join(homedir(), ".orrery-bridge");
 const configFile = (dir: string) => join(dir, "config.json");
+
+/** Reads config.json, applies `fn`, writes it back (file mode 0600). */
+export function updateConfig(dir: string, fn: (c: BridgeConfig) => void) {
+  const c = readConfig(dir);
+  fn(c);
+  writeConfig(dir, c);
+}
 
 function writeConfig(dir: string, config: BridgeConfig) {
   const tmp = configFile(dir) + `.${process.pid}.tmp`;
@@ -143,7 +157,13 @@ export interface BridgeDeps {
   docker?: DockerExec;
   connectCdp?: ConnectCdp;
   desktops?: Desktops;
+  /** How POST /link saves the link into config.json; without it a plain config object is changed in place. */
+  updateConfig?: (fn: (c: BridgeConfig) => void) => void;
+  /** Called after a link was saved (the poller starts or wakes). */
+  onLinked?: () => void;
 }
+
+const LinkBody = z.object({ server: z.string().max(200), token: z.string().min(32).max(200) });
 
 const claudeDef = CLI_PROVIDERS.find((d) => d.id === PROVIDER_ID)!;
 const modelList = () => claudeDef.models === "discover" ? [] : claudeDef.models.map((m) => ({ id: `${PROVIDER_ID}/${m.id}`, name: m.name, provider: claudeDef.label, contextWindow: claudeDef.contextWindow }));
@@ -431,6 +451,27 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
       return send(res, 200, { folders: cfg.folders.map((path) => ({ path, source: "added" })), hostTools: true, reason: null }, cors);
     }
     if (req.method === "POST" && url.pathname === "/chat") return chat(req, res, cfg, cors);
+    if (req.method === "POST" && url.pathname === "/link") {
+      const parsed = LinkBody.safeParse(await readBody(req));
+      if (!parsed.success) return send(res, 400, { error: "Invalid request" }, cors);
+      const { server, token } = parsed.data;
+      // The page links its own server only: a page at an allowed origin cannot point the bridge anywhere else.
+      let canonical = "";
+      try {
+        canonical = new URL(server).origin;
+      } catch {
+        // not a URL
+      }
+      if (!canonical || canonical !== server || server !== origin || !cfg.origins.includes(server)) return send(res, 403, { error: "The server must be this page's own origin, and an allowed one" }, cors);
+      const save = deps.updateConfig ?? (typeof config === "function" ? undefined : (fn: (c: BridgeConfig) => void) => fn(config));
+      if (!save) return send(res, 501, { error: "This bridge cannot save a link" }, cors);
+      save((c) => {
+        c.link = { server, token };
+      });
+      log(`linked to ${server}`);
+      deps.onLinked?.();
+      return send(res, 200, { ok: true, desktops: cfg.desktops ? "on" : "off" }, cors);
+    }
     const dm = req.method === "POST" ? /^\/desktops\/([0-9a-f]{16})\/(view|takeover|handback)$/.exec(url.pathname) : null;
     if (dm) {
       if (!cfg.desktops) return send(res, 403, { error: "Agent desktops are off. Turn them on in the bridge's terminal: npm run bridge -- --desktops on" }, cors);
@@ -564,13 +605,34 @@ export async function main(argv = process.argv.slice(2), dir = defaultConfigDir(
   if (warning) console.log(warning);
   // Per request, but never creating: a config that vanished must not turn into a new token.
   const desktops = createDesktops({ log: (l) => console.log(l), maxDesktops: () => { try { return readConfig(dir).maxDesktops ?? 2; } catch { return 2; } } });
-  const server = createBridgeServer(() => readConfig(dir), { desktops });
+  const later: { poller?: Poller } = {}; // the server's onLinked needs the poller, which needs the server's desktops
+  const server = createBridgeServer(() => readConfig(dir), { desktops, updateConfig: (fn) => updateConfig(dir, fn), onLinked: () => later.poller?.wake() });
+  const poller = (later.poller = createPoller({
+    desktops,
+    log: (l) => console.log(l),
+    getLink: () => {
+      try {
+        const c = readConfig(dir);
+        return c.desktops && c.link && c.origins.includes(c.link.server) ? c.link : null;
+      } catch {
+        return null;
+      }
+    },
+    onRevoked: () => {
+      try {
+        updateConfig(dir, (c) => void delete c.link);
+      } catch {
+        // config unreadable: nothing to drop
+      }
+    },
+  }));
   server.on("error", (e) => {
     console.error(`Could not listen on 127.0.0.1:${BRIDGE_PORT}: ${e.message}`);
     process.exit(1);
   });
   // Containers left by a bridge that died are removed now, and ours when this one exits.
-  if (config.desktops) void desktops.cleanup();
+  // The poller idles (60 s) while desktops are off or no link is saved, so turning either on needs no restart.
+  void (config.desktops ? desktops.cleanup() : Promise.resolve()).finally(() => poller.start());
   // Claude Code processes (running or waiting on a card) must not outlive the daemon.
   process.once("exit", () => {
     killAllCliRuns();
