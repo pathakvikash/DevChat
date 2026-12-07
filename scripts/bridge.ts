@@ -9,13 +9,16 @@
  *   npm run bridge -- --no-confirm-shell | --confirm-shell   confirm each command in this terminal (default on)
  *   npm run bridge -- --allow-chat-wide-edits   let the page pre-approve edits for a whole chat (default off)
  *   npm run bridge -- --ollama-url <url> | --lmstudio-url <url>   where local Ollama / LM Studio listen (loopback hosts only)
+ *   npm run bridge -- --desktops on|off   agent desktops (Chromium in Docker, built on the first `on`); off by default
  *   npm run bridge -- --print-token    show the token again
  *
  * Folders are only ever added here, never over HTTP. The client sends no argv, env, binary path or permission strings:
  * it picks a model, a mode (capped by `maxMode`), a folder from the list and the chat messages.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import type { Socket } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -32,6 +35,8 @@ import { CHAT_ALLOWABLE_TOOLS } from "@/lib/utils/messageParts";
 import { isEditTool } from "@/lib/bridge/shellTools";
 import { DEFAULT_LMSTUDIO_URL, DEFAULT_OLLAMA_URL, createLocalModels, isLoopbackUrl, loopbackUrlOrThrow, type LocalModelInfo } from "@/lib/bridge/localModels";
 import type { LanguageModel } from "ai";
+import { createDesktops, DESKTOP_IMAGE, type ConnectCdp, type Desktops, type DockerExec } from "@/lib/bridge/desktops";
+import { parseViewUrl, serveView, TicketStore, TICKET_TTL_MS, upgradeView } from "@/lib/bridge/desktopView";
 
 export const DEFAULT_ORIGIN = "https://dev-chat-beta.vercel.app";
 const VERSION = "0.1.0";
@@ -53,6 +58,9 @@ const ConfigSchema = z.object({
   /** Where local Ollama / LM Studio listen. Loopback hosts only: a config naming anything else does not load. */
   ollamaUrl: z.string().refine(isLoopbackUrl, "must be a loopback URL").optional(),
   lmstudioUrl: z.string().refine(isLoopbackUrl, "must be a loopback URL").optional(),
+  /** Agent desktops (Docker). Turned on only with `--desktops on` in a terminal. */
+  desktops: z.boolean().optional(),
+  maxDesktops: z.number().int().min(1).max(8).optional(),
 });
 export type BridgeConfig = z.infer<typeof ConfigSchema>;
 
@@ -131,6 +139,10 @@ export interface BridgeDeps {
   /** Test seams for local models: the fetch that lists them, and the model built for a listed one. */
   localFetch?: typeof fetch;
   buildLocalModel?: (info: LocalModelInfo) => LanguageModel;
+  /** Test seams for agent desktops: the docker CLI, the CDP connection, or a whole manager. */
+  docker?: DockerExec;
+  connectCdp?: ConnectCdp;
+  desktops?: Desktops;
 }
 
 const claudeDef = CLI_PROVIDERS.find((d) => d.id === PROVIDER_ID)!;
@@ -245,6 +257,15 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
   const held: string[] = [];
   const log = (l: string) => (asking ? void held.push(l) : rawLog(l));
   const findBins = deps.findBins ?? findCliBins;
+  const maxDesktops = () => {
+    try {
+      return getConfig().maxDesktops ?? 2;
+    } catch {
+      return 2;
+    }
+  };
+  const desktops = deps.desktops ?? createDesktops({ docker: deps.docker, connect: deps.connectCdp, log: rawLog, maxDesktops });
+  const tickets = new TicketStore();
   const confirmRaw = deps.confirm ?? terminalConfirm();
   const confirm: ConfirmShell = async (q) => {
     asking++;
@@ -387,6 +408,9 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
     const port = (res.socket?.localPort ?? deps.port ?? BRIDGE_PORT) as number;
     const origin = req.headers.origin;
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    // The desktop view is fetched by an iframe, which sends no token: the ticket in the path is its credential.
+    const viewTarget = parseViewUrl(req.url ?? "");
+    if (viewTarget) return serveView(req, res, viewTarget, tickets, { port, origins: cfg.origins, webPort: desktops.webPort });
     const verdict = checkBridgeRequest(
       { method: req.method, host: req.headers.host, origin, authorization: req.headers.authorization, contentType: req.headers["content-type"] },
       { token: cfg.token, origins: cfg.origins, port },
@@ -399,7 +423,7 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
     // /health answers a paired page's probe: without a valid token only the protocol number comes back.
     if (req.method === "GET" && url.pathname === "/health" && (verdict.ok || verdict.status === 401)) {
       if (!verdict.ok) return send(res, 200, { protocol: BRIDGE_PROTOCOL }, cors);
-      return send(res, 200, { protocol: BRIDGE_PROTOCOL, version: VERSION, claude: (await findBins()).has(PROVIDER_ID) }, cors);
+      return send(res, 200, { protocol: BRIDGE_PROTOCOL, version: VERSION, claude: (await findBins()).has(PROVIDER_ID), desktops: cfg.desktops ? await desktops.dockerStatus() : "off" }, cors);
     }
     if (!verdict.ok) return send(res, verdict.status, { error: verdict.reason }, cors);
     if (req.method === "GET" && url.pathname === "/models") return send(res, 200, { models: [...modelList(), ...(await local.list())] }, cors);
@@ -407,10 +431,24 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
       return send(res, 200, { folders: cfg.folders.map((path) => ({ path, source: "added" })), hostTools: true, reason: null }, cors);
     }
     if (req.method === "POST" && url.pathname === "/chat") return chat(req, res, cfg, cors);
+    const dm = req.method === "POST" ? /^\/desktops\/([0-9a-f]{16})\/(view|takeover|handback)$/.exec(url.pathname) : null;
+    if (dm) {
+      if (!cfg.desktops) return send(res, 403, { error: "Agent desktops are off. Turn them on in the bridge's terminal: npm run bridge -- --desktops on" }, cors);
+      const [, id, action] = dm;
+      if (!desktops.has(id)) return send(res, 404, { error: "No such desktop" }, cors);
+      if (action === "view") {
+        // The password goes back to the page, which puts it in the iframe URL's fragment, so no server ever sees it.
+        const ticket = tickets.issue(id);
+        return send(res, 200, { ticket, path: `/desktops/${id}/v/${ticket}/vnc.html`, websocketPath: `desktops/${id}/v/${ticket}/websockify`, password: desktops.password(id), expiresInMs: TICKET_TTL_MS }, cors);
+      }
+      if (action === "takeover") desktops.takeover(id);
+      else desktops.handback(id);
+      return send(res, 200, { ok: true, driving: action === "takeover" }, cors);
+    }
     return send(res, 404, { error: "Not found" }, cors);
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     handle(req, res)
       .catch((e) => {
         const status = e instanceof HttpError ? e.status : 500;
@@ -418,8 +456,21 @@ export function createBridgeServer(config: BridgeConfig | (() => BridgeConfig), 
         if (!res.headersSent) send(res, status, { error: status === 500 ? "Bridge error" : (e as Error).message }, corsHeaders(req.headers.origin, originsOf.get(req) ?? []));
         else res.end();
       })
-      .finally(() => log(`${req.method} ${(req.url ?? "").split("?")[0]} ${res.statusCode}`));
+      .finally(() => log(`${req.method} ${(req.url ?? "").split("?")[0].replace(/\/v\/[0-9a-f]{32}/, "/v/...")} ${res.statusCode}`));
   });
+  // The view's WebSocket: only /desktops/:id/v/<ticket>/websockify, with Host, Origin and the ticket checked.
+  server.on("upgrade", (req: IncomingMessage, socket: Socket, head: Buffer) => {
+    const t = parseViewUrl(req.url ?? "");
+    let cfg: BridgeConfig | null = null;
+    try {
+      cfg = getConfig();
+    } catch {
+      // no config, no view
+    }
+    if (!t || !cfg || !cfg.desktops) return void socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    upgradeView(req, socket, head, t, tickets, { port: (socket.localPort ?? deps.port ?? BRIDGE_PORT) as number, origins: cfg.origins, webPort: desktops.webPort });
+  });
+  return server;
 }
 
 // ─── CLI ───────────────────────────────────────────────────────────────────
@@ -431,6 +482,16 @@ const pairing = (token: string) =>
     "  Paste it into Orrery (Settings > Local bridge). It is shown only now; `npm run bridge -- --print-token` shows it again.",
     "  Add a working folder with: npm run bridge -- --add /path/to/project",
   ].join("\n");
+
+/** `docker build` of ./desktop with its output in this terminal (first build is 3 to 5 minutes and about 0.8 GB). */
+function buildDesktopImage(contextDir = join(process.cwd(), "desktop")): Promise<void> {
+  console.log(`Building the desktop image ${DESKTOP_IMAGE} (the first build takes a few minutes and about 0.8 GB)...`);
+  return new Promise((resolve, reject) => {
+    const p = spawn("docker", ["build", "-t", DESKTOP_IMAGE, contextDir], { stdio: "inherit" });
+    p.once("error", () => reject(new Error("Docker was not found. Install Docker, start it, then run this again.")));
+    p.once("close", (code) => (code === 0 ? resolve() : reject(new Error("The desktop image did not build (see the output above). Is Docker running, and are you in the Orrery folder?"))));
+  });
+}
 
 export async function main(argv = process.argv.slice(2), dir = defaultConfigDir()) {
   const arg = (flag: string) => {
@@ -451,7 +512,19 @@ export async function main(argv = process.argv.slice(2), dir = defaultConfigDir(
   const chatEditsFlag = argv.includes("--allow-chat-wide-edits");
   const ollamaUrl = arg("--ollama-url");
   const lmstudioUrl = arg("--lmstudio-url");
-  if (add || remove || origin || maxMode || confirmFlag || noConfirmFlag || chatEditsFlag || ollamaUrl || lmstudioUrl) {
+  const desktopsFlag = arg("--desktops");
+  if (desktopsFlag !== undefined && desktopsFlag !== "on" && desktopsFlag !== "off") throw new Error("--desktops must be on or off.");
+  if (add || remove || origin || maxMode || confirmFlag || noConfirmFlag || chatEditsFlag || ollamaUrl || lmstudioUrl || desktopsFlag) {
+    if (desktopsFlag === "on") {
+      await buildDesktopImage();
+      config.desktops = true;
+      console.log("Agent desktops are on: a linked Orrery page can now run Chromium desktops on this machine (in Docker, no access to your network or files). Turn off with: npm run bridge -- --desktops off");
+    }
+    if (desktopsFlag === "off") {
+      config.desktops = false;
+      await createDesktops().cleanup();
+      console.log("Agent desktops are off.");
+    }
     if (ollamaUrl) config.ollamaUrl = loopbackUrlOrThrow("--ollama-url", ollamaUrl);
     if (lmstudioUrl) config.lmstudioUrl = loopbackUrlOrThrow("--lmstudio-url", lmstudioUrl);
     if (maxMode) {
@@ -490,18 +563,24 @@ export async function main(argv = process.argv.slice(2), dir = defaultConfigDir(
   const warning = startupWarning(config);
   if (warning) console.log(warning);
   // Per request, but never creating: a config that vanished must not turn into a new token.
-  const server = createBridgeServer(() => readConfig(dir), {});
+  const desktops = createDesktops({ log: (l) => console.log(l), maxDesktops: () => { try { return readConfig(dir).maxDesktops ?? 2; } catch { return 2; } } });
+  const server = createBridgeServer(() => readConfig(dir), { desktops });
   server.on("error", (e) => {
     console.error(`Could not listen on 127.0.0.1:${BRIDGE_PORT}: ${e.message}`);
     process.exit(1);
   });
+  // Containers left by a bridge that died are removed now, and ours when this one exits.
+  if (config.desktops) void desktops.cleanup();
   // Claude Code processes (running or waiting on a card) must not outlive the daemon.
-  process.once("exit", killAllCliRuns);
+  process.once("exit", () => {
+    killAllCliRuns();
+    desktops.cleanupSync();
+  });
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
     process.once(sig, () => {
       killAllCliRuns();
       server.close();
-      process.exit(0);
+      process.exit(0); // the exit handler removes the desktops
     });
   }
   server.listen(BRIDGE_PORT, "127.0.0.1", () => console.log(`Orrery bridge listening on http://127.0.0.1:${BRIDGE_PORT} (${config.folders.length} folder(s), max mode ${config.maxMode})`));
