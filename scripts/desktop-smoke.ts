@@ -35,7 +35,7 @@ const ipOf = (id: string) => docker(["inspect", "-f", `{{(index .NetworkSettings
 const PROBE = "import socket,sys\ns=socket.socket(); s.settimeout(4)\ntry:\n    s.connect((sys.argv[1], int(sys.argv[2]))); s.sendall(('GET %s HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n' % sys.argv[3]).encode()); d=s.recv(4096)\nexcept Exception:\n    d=b''\nprint(d.split(b'\\r\\n')[0].decode())";
 const PROXY_STATUS = "import http.client,sys; c=http.client.HTTPConnection('127.0.0.1',3128,timeout=10); c.request('GET', sys.argv[1]); print(c.getresponse().status)";
 
-type Snap = { snapshot: string; elements: { ref: string; role: string; name: string; flags: string[] }[] };
+type Snap = { snapshot: string; elements: { ref: string; role: string; name: string; flags: string[]; href?: string }[] };
 type Res = { origin: string; text?: string };
 
 async function main() {
@@ -57,11 +57,10 @@ async function main() {
     let link: Snap["elements"][number] | undefined;
     let linkSnapshot = "";
     await check("snapshot returns elements with refs", async () => {
-      await run(A, "scroll", { direction: "down", amount: 10 }); // the link is below the first screen; snapshots list what is on screen
-      const s = (await run(A, "snapshot")) as Snap & Res;
+      const s = (await run(A, "snapshot")) as Snap & Res; // no scrolling: the "Learn more" link must have a ref even below the first screen
       link = s.elements.find((e) => e.role === "link");
       linkSnapshot = s.snapshot;
-      return (s.elements.length > 0 && s.elements.every((e) => /^e\d+$/.test(e.ref)) && !!link && s.origin === "https://example.com" && /^[0-9a-f]{32}$/.test(s.snapshot)) || `got ${JSON.stringify(s).slice(0, 200)}`;
+      return (s.elements.length > 0 && s.elements.every((e) => /^e\d+$/.test(e.ref)) && !!link && /^https?:\/\/[^?#]*$/.test(link.href ?? "") && s.origin === "https://example.com" && /^[0-9a-f]{32}$/.test(s.snapshot)) || `got ${JSON.stringify(s).slice(0, 200)}`;
     });
 
     await check("clicking the link by ref and name works (page navigates)", async () => {

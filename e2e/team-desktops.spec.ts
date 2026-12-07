@@ -195,6 +195,8 @@ test("the Desktop tab shows the bridge's view; Take over and Hand back go to the
     if (path === "/folders") return route.fulfill({ headers: cors, json: { folders: [], hostTools: true, reason: null } });
     const m = /^\/desktops\/([0-9a-f]{16})\/(view|takeover|handback)$/.exec(path);
     if (m && req.method() === "POST") {
+      // Like the real bridge's guard: a POST that is not application/json is refused (415).
+      if (!/^application\/json/i.test(req.headers()["content-type"] ?? "")) return route.fulfill({ status: 415, headers: cors, json: { error: "POST needs application/json" } });
       calls.push(m[2]);
       return route.fulfill({ headers: cors, json: m[2] === "view" ? { ticket: `tk${calls.length}`, path: `/desktops/${m[1]}/v/tk${calls.length}/vnc.html`, websocketPath: `desktops/${m[1]}/v/tk${calls.length}/websockify`, password: "pw", expiresInMs: 60000 } : { ok: true, driving: m[2] === "takeover" } });
     }

@@ -16,9 +16,11 @@ export type RawElement = {
   inForm: boolean;
   formHasPassword: boolean;
   disabled?: boolean;
+  /** A link's origin and path (no query or fragment), capped at 200 characters: page data, so the agent can report where a link goes. */
+  href?: string;
 };
 
-export type SnapshotElement = { ref: string; role: string; name: string; flags: string[] };
+export type SnapshotElement = { ref: string; role: string; name: string; flags: string[]; href?: string };
 export type Snapshot = { url: string; title: string; elements: SnapshotElement[]; snapshot?: string };
 
 /** A name that suggests the click spends money, publishes or changes an account. */
@@ -98,6 +100,7 @@ const FACTS = `
       tag: el.tagName.toLowerCase(), type: (el.getAttribute('type') || '').toLowerCase() || undefined,
       role: roleOf(el), name: nameOf(el), texts: textsOf(el), autocomplete: el.getAttribute('autocomplete') || undefined,
       inForm: !!form, formHasPassword: !!(form && form.querySelector('input[type=password]')), disabled: !!el.disabled || undefined,
+      href: el.tagName === 'A' && /^https?:$/.test(el.protocol) ? clean(el.origin + el.pathname, 200) : undefined,
     };
   };`;
 
@@ -107,10 +110,12 @@ const FACTS = `
  */
 export const SNAPSHOT_SCRIPT = `(() => {
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=switch],[contenteditable=""],[contenteditable=true],[onclick],[tabindex]:not([tabindex="-1"])';
-  const vw = innerWidth, vh = innerHeight;
+  const vw = innerWidth;
   const visible = (el) => {
     const r = el.getBoundingClientRect();
-    if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) return false;
+    // Below the fold still counts (the window's page area is only ~650px tall and a click scrolls the element in); only boxes
+    // above the page, left of it or right of the screen (menus parked off-canvas) do not.
+    if (r.width < 2 || r.height < 2 || r.bottom + scrollY < 0 || r.right < 0 || r.left > vw) return false;
     const s = getComputedStyle(el);
     return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
   };${FACTS}
@@ -146,5 +151,5 @@ export type RawSnapshot = { url: string; title: string; els: RawElement[] };
 
 export async function takeSnapshot(page: { snapshot(): Promise<RawSnapshot> }): Promise<Snapshot> {
   const raw = await page.snapshot();
-  return { url: raw.url, title: raw.title, elements: raw.els.map((e) => ({ ref: e.ref, role: e.role, name: e.name, flags: riskFlags(e) })) };
+  return { url: raw.url, title: raw.title, elements: raw.els.map((e) => ({ ref: e.ref, role: e.role, name: e.name, flags: riskFlags(e), ...(e.href ? { href: e.href } : {}) })) };
 }
