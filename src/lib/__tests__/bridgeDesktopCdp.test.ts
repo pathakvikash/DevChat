@@ -82,6 +82,16 @@ describe("desktop element api in a hostile page (real Chromium)", () => {
     expect(await page.title()).toBe("clicked");
   });
 
+  it("lists a first-screen link and one below the fold, with refs and link paths, without scrolling", async (ctx) => {
+    if (!browser) return ctx.skip();
+    await page.goto(url(`<body><h1>Example Domain</h1><p>This domain is for use in examples.</p><a href="https://iana.org/domains/example?x=1#y">Learn more</a>
+      <div style="height:3000px"></div><a href="https://example.org/far" onclick="document.title='far'">Far link</a><a href="https://example.org/parked" style="position:absolute;left:-9999px">Parked</a></body>`));
+    const snap = await api.snapshot();
+    expect(snap.els.map((e) => [e.ref, e.name, e.href])).toEqual([["e1", "Learn more", "https://iana.org/domains/example"], ["e2", "Far link", "https://example.org/far"]]);
+    expect(await page.evaluate("scrollY")).toBe(0);
+    expect(await api.click("e2")).toBe(true); // a ref below the fold works: the click scrolls it in
+  });
+
   it("hit-tests correctly after scrolling: clicks a far-down link, and still refuses under an overlay", async (ctx) => {
     if (!browser) return ctx.skip();
     const tall = (extra: string) => `<body style="margin:0"><div style="height:3000px">top</div><a href="#x" onclick="document.title='far'">Far link</a>${extra}</body>`;
