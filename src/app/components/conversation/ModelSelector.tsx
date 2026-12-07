@@ -422,7 +422,7 @@ export default function ModelSelector({
                         <div data-testid="bridge-picker-notice" title={s.reason} className="flex items-center justify-between gap-2 px-3 pb-1.5 pl-6 text-[11px] text-zinc-400">
                           <span>Start the bridge to use these</span>
                           <button onClick={copyCommand} aria-label="Copy bridge command" className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200">
-                            {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
+                            {copied ? <Check size={11} className="text-[var(--ok-text)]" /> : <Copy size={11} />}
                             {copied ? "Copied" : "Copy"}
                           </button>
                         </div>

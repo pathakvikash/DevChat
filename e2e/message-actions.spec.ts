@@ -55,6 +55,7 @@ test("Copy on a message shows a green check and says Copied, then resets", async
   const copy = page.getByRole("button", { name: "Copy message" }).first();
   await copy.click();
   await expect(copy).toHaveAttribute("title", "Copied");
+  await expect(copy).toContainText("Copied"); // a visible label, not only the tooltip
   await expect(page.locator("#copy-announcer")).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("copy me");
   await expect(copy).toHaveAttribute("title", "Copy", { timeout: 4000 });

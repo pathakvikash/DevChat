@@ -143,8 +143,8 @@ export default function ArtifactCard({
             onClick={() => void copy(code)}
             className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded glass-button text-zinc-300"
           >
-          {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-          {copied ? "Copied!" : "Copy"}
+          {copied ? <Check size={12} className="text-[var(--ok-text)]" /> : <Copy size={12} />}
+          {copied ? "Copied" : "Copy"}
         </button>
       </div>
     </div>

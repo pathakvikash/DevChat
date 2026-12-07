@@ -14,6 +14,22 @@ test("the extension page offers a download and installation guidance", async ({ 
   await expect(page.getByText(/Works in Chrome and Microsoft Edge/)).toBeVisible();
 });
 
+test("Copy on the extension page says Copied, then resets, and a refused clipboard shows a toast", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/settings/extension");
+  const copy = page.getByRole("button", { name: "Copy" });
+  await copy.click();
+  await expect(copy).toHaveText("Copied");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("chrome://extensions");
+  await expect(copy).toHaveText("Copy", { timeout: 4000 });
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("denied")) }, configurable: true });
+  });
+  await copy.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn't copy" })).toBeVisible();
+});
+
 test("account settings requires confirmation before deletion", async ({ page }) => {
   await page.goto("/settings/account");
   const deleteButton = page.getByRole("button", { name: "Delete account" });

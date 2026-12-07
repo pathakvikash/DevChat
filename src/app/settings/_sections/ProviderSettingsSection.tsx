@@ -4,6 +4,7 @@ import { BrandIcon } from "@/app/components/BrandIcon";
 import { providerBrand } from "@/lib/brandIcons";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2, Search, Terminal } from "lucide-react";
+import { useCopied } from "@/app/hooks/useCopied";
 import { useSettings } from "@/app/settings/_sections/SettingsContext";
 import {
   fetchSettings,
@@ -31,7 +32,7 @@ export default function ProviderSettingsSection() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [pairing, setPairing] = useState<PairingInfo | null>(null);
   const [pairingError, setPairingError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   const [addOpen, setAddOpen] = useState<boolean | null>(null);
   const [providerSearch, setProviderSearch] = useState("");
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -115,12 +116,7 @@ export default function ProviderSettingsSection() {
   }
 
   async function copyCommand() {
-    if (!pairing) return;
-    try {
-      await navigator.clipboard.writeText(pairing.command);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch { /* The command remains selectable if clipboard access is blocked. */ }
+    if (pairing) await copy(pairing.command);
   }
 
   async function removeProvider(provider: ProviderDef) {
@@ -208,7 +204,7 @@ export default function ProviderSettingsSection() {
         {pairingError && <p className="mt-3 text-xs text-red-400">{pairingError}</p>}
         {pairing && <div className="mt-4 space-y-3">
           <p className="text-sm text-zinc-300">Run this in a terminal on your computer:</p>
-          <div className="flex items-stretch gap-2"><pre className="flex-1 min-w-0 overflow-x-auto glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-xs font-mono text-zinc-200 select-all">{pairing.command}</pre><button type="button" onClick={() => void copyCommand()} className="flex shrink-0 items-center gap-1.5 glass-button rounded-[var(--glass-radius-md)] px-3 text-sm text-zinc-200">{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Copied" : "Copy"}</button></div>
+          <div className="flex items-stretch gap-2"><pre className="flex-1 min-w-0 overflow-x-auto glass-input rounded-[var(--glass-radius-md)] px-3 py-2 text-xs font-mono text-zinc-200 select-all">{pairing.command}</pre><button type="button" onClick={() => void copyCommand()} className="flex shrink-0 items-center gap-1.5 glass-button rounded-[var(--glass-radius-md)] px-3 text-sm text-zinc-200">{copied ? <Check size={14} className="text-[var(--ok-text)]" /> : <Copy size={14} />}{copied ? "Copied" : "Copy"}</button></div>
           <div className="flex flex-wrap items-center gap-4 text-xs text-zinc-500"><span className="flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" />Waiting for the script to finish. Code expires in 10 minutes.</span><a href={pairing.scriptUrl} target="_blank" rel="noreferrer" className="underline hover:text-zinc-300">Read the script first</a><button type="button" onClick={stopPairing} className="underline hover:text-zinc-300">Cancel</button></div>
         </div>}
         {detectError && <p className="mt-3 text-xs text-red-400">{detectError}</p>}

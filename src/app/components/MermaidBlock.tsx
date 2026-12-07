@@ -56,11 +56,11 @@ export default function MermaidBlock({ code }: { code: string }) {
             type="button"
             onClick={() => void copy(code)}
             title="Copy diagram source"
-            aria-label={copied ? "Copied" : "Copy diagram source"}
+            aria-label="Copy diagram source"
             className={`flex items-center gap-1 hover:text-zinc-200 transition ${RING}`}
           >
-            {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-            {copied ? "Copied!" : "Copy"}
+            {copied ? <Check size={14} className="text-[var(--ok-text)]" /> : <Copy size={14} />}
+            {copied ? "Copied" : "Copy"}
           </button>
         </div>
       </div>

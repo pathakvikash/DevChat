@@ -152,9 +152,10 @@ export default function MessageActions({
           onClick={handleCopy}
           title={copied ? "Copied" : "Copy"}
           aria-label="Copy message"
-          className="focus-ring inline-flex h-7 w-7 items-center justify-center rounded-[var(--glass-radius-sm)] text-zinc-500 transition hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200"
+          className="focus-ring inline-flex h-7 min-w-7 items-center justify-center gap-1 px-1 rounded-[var(--glass-radius-sm)] text-zinc-500 transition hover:bg-[var(--glass-bg-hover)] hover:text-zinc-200"
         >
-          {copied ? <Check size={16} className="text-emerald-400" /> : <Copy size={16} />}
+          {copied ? <Check size={16} className="text-[var(--ok-text)]" /> : <Copy size={16} />}
+          {copied && <span className="text-xs text-[var(--ok-text)]">Copied</span>}
         </button>
         {!isUser && sendToMain && (
           <SendToMainButton text={sendToMain.text} parentTitle={sendToMain.parentTitle} onSendToMain={sendToMain.onSendToMain} />
@@ -259,7 +260,8 @@ export default function MessageActions({
         aria-label="Copy message"
         className="inline-flex items-center gap-1 px-2 py-1 text-xs text-zinc-400 hover:text-zinc-100 glass-button rounded-[var(--glass-radius-sm)] transition"
       >
-        {copied ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
+        {copied ? <Check size={12} className="text-[var(--ok-text)]" /> : <Copy size={12} />}
+        {copied && <span className="text-[10px] text-[var(--ok-text)]">Copied</span>}
       </button>
 
       {!isUser && messageId && agentSend && agentSend.targets.length > 0 && (

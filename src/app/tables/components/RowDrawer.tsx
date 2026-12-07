@@ -33,7 +33,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       onClick={() => void copy(text)}
       className="focus-ring glass-button inline-flex h-8 items-center gap-1 rounded-[var(--glass-radius-sm)] px-2 text-xs"
     >
-      {done ? <Check size={12} aria-hidden="true" className="text-emerald-400" /> : <Copy size={12} aria-hidden="true" />}
+      {done ? <Check size={12} aria-hidden="true" className="text-[var(--ok-text)]" /> : <Copy size={12} aria-hidden="true" />}
       {done ? "Copied" : "Copy"}
     </button>
   );

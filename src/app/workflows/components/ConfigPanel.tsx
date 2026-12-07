@@ -98,8 +98,8 @@ function LastRun({ nodeId, card, runId, runState }: { nodeId: string; card: Card
                   className="focus-ring flex items-center gap-1 hover:text-zinc-200"
                   onClick={() => void copy(output ?? "")}
                 >
-                  {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-                  {copied ? "Copied!" : "Copy"}
+                  {copied ? <Check size={14} className="text-[var(--ok-text)]" /> : <Copy size={14} />}
+                  {copied ? "Copied" : "Copy"}
                 </button>
               </div>
               <pre className="max-h-72 overflow-auto p-3 text-[11px] text-zinc-300">{output ?? "Loading…"}</pre>

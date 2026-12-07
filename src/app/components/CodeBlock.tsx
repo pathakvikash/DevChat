@@ -22,8 +22,8 @@ export default function CodeBlock({ language, code }: CodeBlockProps) {
             className="flex items-center gap-1 hover:text-zinc-200 transition"
             title="Copy code"
           >
-            {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-            {copied ? "Copied!" : "Copy"}
+            {copied ? <Check size={14} className="text-[var(--ok-text)]" /> : <Copy size={14} />}
+            {copied ? "Copied" : "Copy"}
           </button>
         </div>
       </div>

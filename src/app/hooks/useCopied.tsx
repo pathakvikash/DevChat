@@ -4,20 +4,13 @@ import { useEffect, useMemo, useState } from "react";
 import { createCopier } from "@/lib/copyFeedback";
 import { useToast } from "@/app/components/Toast";
 
-/** One polite live region for the page: a screen reader hears "Copied" without the word being added to the button's own text. */
+/** The page's one polite live region (mounted by ToastProvider): a screen reader hears "Copied" without the word being added to the button's own text. */
 function announce(text: string) {
-  let el = document.getElementById("copy-announcer");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "copy-announcer";
-    el.setAttribute("role", "status");
-    el.setAttribute("aria-live", "polite");
-    el.className = "sr-only";
-    document.body.appendChild(el);
-  }
-  const live = el;
+  const live = document.getElementById("copy-announcer");
+  if (!live) return;
   live.textContent = "";
   setTimeout(() => (live.textContent = text), 50);
+  setTimeout(() => (live.textContent = ""), 1500);
 }
 
 /** One behaviour for every copy button: `copied` is true for ~1.5 s after a successful copy (swap the icon and label on it);

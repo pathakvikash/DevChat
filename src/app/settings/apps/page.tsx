@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { SidebarToggleButton } from "@/app/components/AppShell";
 import { useToast } from "@/app/components/Toast";
+import { useCopied } from "@/app/hooks/useCopied";
 import { AppIcon } from "@/app/components/AppIcon";
 import type { AppManifest, AppRecord, AppTool, LinkManifest } from "@/lib/apps/types";
 import { envSnippet, groupTools, permissionCopy } from "@/lib/apps/ui";
@@ -53,11 +54,9 @@ function ToolList({ tools }: { tools: AppTool[] }) {
 }
 
 function SecretBox({ secret, onDone }: { secret: string; onDone: () => void }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy: copyText } = useCopied();
   const snippet = envSnippet(secret);
-  async function copy() {
-    try { await navigator.clipboard.writeText(snippet); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked: the text is selectable */ }
-  }
+  const copy = () => void copyText(snippet);
   return (
     <div className="glass-card rounded-[var(--glass-radius-xl)] p-5 border border-amber-900/50 space-y-3" data-testid="app-secret-box">
       <h3 className="text-lg font-semibold">App added. Copy its secret now.</h3>
@@ -66,7 +65,7 @@ function SecretBox({ secret, onDone }: { secret: string; onDone: () => void }) {
       <pre className="rounded-[var(--glass-radius-md)] bg-zinc-800/60 border border-zinc-700/50 p-3 text-xs font-mono overflow-x-auto select-all" data-testid="app-secret-text">{snippet}</pre>
       <div className="flex justify-end gap-2">
         <button onClick={copy} className="glass-button text-zinc-300 rounded-[var(--glass-radius-md)] px-3 py-2 text-sm flex items-center gap-2">
-          {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+          {copied ? <><Check size={14} className="text-[var(--ok-text)]" /> Copied</> : <><Copy size={14} /> Copy</>}
         </button>
         <button onClick={onDone} className="glass-button-primary text-white rounded-[var(--glass-radius-md)] px-4 py-2 text-sm font-medium">I have saved it</button>
       </div>
