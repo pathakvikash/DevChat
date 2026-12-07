@@ -18,7 +18,8 @@ export function viewUrl(v: { path: string; websocketPath: string; password: stri
 }
 
 async function bridgePost(path: string): Promise<Response> {
-  return bridgeFetch(path, { method: "POST", signal: AbortSignal.timeout(8000) });
+  // The bridge refuses a POST that is not application/json (its guard runs before the body is read).
+  return bridgeFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", signal: AbortSignal.timeout(8000) });
 }
 
 /** Asks the bridge for a view ticket (each is good for one connection). */
