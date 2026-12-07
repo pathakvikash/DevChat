@@ -7,6 +7,7 @@ import { isCliModelId } from "@/lib/providers";
 import { AlertTriangle, Bot, Briefcase, Copy, Check, ListChecks, MessageSquare, Funnel, Globe, Plug, Play, Search, Table2, Sheet, Trash2, X, ChevronDown, ChevronRight } from "lucide-react";
 import { CATALOG, MCP_WEB_WARNING, reachesOpenWeb, type FieldSpec } from "@/lib/workflows/catalog";
 import { useToast } from "@/app/components/Toast";
+import { useCopied } from "@/app/hooks/useCopied";
 import { ancestorsOf, connectionError, TRIGGER_ID, type CardRun, type FlowNode, type GraphIssue, type RunState, type WorkflowGraph } from "@/lib/workflows/graph";
 import ConfigField, { type FieldEnv } from "./ConfigField";
 import { cardStatus, formatDuration, formatTokens, StatusBadge } from "./RunStatus";
@@ -24,7 +25,7 @@ export function CardIcon({ name, size = 14, className }: { name: string; size?: 
 function LastRun({ nodeId, card, runId, runState }: { nodeId: string; card: CardRun | undefined; runId: string | null; runState?: RunState }) {
   const [output, setOutput] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   const finished = card?.status === "succeeded" || card?.status === "skipped";
 
   if (!card) return <p className="text-sm text-zinc-400">This card has not run yet. Press Run.</p>;
@@ -95,14 +96,10 @@ function LastRun({ nodeId, card, runId, runState }: { nodeId: string; card: Card
                 <button
                   type="button"
                   className="focus-ring flex items-center gap-1 hover:text-zinc-200"
-                  onClick={async () => {
-                    await navigator.clipboard.writeText(output ?? "");
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  }}
+                  onClick={() => void copy(output ?? "")}
                 >
-                  {copied ? <Check size={14} /> : <Copy size={14} />}
-                  {copied ? "Copied!" : "Copy"}
+                  {copied ? <Check size={14} className="text-[var(--ok-text)]" /> : <Copy size={14} />}
+                  {copied ? "Copied" : "Copy"}
                 </button>
               </div>
               <pre className="max-h-72 overflow-auto p-3 text-[11px] text-zinc-300">{output ?? "Loading…"}</pre>

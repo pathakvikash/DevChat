@@ -7,11 +7,13 @@ import {
   ChevronRight,
   Play,
   Copy,
+  Check,
   Code2,
   Loader2,
   Terminal,
 } from "lucide-react";
 import { runCode, isExecutableLanguage } from "@/lib/sandbox";
+import { useCopied } from "@/app/hooks/useCopied";
 import { resolveLanguage, highlightCode } from "@/lib/utils/highlight";
 
 interface ArtifactCardProps {
@@ -31,7 +33,7 @@ export default function ArtifactCard({
 }: ArtifactCardProps) {
   const scope = useContext(RunScope);
   const [codeExpanded, setCodeExpanded] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   const [executing, setExecuting] = useState(false);
   const [localOutput, setLocalOutput] = useState(output);
 
@@ -42,12 +44,6 @@ export default function ArtifactCard({
   );
   const canExecute = isExecutableLanguage(language) !== null;
   const codeLines = code.split("\n").length;
-
-  async function copyToClipboard() {
-    await navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  }
 
   async function handleRun() {
     setExecuting(true);
@@ -144,11 +140,11 @@ export default function ArtifactCard({
           </button>
         )}
           <button
-            onClick={copyToClipboard}
+            onClick={() => void copy(code)}
             className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded glass-button text-zinc-300"
           >
-          <Copy size={12} />
-          {copied ? "Copied!" : "Copy"}
+          {copied ? <Check size={12} className="text-[var(--ok-text)]" /> : <Copy size={12} />}
+          {copied ? "Copied" : "Copy"}
         </button>
       </div>
     </div>

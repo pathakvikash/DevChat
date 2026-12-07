@@ -271,6 +271,22 @@ const MODELS: Record<string, { name: string; tools: boolean; turn: (o: CallOptio
             toolCallId: `mock-plan-${o.prompt.length}`,
           },
   },
+  // A model that prints the askClarification call as JSON text instead of calling it; the chat shows the question card.
+  "mock/question": {
+    name: "Mock Question",
+    tools: true,
+    turn: (o) =>
+      o.prompt.some((m) => m.role === "assistant")
+        ? echo(o)
+        : {
+            chunks: [
+              "I need a few details about you.\n\n```json\n" +
+                JSON.stringify({ question: "What should the resume be for?", type: "single", options: ["A job application", "A school application"], recommended: "A job application" }) +
+                "\n```\n",
+            ],
+            delayMs: 15,
+          },
+  },
   // Starts one helper with runAgent. The helper (its system prompt says so) writes a report, then the parent answers.
   "mock/subagent": {
     name: "Mock Sub-agent",

@@ -1,12 +1,12 @@
 "use client";
 
-import { memo, useState, useCallback } from "react";
+import { memo, useState, useCallback, useEffect, useRef } from "react";
 import FileAttachments from "./FileAttachments";
 import ThinkingBlock from "./ThinkingBlock";
 import TypingIndicator from "./TypingIndicator";
 import MessageContent from "./MessageContent";
 import MessageActions from "./MessageActions";
-import MessageEditor from "./MessageEditor";
+import MessageEditor, { EditActions } from "./MessageEditor";
 import MarkdownMessage from "./MarkdownMessage";
 import ToolInvocation from "./ToolInvocation";
 import { SideFold } from "./sidechat/SideFold";
@@ -31,9 +31,8 @@ interface MessageBubbleProps {
   reasoning?: string;
   isStreaming?: boolean;
   createdAt?: Date | string;
-  onEdit?: (messageId: string, content: string) => Promise<void>;
+  onEdit?: (messageId: string, content: string) => Promise<boolean>;
   onDelete?: (messageId: string) => Promise<void>;
-  onCopy?: (content: string) => void;
   onFork?: (messageId: string) => Promise<void>;
   onRegenerateMessage?: (messageId: string) => void;
   onOpenArtifact?: (id: string) => void;
@@ -64,7 +63,6 @@ function MessageBubble({
   createdAt,
   onEdit,
   onDelete,
-  onCopy,
   onFork,
   onRegenerateMessage,
   onOpenArtifact,
@@ -87,30 +85,46 @@ function MessageBubble({
   const agentSender = isUser ? (allParts ?? []).map((p) => parseAgentMessagePart(p)).find((d) => d !== null) ?? null : null;
 
   const [isEditing, setIsEditing] = useState(false);
-  const [editBuffer, setEditBuffer] = useState(content);
+  const [draft, setDraft] = useState(content);
+  const [saving, setSaving] = useState(false);
 
   const startEditing = useCallback(() => {
-    setEditBuffer(content);
+    setDraft(content);
     setIsEditing(true);
   }, [content]);
 
-  const cancelEditing = useCallback(() => {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const closeEditor = useCallback(() => {
+    refocus.current = true;
     setIsEditing(false);
-    setEditBuffer(content);
-  }, [content]);
+  }, []);
+  // After Save or Cancel, focus goes back to this message's Edit button (the editor's buttons are gone).
+  useEffect(() => {
+    if (isEditing || !refocus.current) return;
+    refocus.current = false;
+    rootRef.current?.querySelector<HTMLElement>('[aria-label="Edit message"]')?.focus();
+  }, [isEditing]);
 
-  const handleEdit = useCallback(
-    async (newContent: string) => {
-      if (!messageId || !onEdit) return;
-      if (newContent === content) {
-        setIsEditing(false);
-        return;
-      }
-      await onEdit(messageId, newContent);
-      setIsEditing(false);
-    },
-    [messageId, onEdit, content],
-  );
+  const cancelEditing = useCallback(() => {
+    if (!saving) closeEditor();
+  }, [saving, closeEditor]);
+
+  const canSave = draft.trim() !== "";
+  const saveEditing = useCallback(async () => {
+    if (!messageId || !onEdit || saving || !canSave) return;
+    if (draft === content) {
+      closeEditor();
+      return;
+    }
+    setSaving(true);
+    try {
+      // A failed save keeps the editor open with the draft (the handler has already shown the error).
+      if (await onEdit(messageId, draft)) closeEditor();
+    } finally {
+      setSaving(false);
+    }
+  }, [messageId, onEdit, saving, canSave, draft, content, closeEditor]);
 
   if (role === "compression") {
     const compressionPart = findCompressionEvent(allParts || []);
@@ -132,7 +146,7 @@ function MessageBubble({
   const showEditor = isEditing && isUser;
 
   return (
-    <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <div ref={rootRef} className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div
         className={`
           relative group flex flex-col min-w-0
@@ -148,6 +162,7 @@ function MessageBubble({
                 : "relative w-full min-w-0 text-[15px] leading-7 text-[var(--foreground)]"
               : `
             w-fit max-w-full rounded-[var(--glass-radius-xl)] px-4 py-3 relative
+            ${showEditor ? "focus-within:ring-1 focus-within:ring-white/40" : ""}
             ${isUser && !agentSender
               ? "glass-button-primary text-white"
               : "glass-card text-[var(--foreground)]"
@@ -173,9 +188,11 @@ function MessageBubble({
 
           {showEditor ? (
             <MessageEditor
-              initialContent={editBuffer}
-              onSave={handleEdit}
+              value={draft}
+              onChange={setDraft}
+              onSave={() => void saveEditing()}
               onCancel={cancelEditing}
+              saving={saving}
             />
           ) : allParts && allParts.length > 0 ? (
             <MessageContent
@@ -258,7 +275,8 @@ function MessageBubble({
             )}
         </div>
 
-        <MessageActions
+        {showEditor && <EditActions onSave={() => void saveEditing()} onCancel={cancelEditing} saving={saving} canSave={canSave} />}
+        {!showEditor && <MessageActions
           messageId={messageId}
           isUser={isUser}
           isStreaming={isStreaming}
@@ -268,14 +286,13 @@ function MessageBubble({
           initialComment={feedback?.comment ?? null}
           onEdit={onEdit}
           onDelete={onDelete}
-          onCopy={onCopy}
           onFork={onFork}
           onStartEditing={startEditing}
           onRegenerateMessage={onRegenerateMessage}
           compact={compact}
           pinned={pinActions}
           sendToMain={sendToMain && { text: sendToMain.text, parentTitle: sendToMain.title, onSendToMain: sendToMain.onSend }}
-        />
+        />}
       </div>
     </div>
   );
@@ -310,7 +327,6 @@ const MessageBubbleMemo = memo(MessageBubble, (prev, next) => {
   return (
     prev.onEdit === next.onEdit &&
     prev.onDelete === next.onDelete &&
-    prev.onCopy === next.onCopy &&
     prev.onFork === next.onFork &&
     prev.onRegenerateMessage === next.onRegenerateMessage &&
     prev.onOpenArtifact === next.onOpenArtifact &&

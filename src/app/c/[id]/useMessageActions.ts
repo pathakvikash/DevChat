@@ -75,7 +75,8 @@ export function useMessageActions({
     [sendMessage, status],
   );
 
-  async function handleEditMessage(messageId: string, content: string) {
+  /** True when the edit is stored; on false the editor stays open with the draft. */
+  async function handleEditMessage(messageId: string, content: string): Promise<boolean> {
     const snapshot = messages;
     try {
       const res = await fetch(`/api/conversations/${conversationId}/messages/${messageId}`, {
@@ -98,10 +99,12 @@ export function useMessageActions({
           ),
         );
       }
+      return true;
     } catch (error) {
       console.error("Failed to edit message:", error);
       toast("Failed to edit message", "error");
       setMessages(() => snapshot);
+      return false;
     }
   }
 
@@ -145,10 +148,6 @@ export function useMessageActions({
       toast("Failed to delete message", "error");
       restore();
     }
-  }
-
-  function handleCopyMessage(content: string) {
-    navigator.clipboard.writeText(content);
   }
 
   async function handleForkMessage(messageId: string) {
@@ -299,7 +298,6 @@ export function useMessageActions({
     handleUiSubmit,
     handleEditMessage,
     handleDeleteMessage,
-    handleCopyMessage,
     handleForkMessage,
     handleRegenerateMessage,
     handleRegenExecute,

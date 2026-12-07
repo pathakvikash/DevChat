@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import CodeBlock from "./CodeBlock";
 import { useTheme } from "./ThemeProvider";
-import { useToast } from "./Toast";
+import { useCopied } from "@/app/hooks/useCopied";
 import { cachedSvg, diagramLabel, errorSummary, renderMermaid } from "@/lib/mermaidRender";
 
 type State = { svg: string } | { error: string } | null;
@@ -14,7 +14,6 @@ const RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
 /** A finished ```mermaid fence: the diagram in a glass card, or the code plus one error line. */
 export default function MermaidBlock({ code }: { code: string }) {
   const { theme } = useTheme();
-  const { toast } = useToast();
   const opts = { theme, securityLevel: "strict" } as const;
   // A remount (the list re-renders) starts from the cached drawing: no flash of code.
   const [state, setState] = useState<State>(() => {
@@ -22,7 +21,7 @@ export default function MermaidBlock({ code }: { code: string }) {
     return svg ? { svg } : null;
   });
   const [showCode, setShowCode] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
 
   useEffect(() => {
     let cancelled = false;
@@ -45,16 +44,6 @@ export default function MermaidBlock({ code }: { code: string }) {
   }
   if (!state) return <CodeBlock language="mermaid" code={code} />; // until it is drawn: no blank box
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast("Couldn't copy", "error");
-    }
-  }
-
   return (
     <div className="glass-card rounded-[var(--glass-radius-md)] my-2 overflow-hidden">
       <div className="flex select-none items-center justify-between glass-surface px-4 py-2 text-xs text-zinc-400">
@@ -65,13 +54,13 @@ export default function MermaidBlock({ code }: { code: string }) {
           </button>
           <button
             type="button"
-            onClick={copy}
+            onClick={() => void copy(code)}
             title="Copy diagram source"
-            aria-label={copied ? "Copied" : "Copy diagram source"}
+            aria-label="Copy diagram source"
             className={`flex items-center gap-1 hover:text-zinc-200 transition ${RING}`}
           >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? "Copied!" : "Copy"}
+            {copied ? <Check size={14} className="text-[var(--ok-text)]" /> : <Copy size={14} />}
+            {copied ? "Copied" : "Copy"}
           </button>
         </div>
       </div>

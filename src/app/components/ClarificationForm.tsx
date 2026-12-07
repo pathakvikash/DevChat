@@ -19,7 +19,7 @@ export default function ClarificationForm({
   onAnswer,
 }: ClarificationFormProps) {
   const [selected, setSelected] = useState<string>(
-    type === "single" ? recommended || "" : "",
+    type === "single" && recommended && options.includes(recommended) ? recommended : "",
   );
   const [multiSelected, setMultiSelected] = useState<Set<string>>(new Set());
   const [textInput, setTextInput] = useState("");

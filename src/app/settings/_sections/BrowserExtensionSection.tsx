@@ -1,9 +1,8 @@
 "use client";
 
 import { BrandIcon } from "@/app/components/BrandIcon";
-import { useState } from "react";
 import { Check, Copy, Download } from "lucide-react";
-import { useToast } from "@/app/components/Toast";
+import { useCopied } from "@/app/hooks/useCopied";
 import { useBrowserBridge } from "@/lib/browserBridge";
 import { isExtensionOutdated } from "@/lib/browserExtension";
 
@@ -16,19 +15,10 @@ function StepCard({ n, title, children }: { n: number; title: string; children: 
 }
 
 export default function BrowserExtensionSection() {
-  const { toast } = useToast();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   // Only known inside the extension frame; elsewhere version is null and nothing is shown.
   const { version } = useBrowserBridge();
-  async function copyExtensionsAddress() {
-    try {
-      await navigator.clipboard.writeText("chrome://extensions");
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast("Couldn't copy the Chrome extensions address.", "error");
-    }
-  }
+  const copyExtensionsAddress = () => void copy("chrome://extensions");
   return <div className="space-y-6">
     <section className="glass-card flex flex-col items-start gap-5 rounded-[var(--glass-radius-xl)] p-6 sm:flex-row sm:items-center sm:p-8">
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -53,7 +43,7 @@ export default function BrowserExtensionSection() {
           <p>Download the file above, then unzip it. You get a folder named <code className="font-mono">extension</code>.</p>
         </StepCard>
         <StepCard n={2} title="Open the extensions page">
-          <p className="flex flex-wrap items-center gap-2">Open <BrandIcon brand="googlechrome" size={14} /><code className="font-mono">chrome://extensions</code><button type="button" onClick={() => void copyExtensionsAddress()} className="focus-ring inline-flex items-center gap-1 rounded-[var(--glass-radius-md)] px-2 py-1 glass-button text-xs">{copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}{copied ? "Copied" : "Copy"}</button></p>
+          <p className="flex flex-wrap items-center gap-2">Open <BrandIcon brand="googlechrome" size={14} /><code className="font-mono">chrome://extensions</code><button type="button" onClick={() => void copyExtensionsAddress()} className="focus-ring inline-flex items-center gap-1 rounded-[var(--glass-radius-md)] px-2 py-1 glass-button text-xs">{copied ? <Check size={12} aria-hidden className="text-[var(--ok-text)]" /> : <Copy size={12} aria-hidden />}{copied ? "Copied" : "Copy"}</button></p>
           <p>Turn on Developer mode.</p>
         </StepCard>
         <StepCard n={3} title="Load the folder">

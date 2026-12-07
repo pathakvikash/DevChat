@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import MarkdownMessage from "@/app/components/MarkdownMessage";
+import { useCopied } from "@/app/hooks/useCopied";
 import SidePanel from "@/app/components/ui/SidePanel";
 import type { Column } from "@/lib/workflows/tables";
 
@@ -25,26 +25,15 @@ export function cellText(v: unknown): string {
 export const isHttpUrl = (s: string) => /^https?:\/\//i.test(s);
 
 function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const { copied: done, copy } = useCopied();
   return (
     <button
       type="button"
       aria-label={`Copy ${label}`}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          return; // clipboard blocked: nothing to confirm
-        }
-        setDone(true);
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setDone(false), 1500);
-      }}
+      onClick={() => void copy(text)}
       className="focus-ring glass-button inline-flex h-8 items-center gap-1 rounded-[var(--glass-radius-sm)] px-2 text-xs"
     >
-      {done ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+      {done ? <Check size={12} aria-hidden="true" className="text-[var(--ok-text)]" /> : <Copy size={12} aria-hidden="true" />}
       {done ? "Copied" : "Copy"}
     </button>
   );
