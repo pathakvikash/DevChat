@@ -1,6 +1,6 @@
 "use client";
 
-import MarkdownMessage, { QuestionAnswerContext } from "./MarkdownMessage";
+import MarkdownMessage from "./MarkdownMessage";
 import ToolInvocation from "./ToolInvocation";
 import { SideToolCall } from "./sidechat/SideFold";
 import {
@@ -85,10 +85,12 @@ export default function MessageContent({
   // for reconstructing the spec for the Renderer, not for text extraction.
   const { spec, hasSpec } = useJsonRenderMessage(allParts as any);
   const safeSpec = useMemo(() => (spec ? sanitizeSpec(spec) : spec), [spec]);
+  // A real askClarification call already has its card; text-derived cards are only for models that printed the call instead.
+  const textQuestions = isAssistant && !markdown && !allParts.some((p) => (p as { type?: string }).type === "tool-askClarification");
   const validSpec = useMemo(() => validateGenerativeUiSpec(safeSpec), [safeSpec]);
 
   return (
-    <QuestionAnswerContext.Provider value={isAssistant ? onUiSubmit : undefined}>
+    <>
       {merged.map((item) => {
         if (item.type === "tool-group" && compact) {
           return (
@@ -143,7 +145,7 @@ export default function MessageContent({
                 ))}
                 </>
               ) : (
-                <MarkdownMessage content={readableSpecFallback((p as any).text ?? "")} streaming={isStreaming} fromWorkflow={isUser && markdown} />
+                <MarkdownMessage content={readableSpecFallback((p as any).text ?? "")} streaming={isStreaming} fromWorkflow={isUser && markdown} questions={textQuestions} onQuestionAnswer={onUiSubmit} />
               )}
             </div>
           );
@@ -170,6 +172,6 @@ export default function MessageContent({
       {isStreaming && !toolParts?.length && (
         <span className="ml-1 animate-pulse">▊</span>
       )}
-    </QuestionAnswerContext.Provider>
+    </>
   );
 }

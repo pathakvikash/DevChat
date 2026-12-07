@@ -29,4 +29,19 @@ describe("parseQuestionSpec", () => {
     expect(parseQuestionSpec('{"name":"otherTool","arguments":{"question":"q","type":"text"}}')).toBeNull();
     expect(parseQuestionSpec('{"arguments":{"question":"q","type":"text"}}')).toBeNull();
   });
+
+  it("keeps recommended only when it is one of the options", () => {
+    expect(parseQuestionSpec(JSON.stringify(choice))?.recommended).toBe("A job");
+    expect(parseQuestionSpec(JSON.stringify({ ...choice, recommended: "Wire money" }))?.recommended).toBeUndefined();
+    expect(parseQuestionSpec('{"question":"q","type":"text","recommended":"x"}')?.recommended).toBeUndefined();
+  });
+
+  it("limits: long question, too many or long options stay code; options are de-duplicated", () => {
+    const big = (o: object) => parseQuestionSpec(JSON.stringify({ question: "q", type: "single", options: ["a", "b"], ...o }));
+    expect(big({ question: "q".repeat(501) })).toBeNull();
+    expect(big({ options: Array.from({ length: 13 }, (_, i) => `o${i}`) })).toBeNull();
+    expect(big({ options: ["a", "x".repeat(201)] })).toBeNull();
+    expect(big({ options: ["a", "a", " a "] })?.options).toEqual(["a"]);
+    expect(big({ options: Array.from({ length: 12 }, (_, i) => `o${i}`) })?.options).toHaveLength(12);
+  });
 });

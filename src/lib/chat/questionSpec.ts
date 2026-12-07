@@ -44,16 +44,24 @@ function fromValue(v: unknown, depth: number): QuestionSpec | null {
   return fromValue(args, depth + 1);
 }
 
+// Over these, it is more likely an example or data than a question: it stays code.
+const MAX_QUESTION = 500;
+const MAX_OPTIONS = 12;
+const MAX_OPTION = 200;
+
 function validate(v: Record<string, unknown>): QuestionSpec | null {
   const question = typeof v.question === "string" ? v.question.trim() : "";
-  if (!question) return null;
+  if (!question || question.length > MAX_QUESTION) return null;
   if (v.type !== "single" && v.type !== "multi" && v.type !== "text") return null;
   let options: string[] | undefined;
   if (v.options !== undefined) {
     if (!Array.isArray(v.options) || !v.options.every((o) => typeof o === "string" && o.trim())) return null;
-    options = v.options as string[];
+    options = [...new Set((v.options as string[]).map((o) => o.trim()))];
+    if (options.length > MAX_OPTIONS || options.some((o) => o.length > MAX_OPTION)) return null;
   }
   if (v.type !== "text" && !options?.length) return null; // a choice with nothing to choose
   if (v.recommended !== undefined && typeof v.recommended !== "string") return null;
-  return { question, type: v.type, ...(options ? { options } : {}), ...(v.recommended ? { recommended: v.recommended } : {}) };
+  // A recommendation that is not one of the options is dropped: it must never be a hidden pre-selected answer.
+  const recommended = options && typeof v.recommended === "string" && options.includes(v.recommended.trim()) ? v.recommended.trim() : undefined;
+  return { question, type: v.type, ...(options ? { options } : {}), ...(recommended ? { recommended } : {}) };
 }

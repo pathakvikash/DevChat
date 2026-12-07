@@ -16,23 +16,34 @@ interface MarkdownMessageProps {
   streaming?: boolean;
   /** A workflow posted it: every link shows where it goes. */
   fromWorkflow?: boolean;
+  /** An assistant reply: a fenced JSON block that is a question spec (a model that printed the askClarification call) shows as the question card. */
+  questions?: boolean;
+  /** Sends the answer to such a card; set only on the last reply while idle. Without it the card is read-only. */
+  onQuestionAnswer?: (text: string) => boolean;
 }
 
 // The body of the still-open fence while streaming (the components map below is module scope, so it reads this).
 // ponytail: matched by text, so an earlier closed fence with identical text also shows as code until the message ends.
 const OpenFence = createContext<string | null>(null);
 
-/** Sends the answer to a question the model wrote as JSON text (see TextQuestion). Set by MessageContent for the last reply. */
-export const QuestionAnswerContext = createContext<((text: string) => boolean) | undefined>(undefined);
+/** Null: question cards are off (anything but an assistant reply). */
+const QuestionCards = createContext<{ onAnswer?: (text: string) => boolean } | null>(null);
 
 function Code({ language, code }: { language: string; code: string }) {
   const open = useContext(OpenFence);
-  const onAnswer = useContext(QuestionAnswerContext);
-  // A question spec written as JSON text (weak models print the tool call) is the question card, not a code block.
-  const question = !language || language === "json" ? parseQuestionSpec(code) : null;
-  if (question) return <TextQuestion spec={question} onAnswer={onAnswer} />;
   if (language === "mermaid" && !sameFence(code, open)) return <MermaidBlock code={code} />;
   return <CodeBlock language={language} code={code} />;
+}
+
+/** A fenced block. When it is a question spec (and cards are on), the card replaces the code box; "Show JSON" brings the code back. */
+function Pre({ children }: { children?: React.ReactNode }) {
+  const cards = useContext(QuestionCards);
+  const only = Array.isArray(children) ? children[0] : children;
+  const props = (isValidElement(only) ? only.props : null) as { className?: string; children?: unknown } | null;
+  const code = props && typeof props.children === "string" ? props.children.replace(/\n$/, "") : "";
+  const question = cards && props && (!props.className || props.className === "language-json") ? parseQuestionSpec(code) : null;
+  if (question) return <TextQuestion spec={question} json={code} onAnswer={cards?.onAnswer} />;
+  return <pre>{children}</pre>;
 }
 
 // Module scope: a new object per render gives every element a new component type, which remounts it and
@@ -43,7 +54,8 @@ const components: Components = {
     const language = className?.replace(/language-/, "") || "";
     const code = String(children).replace(/\n$/, "");
 
-    if (className || parseQuestionSpec(code)) {
+    // Only a fenced block has a class: inline code is never read as a question.
+    if (className) {
       return <Code language={language} code={code} />;
     }
 
@@ -53,13 +65,7 @@ const components: Components = {
       </code>
     );
   },
-  // A question card is not code: drop the <pre> that react-markdown puts around its fence.
-  pre: ({ children }) => {
-    const only = Array.isArray(children) ? children[0] : children;
-    const props = (isValidElement(only) ? only.props : null) as { className?: string; children?: unknown } | null;
-    const isJson = props && (!props.className || props.className === "language-json");
-    return isJson && typeof props.children === "string" && parseQuestionSpec(props.children) ? <>{children}</> : <pre>{children}</pre>;
-  },
+  pre: (props) => <Pre {...props} />,
   h1: ({ children }) => (
     <h1 className="text-2xl font-bold mt-4 mb-2">{children}</h1>
   ),
@@ -131,16 +137,21 @@ const workflowComponents: Components = {
   },
 };
 
-export default function MarkdownMessage({ content, streaming = false, fromWorkflow = false }: MarkdownMessageProps) {
+export default function MarkdownMessage({ content, streaming = false, fromWorkflow = false, questions = false, onQuestionAnswer }: MarkdownMessageProps) {
   // Absurdly nested quotes or lists would crash the parser: show them as they are.
   if (tooDeeplyNested(content)) return <div className="whitespace-pre-wrap break-words">{content}</div>;
   // The whole reply is the bare JSON of a question.
-  if (!streaming && parseQuestionSpec(content)) return <Code language="json" code={content.trim()} />;
+  if (questions && !streaming) {
+    const q = parseQuestionSpec(content);
+    if (q) return <TextQuestion spec={q} json={content.trim()} onAnswer={onQuestionAnswer} />;
+  }
   return (
     <div className={`prose prose-invert max-w-none min-w-0 overflow-hidden${streaming ? " md-stream" : ""}`}>
-      <OpenFence.Provider value={streaming ? openFenceBody(content) : null}>
-        <ReactMarkdown remarkPlugins={[remarkSoftBreaks]} components={fromWorkflow ? workflowComponents : components}>{content}</ReactMarkdown>
-      </OpenFence.Provider>
+      <QuestionCards.Provider value={questions ? { onAnswer: onQuestionAnswer } : null}>
+        <OpenFence.Provider value={streaming ? openFenceBody(content) : null}>
+          <ReactMarkdown remarkPlugins={[remarkSoftBreaks]} components={fromWorkflow ? workflowComponents : components}>{content}</ReactMarkdown>
+        </OpenFence.Provider>
+      </QuestionCards.Provider>
     </div>
   );
 }
