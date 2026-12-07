@@ -4,7 +4,7 @@ import { FACTS_FN, FOCUSED_FN, SNAPSHOT_SCRIPT, WITHIN_FN, type RawElement, type
 //  - Every script runs in an isolated world made with Page.createIsolatedWorld: it shares the DOM but has its own JS
 //    globals and DOM wrappers, so page code cannot override getAttribute, Map, getComputedStyle and the like for it.
 //  - Nothing is stored in the page: a ref is an index into a Map<ref, backendNodeId> that lives here, in Node.
-//  - A click is aimed with DOM.getContentQuads, the mouse is moved there, and only then is it hit-tested with DOM.getNodeForLocation
+//  - A click is aimed with DOM.getContentQuads, the mouse is moved there, the page gets SETTLE_MS to react, and only then is it hit-tested with DOM.getNodeForLocation
 //    (the browser's own answer for "what is under this point", overlays included; page coordinates, the quads are viewport ones)
 //    and its name and risk re-read; it is pressed only if the target, or something inside it, is still on top. Moving first matters: a page can react to mouseover.
 //  - A ref dies when the main frame's loaderId changes, i.e. on any navigation that makes a new document.
@@ -16,6 +16,8 @@ type World = { ctx: number; loaderId: string; nodes: Map<string, number> };
 type Prop = { name: string; value?: { value?: unknown; objectId?: string } };
 
 const GROUP = "orrery";
+/** How long the page gets to react to the mouse arriving (a timer or animation frame) before the click is re-checked. */
+export const SETTLE_MS = 150;
 
 export function createElementApi(cdp: Cdp, mouse: { move(x: number, y: number): Promise<void>; down(): Promise<void>; up(): Promise<void> }) {
   const send = cdp.send;
@@ -105,6 +107,7 @@ export function createElementApi(cdp: Cdp, mouse: { move(x: number, y: number): 
         const at = await aim(o);
         if (!at) return false;
         await mouse.move(at.x, at.y);
+        await new Promise((r) => setTimeout(r, SETTLE_MS));
         const again = await aim(o);
         if (!again || Math.abs(again.x - at.x) > 1 || Math.abs(again.y - at.y) > 1) return false;
         const facts = await call<Omit<RawElement, "ref">>(o.objectId, FACTS_FN);

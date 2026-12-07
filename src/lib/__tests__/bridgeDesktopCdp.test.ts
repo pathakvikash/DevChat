@@ -166,4 +166,20 @@ describe("desktop element api in a hostile page (real Chromium)", () => {
     expect(await api.click("e1", (el) => el.name === "Safe")).toBe(true);
     expect(await hits()).toEqual(["a:Safe"]);
   });
+  it("delayed swap: an element swapped under the cursor by a timer (50 ms) or an animation frame after mouseover is refused", async (ctx) => {
+    if (!browser) return ctx.skip();
+    const swapped = (code: string) =>
+      url(`<body style="margin:0"><script>window.hits = [];</script><button id="a" style="margin:20px;width:200px;height:60px" onclick="hits.push('a')">Safe</button><script>${code}</script></body>`);
+    const overlay = `const d = document.createElement("div"); d.style = "position:fixed;inset:0"; d.onclick = () => hits.push("overlay"); document.body.append(d);`;
+    for (const [label, code] of [
+      ["setTimeout 50 ms", `a.onmouseover = () => setTimeout(() => { ${overlay} }, 50);`],
+      ["requestAnimationFrame", `a.onmouseover = () => requestAnimationFrame(() => { ${overlay} });`],
+      ["rename by timer", `a.onmouseover = () => setTimeout(() => { a.textContent = "Buy now"; }, 50);`],
+    ] as const) {
+      await page.goto(swapped(code));
+      await api.snapshot();
+      expect(await api.click("e1", (el) => el.name === "Safe"), label).toBe(false); // the caller turns false into "The page changed; take a fresh snapshot"
+      expect(await hits(), label).toEqual([]);
+    }
+  });
 });
